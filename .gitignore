@@ -15,6 +15,9 @@
 dist/
 **/tmp_sequence_test/
 
+# Generated macOS development launcher (recreate with tools/macos/create_dev_app.sh)
+**/NOVA Layer.app/
+
 # macOS
 .DS_Store
 

@@ -90,6 +90,16 @@ This launches `MainWindow` (`nova_layer.ui.main_window`). Object Workflow is ava
 
 Do not treat Phase 1 Smart Layer UI flows as the Object Workflow product guide; use User docs under `05_Documents/User/` once written.
 
+### macOS development launcher (not a release build)
+
+On macOS you can generate a Finder/Dock `.app` that runs **this checkout + `02_Source/.venv`**. It does not bundle Python, models, or wheels.
+
+```bash
+./tools/macos/create_dev_app.sh ~/Desktop
+```
+
+Then double-click **NOVA Layer.app**. Recreate the launcher if the repository is moved. Details: `tools/macos/README.md`.
+
 ---
 
 # 5. Offline Checks (Required Local Gate)

@@ -41,6 +41,7 @@ NOVA_Layer/
 ├── 07_Build/            # Build outputs / reports
 ├── 08_Release/          # Build artifacts ONLY (wheels, manifests, smoke JSON)
 ├── plugins/             # Local plugin discovery root (runtime)
+├── tools/macos/         # Development Finder launcher scripts (not a release package)
 └── .github/workflows/   # CI (ruff + offline pytest)
 ```
 
