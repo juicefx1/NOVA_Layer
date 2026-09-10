@@ -159,8 +159,16 @@ def test_failed_and_cancelled_signals(
         gate.set()
 
 
-def test_capability_missing(tmp_path: Path, qapp: object) -> None:
+def test_capability_missing(
+    tmp_path: Path,
+    qapp: object,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     del qapp
+    monkeypatch.setattr(
+        "nova_layer.app.project_controller.create_default_depth_capability",
+        lambda: None,
+    )
     controller = ProjectController(media_reader=ImageSequenceReader())
     project_root = tmp_path / "p"
     project_root.mkdir()

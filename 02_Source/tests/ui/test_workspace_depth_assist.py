@@ -77,7 +77,7 @@ def test_failure_cancel_safe_no_polling(tmp_path: Path, qtbot: QtBot) -> None:
     assert not hasattr(window, "_depth_poll_timer")
 
 
-def test_one_click_default_off_and_overlay_not_required(tmp_path: Path, qtbot: QtBot) -> None:
+def test_object_select_default_and_overlay_not_required(tmp_path: Path, qtbot: QtBot) -> None:
     window = _workspace(tmp_path, qtbot)
     assert window.controller.import_media(_png_sequence(tmp_path)) is not None
     shot = window.controller.active_shot
@@ -85,13 +85,15 @@ def test_one_click_default_off_and_overlay_not_required(tmp_path: Path, qtbot: Q
     assert window.controller.request_frame(int(shot.master_frame))
     window.depth_assist_action.setChecked(True)
     panel = window.depth_assist_panel
-    assert not panel.one_click_button.isChecked()
+    assert window.object_select_active
+    assert panel.one_click_button.isChecked()
     assert not panel.overlay_check.isChecked()
-    panel.one_click_button.setChecked(True)
     assert window.viewer.depth_pick_mode is True
     with qtbot.waitSignal(window.controller.hypothesis_ready, timeout=5000):
         window._on_depth_seed_clicked(8, 6)
-    assert "review" in panel.status_label.text().casefold()
+    assert "proposal ready" in panel.status_label.text().casefold()
     assert not panel.overlay_check.isChecked()
-    panel.one_click_button.setChecked(False)
+    from nova_layer.ui.guidance_viewer import ClickTool
+
+    window._set_click_tool(ClickTool.INCLUDE)
     assert window.viewer.depth_pick_mode is False

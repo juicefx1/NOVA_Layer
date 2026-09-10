@@ -7,7 +7,7 @@ from uuid import UUID
 import numpy as np
 from numpy.typing import NDArray
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QCloseEvent
+from PySide6.QtGui import QAction, QActionGroup, QCloseEvent
 from PySide6.QtWidgets import (
     QComboBox,
     QDockWidget,
@@ -38,15 +38,6 @@ from nova_layer.domain.models import (
     SkeletonGuidance,
     SmartLayerRender,
 )
-
-_PROCESSING_JOB_LABELS = {
-    "smart_layer_export": "Smart Layer Export",
-    "smart_layer_render": "Smart Layer Render",
-    "bidirectional_propagation": "Propagation",
-    "background_removal_clip": "Background Removal Clip",
-    "background_removal_preview": "Background Removal Preview",
-    "depth_analysis": "Depth Analysis",
-}
 from nova_layer.domain.skeleton_presets import openpose_body_25_preset
 from nova_layer.object_workflow.application.workspace_manager import WorkspaceManager
 from nova_layer.app.effective_color_settings import (
@@ -89,6 +80,7 @@ from nova_layer.app.project_controller import (
     ONE_CLICK_STATUS_FAILED,
     ONE_CLICK_STATUS_GENERATING_HYPOTHESIS,
     ONE_CLICK_STATUS_IN_PROGRESS,
+    ONE_CLICK_STATUS_INVALID,
     ONE_CLICK_STATUS_PREPARING_GUIDANCE,
     ONE_CLICK_STATUS_READY_FOR_REVIEW,
     ProjectController,
@@ -97,7 +89,7 @@ from nova_layer.ui.color_pipeline_diagnostics_dialog import ColorPipelineDiagnos
 from nova_layer.ui.color_settings_dialog import ColorSettingsDialog
 from nova_layer.ui.depth_assist_panel import DepthAssistPanel
 from nova_layer.ui.false_color_controls import FalseColorControlsPanel
-from nova_layer.ui.guidance_viewer import GuidanceMode, GuidanceViewer
+from nova_layer.ui.guidance_viewer import ClickTool, GuidanceMode, GuidanceViewer
 from nova_layer.ui.histogram_panel import HistogramPanel
 from nova_layer.ui.lifecycle_timeline import LifecycleTimeline
 from nova_layer.ui.performance_hud import (
@@ -107,6 +99,43 @@ from nova_layer.ui.performance_hud import (
 )
 from nova_layer.ui.pixel_inspector import PixelInspectorPanel
 from nova_layer.ui.validation_dialog import ValidationDialog
+
+_PROCESSING_JOB_LABELS = {
+    "smart_layer_export": "Smart Layer Export",
+    "smart_layer_render": "Smart Layer Render",
+    "bidirectional_propagation": "Propagation",
+    "background_removal_clip": "Background Removal Clip",
+    "background_removal_preview": "Background Removal Preview",
+    "depth_analysis": "Depth Analysis",
+}
+
+OBJECT_SELECTED_STATUS = "Object selected — analyzing…"
+
+_ONE_CLICK_STATUS_UI = {
+    ONE_CLICK_STATUS_ANALYZING_DEPTH: "Analyzing depth…",
+    ONE_CLICK_STATUS_BUILDING_REGION: "Building region…",
+    ONE_CLICK_STATUS_PREPARING_GUIDANCE: "Preparing guidance…",
+    ONE_CLICK_STATUS_GENERATING_HYPOTHESIS: "Generating hypothesis…",
+    ONE_CLICK_STATUS_READY_FOR_REVIEW: (
+        "Proposal ready — Accept, Reject, or use Include / Exclude to refine."
+    ),
+    ONE_CLICK_STATUS_FAILED: (
+        "Object proposal failed — try Include/Exclude or Depth Assist."
+    ),
+    ONE_CLICK_STATUS_INVALID: (
+        "Object proposal failed — try Include/Exclude or Depth Assist."
+    ),
+    ONE_CLICK_STATUS_IN_PROGRESS: "Object proposal already in progress",
+    ONE_CLICK_STATUS_CANCELLED: "Cancelled",
+}
+
+_CLICK_TOOL_TO_GUIDANCE = {
+    ClickTool.OBJECT_SELECT: GuidanceMode.NAVIGATE,
+    ClickTool.INCLUDE: GuidanceMode.POSITIVE,
+    ClickTool.EXCLUDE: GuidanceMode.NEGATIVE,
+    ClickTool.REGION: GuidanceMode.BOUNDING_REGION,
+    ClickTool.BONE: GuidanceMode.SKELETON,
+}
 
 
 class WorkspaceWindow(QMainWindow):
@@ -126,6 +155,7 @@ class WorkspaceWindow(QMainWindow):
         self._study_last_points: tuple[tuple[float, float, str], ...] = ()
         self._study_last_bbox: BoundingRegion | None = None
         self._study_saw_hypothesis = False
+        self._click_tool = ClickTool.OBJECT_SELECT
         self._last_color_application: EffectiveColorApplication | None = None
         self.validation_dialog: ValidationDialog | None = None
         self._pending_frame = 0
@@ -228,6 +258,7 @@ class WorkspaceWindow(QMainWindow):
         controller.project_migrated.connect(self._project_migrated)
         if controller.active_shot is not None:
             self.set_shot(controller.active_shot)
+        self._set_click_tool(ClickTool.OBJECT_SELECT)
 
     def _apply_effective_color_settings(self) -> EffectiveColorApplication:
         """Resolve project + workspace color settings and apply DisplayTransform."""
@@ -580,16 +611,17 @@ class WorkspaceWindow(QMainWindow):
             self.depth_assist_panel.pick_button.blockSignals(True)
             self.depth_assist_panel.pick_button.setChecked(False)
             self.depth_assist_panel.pick_button.blockSignals(False)
-            self.depth_assist_panel.one_click_button.blockSignals(True)
-            self.depth_assist_panel.one_click_button.setChecked(False)
-            self.depth_assist_panel.one_click_button.blockSignals(False)
+            self._sync_viewer_seed_mode()
+            self._refresh_first_use_instruction()
 
     def _refresh_depth_assist_empty_state(self) -> None:
         shot = self.controller.active_shot
         if shot is None or shot.media is None or shot.media.source_path is None:
             self.depth_assist_panel.set_empty_state()
+            self._sync_object_select_to_panel()
             return
         self.depth_assist_panel.set_one_click_enabled(True)
+        self._sync_object_select_to_panel()
         if not self.controller.is_depth_backend_available():
             diagnostics = self.controller.depth_backend_diagnostics()
             detail = getattr(diagnostics, "last_error", None) or "Depth model unavailable."
@@ -707,36 +739,43 @@ class WorkspaceWindow(QMainWindow):
             self.depth_assist_panel.set_status("Analyze Scene before picking a Depth Region.")
             return
         if enabled:
-            self.depth_assist_panel.one_click_button.blockSignals(True)
-            self.depth_assist_panel.one_click_button.setChecked(False)
-            self.depth_assist_panel.one_click_button.blockSignals(False)
-            # Avoid competing with guidance click tools.
-            self._select_guidance_mode(GuidanceMode.NAVIGATE, True)
+            self._discard_skeleton_correction()
+            self._uncheck_all_click_tools()
+            self.viewer.clear_object_select_marker()
             self.viewer.set_mode(GuidanceMode.NAVIGATE)
-        self._sync_viewer_seed_mode()
-        if enabled:
+            self._sync_object_select_to_panel()
             self.depth_assist_panel.set_status(
                 "Pick Region — click the viewer to seed a Depth Region (not a matte)."
             )
+            self._sync_viewer_seed_mode()
+            self._refresh_first_use_instruction()
+            return
+        self._set_click_tool(ClickTool.OBJECT_SELECT)
 
     def _on_one_click_toggled(self, enabled: bool) -> None:
         if enabled:
-            self.depth_assist_panel.pick_button.blockSignals(True)
-            self.depth_assist_panel.pick_button.setChecked(False)
-            self.depth_assist_panel.pick_button.blockSignals(False)
-            self._select_guidance_mode(GuidanceMode.NAVIGATE, True)
-            self.viewer.set_mode(GuidanceMode.NAVIGATE)
-            self.depth_assist_panel.set_status(
-                "One-Click Select ON — click an object to propose a layer (review still required)."
-            )
-        else:
-            self.depth_assist_panel.set_status("One-Click Select OFF — manual guidance restored.")
-        self._sync_viewer_seed_mode()
+            self._set_click_tool(ClickTool.OBJECT_SELECT)
+            return
+        if self.object_select_active:
+            self._sync_object_select_to_panel()
+
+    def _sync_object_select_to_panel(self) -> None:
+        wanted = self.object_select_active
+        button = self.depth_assist_panel.one_click_button
+        if button.isChecked() == wanted:
+            return
+        button.blockSignals(True)
+        button.setChecked(wanted)
+        button.blockSignals(False)
 
     def _sync_viewer_seed_mode(self) -> None:
-        one_click = self.depth_assist_panel.one_click_enabled()
         picking = self.depth_assist_panel.pick_button.isChecked()
-        self.viewer.set_depth_pick_mode(bool(one_click or picking))
+        if picking:
+            self.viewer.set_depth_pick_mode(True, cursor=Qt.CursorShape.CrossCursor)
+        elif self.object_select_active:
+            self.viewer.set_depth_pick_mode(True, cursor=Qt.CursorShape.CrossCursor)
+        else:
+            self.viewer.set_depth_pick_mode(False)
 
     def _on_depth_cancel_requested(self) -> None:
         if self.controller.one_click_in_progress:
@@ -745,7 +784,11 @@ class WorkspaceWindow(QMainWindow):
         self.controller.cancel_depth_analysis()
 
     def _on_one_click_status_changed(self, status: str) -> None:
-        self.depth_assist_panel.set_status(status)
+        display = _ONE_CLICK_STATUS_UI.get(status, status)
+        self.depth_assist_panel.set_status(display)
+        self.proposal_status_label.setText(display)
+        self.statusBar().showMessage(display)
+        self._refresh_first_use_instruction()
         busy = status in {
             ONE_CLICK_STATUS_ANALYZING_DEPTH,
             ONE_CLICK_STATUS_BUILDING_REGION,
@@ -756,6 +799,13 @@ class WorkspaceWindow(QMainWindow):
             self.depth_assist_panel.set_analyzing(True)
         elif status != ONE_CLICK_STATUS_IN_PROGRESS:
             self.depth_assist_panel.set_analyzing(False)
+        if status in {
+            ONE_CLICK_STATUS_READY_FOR_REVIEW,
+            ONE_CLICK_STATUS_FAILED,
+            ONE_CLICK_STATUS_CANCELLED,
+            ONE_CLICK_STATUS_INVALID,
+        }:
+            self.viewer.clear_object_select_marker()
         event_type = {
             ONE_CLICK_STATUS_ANALYZING_DEPTH: EVENT_ONE_CLICK_DEPTH_ANALYSIS,
             ONE_CLICK_STATUS_BUILDING_REGION: EVENT_ONE_CLICK_REGION_CREATED,
@@ -792,13 +842,29 @@ class WorkspaceWindow(QMainWindow):
         if updated is not None:
             self._depth_region_ready(updated)
 
+    def _acknowledge_object_select(self, x: int, y: int) -> None:
+        self.viewer.set_object_select_marker(x, y, frame_number=int(self._current_frame))
+        self.proposal_status_label.setText(OBJECT_SELECTED_STATUS)
+        self.statusBar().showMessage(OBJECT_SELECTED_STATUS)
+        self.depth_assist_panel.set_status(OBJECT_SELECTED_STATUS)
+        self._refresh_first_use_instruction()
+
     def _on_depth_seed_clicked(self, x: int, y: int) -> None:
-        if self.depth_assist_panel.one_click_enabled():
+        if self.object_select_active:
+            self._acknowledge_object_select(x, y)
             self._record_study_event(EVENT_ONE_CLICK_PROPOSAL_STARTED)
             started = self.controller.start_one_click_proposal(x, y)
             request = self.controller.one_click_request
             if started and request is not None and request.used_depth_cache:
                 self._record_study_event(EVENT_ONE_CLICK_DEPTH_CACHE_HIT)
+            if not started:
+                if self.controller.last_one_click_status in {
+                    ONE_CLICK_STATUS_FAILED,
+                    ONE_CLICK_STATUS_INVALID,
+                    ONE_CLICK_STATUS_CANCELLED,
+                }:
+                    self.viewer.clear_object_select_marker()
+                    self._refresh_first_use_instruction()
             return
         region = self.controller.select_depth_region(
             x=x,
@@ -1220,36 +1286,90 @@ class WorkspaceWindow(QMainWindow):
 
     def _build_guidance_toolbar(self) -> QHBoxLayout:
         layout = QHBoxLayout()
-        title = QLabel("ARTIST GUIDANCE")
+        layout.setSpacing(6)
+        title = QLabel("TOOLS")
         layout.addWidget(title)
-        self.guidance_buttons: dict[GuidanceMode, QToolButton] = {}
-        for mode, label in (
-            (GuidanceMode.POSITIVE, "+ Include"),
-            (GuidanceMode.NEGATIVE, "− Exclude"),
-            (GuidanceMode.BOUNDING_REGION, "□ Region"),
-            (GuidanceMode.SKELETON, "⌁ Bone"),
-        ):
+        layout.addWidget(self._toolbar_caption("SELECT"))
+        self.click_tool_buttons: dict[ClickTool, QToolButton] = {}
+        self._click_tool_group = QActionGroup(self)
+        self._click_tool_group.setExclusive(True)
+        self._click_tool_group.setExclusionPolicy(
+            QActionGroup.ExclusionPolicy.ExclusiveOptional
+        )
+        tool_specs: tuple[tuple[ClickTool, str, str], ...] = (
+            (
+                ClickTool.OBJECT_SELECT,
+                "Object Select",
+                "Click a person or object to create a proposal",
+            ),
+            (
+                ClickTool.REGION,
+                "Region Select",
+                "Draw a region around the object",
+            ),
+            (
+                ClickTool.INCLUDE,
+                "+ Include",
+                "Add this area to the object",
+            ),
+            (
+                ClickTool.EXCLUDE,
+                "− Exclude",
+                "Remove this area from the object",
+            ),
+            (
+                ClickTool.BONE,
+                "⌁ Bone",
+                "Draw pose bones to refine skeleton guidance",
+            ),
+        )
+        for tool, label, tooltip in tool_specs:
+            if tool == ClickTool.INCLUDE:
+                layout.addWidget(self._toolbar_caption("REFINE"))
+            action = QAction(label, self)
+            action.setCheckable(True)
+            action.setToolTip(tooltip)
+            action.setData(tool.value)
+            if tool == ClickTool.OBJECT_SELECT:
+                action.setChecked(True)
+            self._click_tool_group.addAction(action)
             button = QToolButton()
-            button.setText(label)
-            button.setCheckable(True)
+            button.setDefaultAction(action)
+            button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
             button.setEnabled(False)
-            button.clicked.connect(
-                lambda checked, selected=mode: self._select_guidance_mode(selected, checked)
-            )
-            self.guidance_buttons[mode] = button
+            button.setToolTip(tooltip)
+            if tool == ClickTool.OBJECT_SELECT:
+                button.setObjectName("objectSelectButton")
+                button.setStyleSheet("font-weight: 700;")
+            self.click_tool_buttons[tool] = button
             layout.addWidget(button)
+        self._click_tool_group.triggered.connect(self._on_click_tool_triggered)
+        self.object_select_button = self.click_tool_buttons[ClickTool.OBJECT_SELECT]
+        self.guidance_buttons = {
+            GuidanceMode.POSITIVE: self.click_tool_buttons[ClickTool.INCLUDE],
+            GuidanceMode.NEGATIVE: self.click_tool_buttons[ClickTool.EXCLUDE],
+            GuidanceMode.BOUNDING_REGION: self.click_tool_buttons[ClickTool.REGION],
+            GuidanceMode.SKELETON: self.click_tool_buttons[ClickTool.BONE],
+        }
         self.clear_guidance_button = QToolButton()
         self.clear_guidance_button.setText("Clear")
         self.clear_guidance_button.setEnabled(False)
+        self.clear_guidance_button.setToolTip("Clear Include/Exclude points, region, and bones")
         self.clear_guidance_button.clicked.connect(self.viewer.clear_guidance)
         layout.addWidget(self.clear_guidance_button)
+        pose_split = QFrame()
+        pose_split.setFrameShape(QFrame.Shape.VLine)
+        pose_split.setFrameShadow(QFrame.Shadow.Sunken)
+        layout.addWidget(pose_split)
         self.body_25_button = QToolButton()
         self.body_25_button.setText("BODY_25")
         self.body_25_button.setEnabled(False)
+        self.body_25_button.setToolTip("Advanced: apply a BODY_25 pose preset")
         self.body_25_button.clicked.connect(self._apply_body_25_preset)
         layout.addWidget(self.body_25_button)
         self.auto_fuse_pose_button = QPushButton("Auto Fuse Pose")
         self.auto_fuse_pose_button.setEnabled(False)
+        self.auto_fuse_pose_button.setToolTip("Advanced: fuse detected pose with depth")
         self.auto_fuse_pose_button.clicked.connect(
             lambda: self.controller.start_skeleton_fusion_detection(self._current_frame)
         )
@@ -1258,6 +1378,7 @@ class WorkspaceWindow(QMainWindow):
         self.correct_pose_button.setText("✦ Correct Pose")
         self.correct_pose_button.setCheckable(True)
         self.correct_pose_button.setEnabled(False)
+        self.correct_pose_button.setToolTip("Advanced: drag joints to correct the tracked pose")
         self.correct_pose_button.clicked.connect(self._toggle_skeleton_correction)
         layout.addWidget(self.correct_pose_button)
         self.save_pose_button = QPushButton("Save Pose")
@@ -1275,16 +1396,27 @@ class WorkspaceWindow(QMainWindow):
         layout.addStretch()
         self.guidance_summary = QLabel("No guidance")
         layout.addWidget(self.guidance_summary)
+        self.proposal_status_label = QLabel("")
+        self.proposal_status_label.setObjectName("proposalStatusLabel")
+        layout.addWidget(self.proposal_status_label)
+        layout.addWidget(self._toolbar_caption("CREATE"))
         self.generate_button = QPushButton("Generate Hypothesis")
         self.generate_button.setEnabled(False)
+        self.generate_button.setToolTip(
+            "Create a proposal from Include / Exclude / Region guidance. "
+            "Object Select already generates a proposal from a click."
+        )
         self.generate_button.clicked.connect(self.controller.start_hypothesis)
         layout.addWidget(self.generate_button)
         self.accept_button = QPushButton("Accept")
         self.accept_button.setObjectName("acceptHypothesisButton")
+        self.accept_button.setToolTip("Accept this proposal")
         self.accept_button.clicked.connect(self.controller.accept_hypothesis)
         self.reject_button = QPushButton("Reject")
+        self.reject_button.setToolTip("Reject this proposal and return to guidance")
         self.reject_button.clicked.connect(self.controller.reject_hypothesis)
         self.refine_button = QPushButton("Refine")
+        self.refine_button.setToolTip("Use Include / Exclude to refine, then generate again")
         self.refine_button.clicked.connect(self._refine_hypothesis)
         for review_button in (self.accept_button, self.reject_button, self.refine_button):
             review_button.setVisible(False)
@@ -1466,6 +1598,7 @@ class WorkspaceWindow(QMainWindow):
             self.controller.relink_media(replacement, accept_changed=True)
 
     def set_shot(self, shot: Shot) -> None:
+        self.viewer.clear_object_select_marker()
         maximum = shot.media.frame_count - 1
         self.media_name.setText(shot.name)
         self.media_details.setText(
@@ -1483,7 +1616,7 @@ class WorkspaceWindow(QMainWindow):
         self.timeline.setValue(shot.master_frame)
         self.timeline.setEnabled(True)
         self.apply_button.setEnabled(True)
-        for button in self.guidance_buttons.values():
+        for button in self.click_tool_buttons.values():
             button.setEnabled(True)
         self.clear_guidance_button.setEnabled(True)
         self.body_25_button.setEnabled(True)
@@ -1529,13 +1662,23 @@ class WorkspaceWindow(QMainWindow):
             self.promote_production_button.setVisible(False)
             self._refresh_render_controls([])
         self.lifecycle_legend.setText(self.timeline.lifecycle_summary())
-        self.statusBar().showMessage("Media ready — choose Shot Range and Master Frame")
+        self.statusBar().showMessage(
+            "Media ready — Object Select is active. Click a person or object, "
+            "or use Include / Exclude / Region then Generate Hypothesis."
+        )
         self._refresh_depth_assist_empty_state()
+        self._sync_viewer_seed_mode()
+        self._refresh_first_use_instruction()
 
     def set_frame(self, frame_number: int, frame: NDArray[np.uint8]) -> None:
         self._discard_skeleton_correction()
         self._current_frame = frame_number
         self.viewer.set_frame(frame)
+        if (
+            self.viewer.object_select_marker_frame is not None
+            and int(self.viewer.object_select_marker_frame) != int(frame_number)
+        ):
+            self.viewer.clear_object_select_marker()
         tracked_skeleton = None
         shot = self.controller.active_shot
         if shot is not None and shot.smart_layers and frame_number != shot.master_frame:
@@ -1570,6 +1713,7 @@ class WorkspaceWindow(QMainWindow):
         self._schedule_histogram_refresh()
         self._schedule_false_color_refresh()
         self._schedule_performance_hud_refresh()
+        self._refresh_first_use_instruction()
 
     def _timeline_changed(self, frame_number: int) -> None:
         self._discard_skeleton_correction()
@@ -1603,22 +1747,154 @@ class WorkspaceWindow(QMainWindow):
             self.statusBar().showMessage("Shot Range and Master Frame saved")
             self._refresh_background_removal_clip_controls()
 
-    def _select_guidance_mode(self, mode: GuidanceMode, checked: bool) -> None:
-        self._discard_skeleton_correction()
-        for candidate, button in self.guidance_buttons.items():
-            if candidate != mode:
+    def _toolbar_caption(self, text: str) -> QLabel:
+        label = QLabel(text)
+        label.setObjectName("toolGroupCaption")
+        label.setStyleSheet("color: #8f99aa; font-size: 10px; font-weight: 700;")
+        return label
+
+    @property
+    def click_tool(self) -> ClickTool:
+        return self._click_tool
+
+    @property
+    def object_select_active(self) -> bool:
+        button = self.click_tool_buttons.get(ClickTool.OBJECT_SELECT)
+        if button is None or not button.isChecked():
+            return False
+        if self.depth_assist_panel.pick_button.isChecked():
+            return False
+        if self.correct_pose_button.isChecked():
+            return False
+        return self._click_tool == ClickTool.OBJECT_SELECT
+
+    def _uncheck_all_click_tools(self) -> None:
+        self._click_tool_group.blockSignals(True)
+        for button in self.click_tool_buttons.values():
+            action = button.defaultAction()
+            if action is not None:
+                action.blockSignals(True)
+                action.setChecked(False)
+                action.blockSignals(False)
+            else:
+                button.blockSignals(True)
                 button.setChecked(False)
-        self.viewer.set_mode(mode if checked else GuidanceMode.NAVIGATE)
+                button.blockSignals(False)
+        self._click_tool_group.blockSignals(False)
+
+    def _on_click_tool_triggered(self, action: QAction) -> None:
+        raw = action.data()
+        try:
+            tool = ClickTool(str(raw))
+        except ValueError:
+            return
+        self._set_click_tool(tool, checked=action.isChecked())
+
+    def _set_click_tool(self, tool: ClickTool, *, checked: bool = True) -> None:
+        self._discard_skeleton_correction()
+        if not checked:
+            tool = ClickTool.OBJECT_SELECT
+        if self.depth_assist_panel.pick_button.isChecked():
+            self.depth_assist_panel.pick_button.blockSignals(True)
+            self.depth_assist_panel.pick_button.setChecked(False)
+            self.depth_assist_panel.pick_button.blockSignals(False)
+        self._click_tool = tool
+        for candidate, button in self.click_tool_buttons.items():
+            action = button.defaultAction()
+            want = candidate == tool
+            if action is not None and action.isChecked() != want:
+                action.blockSignals(True)
+                action.setChecked(want)
+                action.blockSignals(False)
+            elif action is None and button.isChecked() != want:
+                button.blockSignals(True)
+                button.setChecked(want)
+                button.blockSignals(False)
+        self.viewer.set_mode(_CLICK_TOOL_TO_GUIDANCE[tool])
+        if tool != ClickTool.OBJECT_SELECT:
+            self.viewer.clear_object_select_marker()
+        self._sync_object_select_to_panel()
+        self._sync_viewer_seed_mode()
+        self._refresh_first_use_instruction()
+        if tool == ClickTool.OBJECT_SELECT:
+            self.depth_assist_panel.set_status(
+                "Object Select — click a person or object to create a proposal."
+            )
+        elif tool == ClickTool.INCLUDE:
+            self.statusBar().showMessage(
+                "Include — click missing areas. Generate Hypothesis when ready."
+            )
+        elif tool == ClickTool.EXCLUDE:
+            self.statusBar().showMessage(
+                "Exclude — click areas to remove. Generate Hypothesis when ready."
+            )
+        elif tool == ClickTool.REGION:
+            self.statusBar().showMessage(
+                "Region Select — drag a box around the object, then Generate Hypothesis."
+            )
+
+    def _select_guidance_mode(self, mode: GuidanceMode, checked: bool) -> None:
+        reverse = {
+            GuidanceMode.POSITIVE: ClickTool.INCLUDE,
+            GuidanceMode.NEGATIVE: ClickTool.EXCLUDE,
+            GuidanceMode.BOUNDING_REGION: ClickTool.REGION,
+            GuidanceMode.SKELETON: ClickTool.BONE,
+        }
+        if mode == GuidanceMode.NAVIGATE:
+            if self.depth_assist_panel.pick_button.isChecked():
+                return
+            self._set_click_tool(ClickTool.OBJECT_SELECT, checked=True)
+            return
+        mapped = reverse.get(mode)
+        if mapped is None:
+            return
+        self._set_click_tool(mapped, checked=checked)
+
+    def _refresh_first_use_instruction(self) -> None:
+        shot = self.controller.active_shot
+        has_media = (
+            shot is not None
+            and shot.media is not None
+            and self.viewer.original_frame is not None
+        )
+        skeleton = self.viewer.skeleton_guidance
+        has_guidance = bool(
+            self.viewer.points
+            or self.viewer.bounding_region is not None
+            or skeleton.joints
+            or skeleton.bones
+        )
+        has_proposal = (
+            self.controller.one_click_in_progress
+            or self.accept_button.isVisible()
+            or self.viewer._mask_overlay is not None
+        )
+        show = (
+            has_media
+            and self.object_select_active
+            and not has_guidance
+            and not has_proposal
+        )
+        if show:
+            self.viewer.set_first_use_instruction(
+                "Select an object",
+                "Click a person or object to create a layer proposal.",
+            )
+        else:
+            self.viewer.set_first_use_instruction(None)
 
     def _toggle_skeleton_correction(self, checked: bool) -> None:
-        for button in self.guidance_buttons.values():
-            button.setChecked(False)
+        self._uncheck_all_click_tools()
+        self.viewer.clear_object_select_marker()
+        self._sync_viewer_seed_mode()
         if not checked:
             self._discard_skeleton_correction()
+            self._set_click_tool(ClickTool.OBJECT_SELECT)
             return
         shot = self.controller.active_shot
         if shot is None or not shot.smart_layers:
             self._discard_skeleton_correction()
+            self._set_click_tool(ClickTool.OBJECT_SELECT)
             return
         layer = shot.smart_layers[0]
         observation = next(
@@ -1631,9 +1907,12 @@ class WorkspaceWindow(QMainWindow):
         )
         if observation is None:
             self._discard_skeleton_correction()
+            self._set_click_tool(ClickTool.OBJECT_SELECT)
             return
         self._pending_skeleton_correction = observation.skeleton.model_copy(deep=True)
         self.viewer.begin_skeleton_correction(self._pending_skeleton_correction)
+        self._sync_viewer_seed_mode()
+        self._refresh_first_use_instruction()
         self.statusBar().showMessage("Pose correction — drag magenta joints, then choose Save Pose")
 
     def _stage_skeleton_correction(self, skeleton: SkeletonGuidance) -> None:
@@ -1823,8 +2102,7 @@ class WorkspaceWindow(QMainWindow):
             if answer != QMessageBox.StandardButton.Yes:
                 return
         self.viewer.apply_skeleton_preset(openpose_body_25_preset())
-        self.guidance_buttons[GuidanceMode.SKELETON].setChecked(True)
-        self._select_guidance_mode(GuidanceMode.SKELETON, True)
+        self._set_click_tool(ClickTool.BONE)
         self.statusBar().showMessage(
             "BODY_25-compatible skeleton added · drag additional bones or relabel joints"
         )
@@ -1867,7 +2145,11 @@ class WorkspaceWindow(QMainWindow):
         self.viewer.set_mask_overlay(mask)
         self.frame_label.setText(f"Frame {frame_number} · Hypothesis {confidence:.0%}")
         self._show_review_controls(True)
-        self.statusBar().showMessage("Review Object Hypothesis — Accept, Reject, or Refine")
+        self.proposal_status_label.setText("Proposal ready")
+        self.statusBar().showMessage(
+            "Proposal ready — Accept, Reject, or use Include / Exclude to refine."
+        )
+        self._refresh_first_use_instruction()
 
     def _set_hypothesis_state(self, state: str) -> None:
         if state == "confirmed":
@@ -1880,10 +2162,11 @@ class WorkspaceWindow(QMainWindow):
             self.viewer.set_mask_overlay(None)
             self._show_review_controls(False)
             self.bg_removal_preview_button.setVisible(False)
-            self.statusBar().showMessage("Hypothesis rejected — refine Artist Guidance")
+            self.statusBar().showMessage("Hypothesis rejected — use Include / Exclude to refine")
             self._record_study_event(EVENT_HYPOTHESIS_REJECTED)
             if self._study_saw_hypothesis:
                 self._record_study_event(EVENT_REFINE_ROUND_STARTED)
+            self._refresh_first_use_instruction()
 
     def _show_validation_ready(self, frame_results: list[object]) -> None:
         self.propagate_button.setVisible(False)
@@ -2458,7 +2741,10 @@ class WorkspaceWindow(QMainWindow):
     def _refine_hypothesis(self) -> None:
         self.viewer.set_mask_overlay(None)
         self._show_review_controls(False)
-        self.statusBar().showMessage("Refine Artist Guidance and generate again")
+        self.statusBar().showMessage(
+            "Use Include / Exclude to refine, then Generate Hypothesis."
+        )
+        self._refresh_first_use_instruction()
         self._record_study_event(EVENT_REFINE_ROUND_STARTED)
 
     def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802
@@ -2488,3 +2774,4 @@ class WorkspaceWindow(QMainWindow):
             f"+{positive}  −{negative}  · {region} · "
             f"{len(skeleton.joints)} joints/{len(skeleton.bones)} bones"
         )
+        self._refresh_first_use_instruction()

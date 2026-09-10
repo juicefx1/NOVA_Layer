@@ -6,7 +6,7 @@ from uuid import UUID
 
 import numpy as np
 from numpy.typing import NDArray
-from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, Qt, Signal
+from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QTimer, Qt, Signal
 from PySide6.QtGui import (
     QColor,
     QImage,
@@ -40,6 +40,16 @@ class GuidanceMode(StrEnum):
     SKELETON_CORRECTION = "skeleton_correction"
 
 
+class ClickTool(StrEnum):
+    """Exclusive viewer click tool (Phase D3.11). Not persisted."""
+
+    OBJECT_SELECT = "object_select"
+    INCLUDE = "include"
+    EXCLUDE = "exclude"
+    REGION = "region"
+    BONE = "bone"
+
+
 class GuidanceViewer(QLabel):
     guidance_changed = Signal(object, object, object)
     skeleton_correction_changed = Signal(object)
@@ -69,6 +79,14 @@ class GuidanceViewer(QLabel):
         self._depth_overlay_opacity = 0.55
         self._depth_region_overlay: QImage | None = None
         self._depth_pick_mode = False
+        self._object_select_marker: tuple[int, int, int | None] | None = None
+        self._marker_pulse_scale = 1.0
+        self._marker_pulse_alpha = 0
+        self._marker_pulse_ms = 0
+        self._marker_pulse_timer = QTimer(self)
+        self._marker_pulse_timer.setInterval(16)
+        self._marker_pulse_timer.timeout.connect(self._tick_marker_pulse)
+        self._first_use_instruction: tuple[str, str] | None = None
         self._suppress_false_color_for_depth = False
         self._display_rect = QRect()
         self._mode = GuidanceMode.NAVIGATE
@@ -259,17 +277,90 @@ class GuidanceViewer(QLabel):
     def clear_depth_region_mask(self) -> None:
         self.set_depth_region_mask(None)
 
-    def set_depth_pick_mode(self, enabled: bool) -> None:
+    def set_depth_pick_mode(
+        self,
+        enabled: bool,
+        *,
+        cursor: Qt.CursorShape | None = None,
+    ) -> None:
         """When True, clicks emit ``depth_seed_clicked`` and skip guidance edits."""
         self._depth_pick_mode = bool(enabled)
         if self._depth_pick_mode:
-            self.setCursor(Qt.CursorShape.CrossCursor)
-        elif self._mode == GuidanceMode.NAVIGATE:
-            self.setCursor(Qt.CursorShape.ArrowCursor)
+            self.setCursor(cursor or Qt.CursorShape.CrossCursor)
+        else:
+            self.set_mode(self._mode)
 
     @property
     def depth_pick_mode(self) -> bool:
         return self._depth_pick_mode
+
+    def set_first_use_instruction(self, title: str | None, subtitle: str | None = None) -> None:
+        if not title:
+            self._first_use_instruction = None
+        else:
+            self._first_use_instruction = (str(title), str(subtitle or ""))
+        self.update()
+
+    @property
+    def first_use_instruction_visible(self) -> bool:
+        return self._first_use_instruction is not None
+
+    def set_object_select_marker(
+        self,
+        x: int,
+        y: int,
+        *,
+        frame_number: int | None = None,
+    ) -> None:
+        """Overlay-only Object Select target. Does not mutate ``_frame``."""
+        self._object_select_marker = (int(x), int(y), frame_number)
+        self._start_marker_pulse()
+        self.update()
+
+    def clear_object_select_marker(self) -> None:
+        self._stop_marker_pulse()
+        if self._object_select_marker is None:
+            return
+        self._object_select_marker = None
+        self.update()
+
+    @property
+    def object_select_marker(self) -> tuple[int, int] | None:
+        if self._object_select_marker is None:
+            return None
+        return self._object_select_marker[0], self._object_select_marker[1]
+
+    @property
+    def object_select_marker_frame(self) -> int | None:
+        if self._object_select_marker is None:
+            return None
+        return self._object_select_marker[2]
+
+    @property
+    def object_select_marker_pulse_active(self) -> bool:
+        return self._marker_pulse_timer.isActive()
+
+    def _start_marker_pulse(self) -> None:
+        self._marker_pulse_ms = 0
+        self._marker_pulse_scale = 1.0
+        self._marker_pulse_alpha = 200
+        self._marker_pulse_timer.start()
+
+    def _stop_marker_pulse(self) -> None:
+        self._marker_pulse_timer.stop()
+        self._marker_pulse_scale = 1.0
+        self._marker_pulse_alpha = 0
+        self._marker_pulse_ms = 0
+
+    def _tick_marker_pulse(self) -> None:
+        duration_ms = 400
+        self._marker_pulse_ms += self._marker_pulse_timer.interval()
+        t = min(1.0, self._marker_pulse_ms / float(duration_ms))
+        self._marker_pulse_scale = 1.0 + 0.85 * t
+        self._marker_pulse_alpha = int(round(200 * (1.0 - t)))
+        if t >= 1.0:
+            self._stop_marker_pulse()
+        self.update()
 
     def set_performance_hud(
         self,
@@ -444,13 +535,7 @@ class GuidanceViewer(QLabel):
                     Qt.TransformationMode.SmoothTransformation,
                 )
                 painter.drawPixmap(self._display_rect, region)
-            if self._mask_overlay is not None:
-                overlay = QPixmap.fromImage(self._mask_overlay).scaled(
-                    self._display_rect.size(),
-                    Qt.AspectRatioMode.IgnoreAspectRatio,
-                    Qt.TransformationMode.SmoothTransformation,
-                )
-                painter.drawPixmap(self._display_rect, overlay)
+            self._paint_object_select_marker(painter)
             if (
                 self._show_false_color_legend
                 and self._false_color_legend
@@ -458,6 +543,14 @@ class GuidanceViewer(QLabel):
             ):
                 self._paint_false_color_legend(painter)
             self._paint_guidance(painter)
+            if self._mask_overlay is not None:
+                overlay = QPixmap.fromImage(self._mask_overlay).scaled(
+                    self._display_rect.size(),
+                    Qt.AspectRatioMode.IgnoreAspectRatio,
+                    Qt.TransformationMode.SmoothTransformation,
+                )
+                painter.drawPixmap(self._display_rect, overlay)
+            self._paint_first_use_instruction(painter)
         if self._performance_hud_enabled and self._performance_hud_lines:
             self._paint_performance_hud(painter)
 
@@ -478,6 +571,54 @@ class GuidanceViewer(QLabel):
             painter.setPen(QColor("#e8ecf4"))
             painter.drawText(x + 16, y + 10, label)
             y += row_h
+
+    def _from_image_pixel(self, x: int, y: int) -> QPoint:
+        if self._image is None or self._display_rect.isEmpty():
+            return QPoint()
+        width = max(1, self._image.width())
+        height = max(1, self._image.height())
+        px = self._display_rect.left() + ((x + 0.5) / width) * self._display_rect.width()
+        py = self._display_rect.top() + ((y + 0.5) / height) * self._display_rect.height()
+        return QPoint(int(round(px)), int(round(py)))
+
+    def _paint_object_select_marker(self, painter: QPainter) -> None:
+        if self._object_select_marker is None or self._display_rect.isEmpty():
+            return
+        x, y, _frame = self._object_select_marker
+        pos = self._from_image_pixel(x, y)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        if self._marker_pulse_alpha > 0:
+            painter.setPen(QPen(QColor(255, 226, 154, self._marker_pulse_alpha), 2))
+            radius = 9.0 * self._marker_pulse_scale
+            painter.drawEllipse(pos, radius, radius)
+        painter.setPen(QPen(QColor("#111318"), 4))
+        painter.drawEllipse(pos, 6, 6)
+        painter.setPen(QPen(QColor("#ffe29a"), 2))
+        painter.drawEllipse(pos, 6, 6)
+        painter.drawLine(pos.x() - 10, pos.y(), pos.x() - 3, pos.y())
+        painter.drawLine(pos.x() + 3, pos.y(), pos.x() + 10, pos.y())
+        painter.drawLine(pos.x(), pos.y() - 10, pos.x(), pos.y() - 3)
+        painter.drawLine(pos.x(), pos.y() + 3, pos.x(), pos.y() + 10)
+
+    def _paint_first_use_instruction(self, painter: QPainter) -> None:
+        if self._first_use_instruction is None or self._display_rect.isEmpty():
+            return
+        title, subtitle = self._first_use_instruction
+        margin = 16
+        pad = 10
+        width = min(420, max(240, self._display_rect.width() - 2 * margin))
+        metrics = painter.fontMetrics()
+        title_h = metrics.height() + 4
+        body_h = metrics.height()
+        height = pad * 2 + title_h + (body_h if subtitle else 0)
+        x = self._display_rect.left() + (self._display_rect.width() - width) // 2
+        y = self._display_rect.bottom() - height - margin
+        painter.fillRect(QRect(x, y, width, height), QColor(17, 19, 24, 188))
+        painter.setPen(QColor("#f2f4f8"))
+        painter.drawText(x + pad, y + pad + metrics.ascent(), title)
+        if subtitle:
+            painter.setPen(QColor("#c5ccd8"))
+            painter.drawText(x + pad, y + pad + title_h + metrics.ascent(), subtitle)
 
     def _paint_performance_hud(self, painter: QPainter) -> None:
         """Compact/expanded diagnostics panel at top-left of the viewer."""

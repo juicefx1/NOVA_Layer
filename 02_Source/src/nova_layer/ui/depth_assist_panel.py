@@ -69,11 +69,14 @@ class DepthAssistPanel(QWidget):
         self.overlay_check.toggled.connect(self.overlay_toggled.emit)
         form.addRow("", self.overlay_check)
 
-        self.one_click_button = QPushButton("One-Click Select")
+        self.one_click_button = QPushButton("Object Select")
         self.one_click_button.setObjectName("depthOneClickButton")
         self.one_click_button.setCheckable(True)
         self.one_click_button.setChecked(False)
         self.one_click_button.setEnabled(False)
+        self.one_click_button.setToolTip(
+            "Same as Object Select on the toolbar. Click a person or object to create a proposal."
+        )
         self.one_click_button.toggled.connect(self.one_click_toggled.emit)
         form.addRow("", self.one_click_button)
 

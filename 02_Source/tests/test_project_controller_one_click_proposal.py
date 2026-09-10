@@ -280,7 +280,15 @@ def test_cancel_clears_pending_and_skips_sam(tmp_path: Path, qtbot: object) -> N
     assert controller.last_one_click_status == "Cancelled"
 
 
-def test_failure_leaves_manual_workflow_usable(tmp_path: Path, qtbot: object) -> None:
+def test_failure_leaves_manual_workflow_usable(
+    tmp_path: Path,
+    qtbot: object,
+    monkeypatch: object,
+) -> None:
+    monkeypatch.setattr(
+        "nova_layer.app.project_controller.create_default_depth_capability",
+        lambda: None,
+    )
     controller = ProjectController(media_reader=ImageSequenceReader(), depth_analysis=None)
     root = tmp_path / "proj"
     root.mkdir()
