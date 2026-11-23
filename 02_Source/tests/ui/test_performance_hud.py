@@ -46,7 +46,10 @@ def test_toggle_on_off_shows_snapshot(tmp_path: Path, qtbot: QtBot) -> None:
     window.performance_hud_action.setChecked(True)
     assert window.viewer._performance_hud_enabled
     assert window.viewer._performance_hud_lines
-    text = "\n".join(str(getattr(line, "text", line)) for line in window.viewer._performance_hud_lines)
+    text = "\n".join(
+        str(getattr(line, "text", line))
+        for line in window.viewer._performance_hud_lines
+    )
     assert "RAW" in text and "PRV" in text and "SRC" in text
     window.performance_hud_action.setChecked(False)
     assert not window.viewer._performance_hud_enabled

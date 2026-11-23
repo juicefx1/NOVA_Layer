@@ -12,7 +12,7 @@ from nova_layer.app.effective_color_settings import (
     COLOR_SETTINGS_PREFERENCE_KEY,
     to_package_relative_config_value,
 )
-from nova_layer.app.project_controller import ProjectController
+from nova_layer.app.project_controller import ProjectController, ProjectSaveOutcome
 from nova_layer.domain.models import ProjectColorSettings
 from nova_layer.object_workflow.application.workspace_manager import WorkspaceManager
 from nova_layer.ui.color_settings_dialog import (
@@ -141,7 +141,10 @@ def test_project_scope_apply_saves_manifest_roundtrip(
 
     package = project_controller.package_path
     assert package is not None
-    reloaded = JsonProjectStore().load(package)
+    reloaded = JsonProjectStore().load(
+        package,
+        lease=project_controller._package_lease,
+    )
     assert reloaded.color_settings is not None
     assert reloaded.color_settings.backend == "ocio"
     assert reloaded.color_settings.config_kind == "absolute"
@@ -200,7 +203,10 @@ def test_use_workspace_defaults_clears_project_settings(
     assert project_controller.project.color_settings is None
     package = project_controller.package_path
     assert package is not None
-    reloaded = JsonProjectStore().load(package)
+    reloaded = JsonProjectStore().load(
+        package,
+        lease=project_controller._package_lease,
+    )
     assert reloaded.color_settings is None
     assert "No project override" in dialog.scope_status_label.text()
 
@@ -338,7 +344,7 @@ def test_cancel_does_not_mutate_project_or_workspace(
     spy = MagicMock()
     project_controller.set_display_transform = spy  # type: ignore[method-assign]
     save_spy = MagicMock(return_value=True)
-    project_controller.save_current_project = save_spy  # type: ignore[method-assign]
+    project_controller.update_project_color_settings = save_spy  # type: ignore[method-assign]
 
     _select_scope(dialog, "project")
     dialog.backend_combo.setCurrentText("OCIO")
@@ -365,8 +371,8 @@ def test_save_failure_warns_and_preserves_previous(
 
     monkeypatch.setattr(
         project_controller,
-        "save_current_project",
-        lambda: False,
+        "update_project_color_settings",
+        lambda _settings: ProjectSaveOutcome(False),
     )
 
     dialog = ColorSettingsDialog(project_controller, workspace=workspace)

@@ -6,9 +6,9 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from color_pipeline_fixtures import install_fake_oiio, make_decoder, make_exr_sequence
 from pytestqt.qtbot import QtBot
 
-from color_pipeline_fixtures import install_fake_oiio, make_decoder, make_exr_sequence
 from nova_layer.app.histogram_analysis import empty_frame_histogram
 from nova_layer.app.processing_frames import ProcessingColorPolicy
 from nova_layer.app.project_controller import ProjectController

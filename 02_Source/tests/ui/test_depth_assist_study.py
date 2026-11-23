@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import numpy as np
+import pytest
 from PIL import Image
 from pytestqt.qtbot import QtBot
 
@@ -68,7 +69,9 @@ def test_study_start_finish_export_and_counters(tmp_path: Path, qtbot: QtBot) ->
     panel.update_study_counters(interactions=3, refine_rounds=0, duration_seconds=1.25)
     assert panel.study_interactions_label.text() == "3"
     assert panel.study_refine_label.text() == "0"
-    assert "1.3s" in panel.study_duration_label.text() or "1.2s" in panel.study_duration_label.text()
+    assert (
+        "1.3s" in panel.study_duration_label.text() or "1.2s" in panel.study_duration_label.text()
+    )
     panel.finish_study_button.click()
     assert finished == [1]
     panel.set_study_recording(False)
@@ -83,9 +86,7 @@ def test_study_start_finish_export_and_counters(tmp_path: Path, qtbot: QtBot) ->
     assert not panel.export_study_button.isEnabled()
 
 
-def test_workspace_study_records_manual_and_depth_events(
-    tmp_path: Path, qtbot: QtBot
-) -> None:
+def test_workspace_study_records_manual_and_depth_events(tmp_path: Path, qtbot: QtBot) -> None:
     WorkspaceManager.reset_shared_for_tests()
     workspace = WorkspaceManager(tmp_path / "workspace.json")
     workspace.load()
@@ -153,7 +154,75 @@ def test_workspace_study_records_manual_and_depth_events(
     # Session payload itself stays fingerprint-only.
     assert session.media_fingerprint == str(shot.media.fingerprint)
 
+
+def test_failed_guidance_save_does_not_record_manual_study_event(
+    tmp_path: Path, qtbot: QtBot, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    WorkspaceManager.reset_shared_for_tests()
+    workspace = WorkspaceManager(tmp_path / "workspace.json")
+    workspace.load()
+    root = tmp_path / "proj"
+    root.mkdir()
+    controller = ProjectController(
+        media_reader=ImageSequenceReader(),
+        depth_analysis=FakeDepthAnalysisCapability(),
+    )
+    assert controller.create_project("StudyFailedSave", root) is not None
+    window = WorkspaceWindow(controller, workspace=workspace)
+    qtbot.addWidget(window)
+    window.show()
+    try:
+        assert controller.import_media(_png_sequence(tmp_path)) is not None
+        panel = window.depth_assist_panel
+        panel.study_mode_check.setChecked(True)
+        panel.start_study_button.click()
+        session = window._depth_study_recorder.current_session
+        assert session is not None
+        before = len(session.events)
+        monkeypatch.setattr(controller, "update_artist_guidance", lambda *_args: None)
+
+        window._save_guidance(
+            [GuidancePoint(x=0.4, y=0.5, polarity="positive")],
+            None,
+            window.viewer.skeleton_guidance,
+        )
+
+        assert len(session.events) == before
+        assert window._study_last_points == ()
+        assert window.viewer.points == []
+    finally:
+        assert controller.shutdown()
+
     panel.finish_study_button.click()
     finished = window._depth_study_recorder.last_finished_session
     assert finished is not None
     assert panel.export_study_button.isEnabled()
+
+
+def test_workspace_study_export_rejects_active_package_destination(
+    tmp_path: Path,
+    qtbot: QtBot,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    WorkspaceManager.reset_shared_for_tests()
+    workspace = WorkspaceManager(tmp_path / "workspace.json")
+    workspace.load()
+    controller = ProjectController()
+    assert controller.create_project("Study Export Boundary", tmp_path) is not None
+    package = controller.package_path
+    assert package is not None
+    window = WorkspaceWindow(controller, workspace=workspace)
+    qtbot.addWidget(window)
+    window.depth_assist_panel.study_mode_check.setChecked(True)
+    window._on_start_depth_study()
+    window._on_finish_depth_study()
+    destination = package / "artist_study.json"
+    monkeypatch.setattr(
+        "nova_layer.ui.workspace.QFileDialog.getSaveFileName",
+        lambda *_args, **_kwargs: (str(destination), "JSON (*.json)"),
+    )
+
+    window._on_export_depth_study()
+
+    assert not destination.exists()
+    assert "outside the active project" in window.statusBar().currentMessage()

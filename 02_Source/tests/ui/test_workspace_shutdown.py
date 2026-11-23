@@ -227,6 +227,11 @@ def test_close_timeout_ignores_event(
     window.closeEvent(event)
     assert event.isAccepted() is False
     assert "cancelling" in window.statusBar().currentMessage().casefold()
+    assert not window.centralWidget().isEnabled()
+    assert not window.menuBar().isEnabled()
+    assert not window.cancel_button.isEnabled()
+    window._reset_processing_ui()
+    assert not window.centralWidget().isEnabled()
     # Drain stuck worker for clean process exit.
     assert controller._jobs.thread_pool.waitForDone(5_000)
     QApplication.processEvents()

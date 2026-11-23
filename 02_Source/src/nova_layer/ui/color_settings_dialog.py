@@ -769,7 +769,11 @@ class ColorSettingsDialog(QDialog):
             self.input_color_space_combo,
             options.color_spaces,
             preferred_input,
-            default="scene_linear" if "scene_linear" in options.color_spaces else options.color_spaces[0],
+            default=(
+                "scene_linear"
+                if "scene_linear" in options.color_spaces
+                else options.color_spaces[0]
+            ),
         )
         if warn:
             self._selection_warnings.append(warn)
@@ -792,7 +796,7 @@ class ColorSettingsDialog(QDialog):
     def _on_display_changed(self, display: str) -> None:
         if self._ocio_options is None:
             return
-        preferred = _combo_text(self.view_combo)
+        preferred: str | None = _combo_text(self.view_combo)
         views = self._ocio_options.views_for(display.strip())
         if preferred and preferred not in views:
             # Previous view is not valid for the new display — pick defaults.
@@ -904,19 +908,16 @@ class ColorSettingsDialog(QDialog):
             )
             return False
 
-        previous = (
-            None
-            if project.color_settings is None
-            else project.color_settings.model_copy(deep=True)
+        save_outcome = self.controller.update_project_color_settings(
+            self._project_settings_from_form()
         )
-        project.color_settings = self._project_settings_from_form()
-        if not self.controller.save_current_project():
-            project.color_settings = previous
-            QMessageBox.warning(
-                self,
-                "Color Settings",
-                "Could not save project color settings to the .nova package.",
-            )
+        if not save_outcome:
+            if not save_outcome.recovery_committed:
+                QMessageBox.warning(
+                    self,
+                    "Color Settings",
+                    "Could not save project color settings to the .nova package.",
+                )
             return False
 
         try:
@@ -942,19 +943,14 @@ class ColorSettingsDialog(QDialog):
         project = self.controller.project
         if project is None:
             return
-        previous = (
-            None
-            if project.color_settings is None
-            else project.color_settings.model_copy(deep=True)
-        )
-        project.color_settings = None
-        if not self.controller.save_current_project():
-            project.color_settings = previous
-            QMessageBox.warning(
-                self,
-                "Color Settings",
-                "Could not clear project color settings in the .nova package.",
-            )
+        save_outcome = self.controller.update_project_color_settings(None)
+        if not save_outcome:
+            if not save_outcome.recovery_committed:
+                QMessageBox.warning(
+                    self,
+                    "Color Settings",
+                    "Could not clear project color settings in the .nova package.",
+                )
             return
         try:
             application = self._run_effective_apply()

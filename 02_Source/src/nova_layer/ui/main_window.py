@@ -5,10 +5,12 @@ from pathlib import Path
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QKeyEvent
 from PySide6.QtWidgets import (
+    QApplication,
     QFileDialog,
     QInputDialog,
     QMainWindow,
     QMessageBox,
+    QWidget,
 )
 
 from nova_layer.app.capability_selection import (
@@ -28,9 +30,13 @@ from nova_layer.ui.welcome import WelcomePage
 from nova_layer.ui.workspace import WorkspaceWindow
 
 APP_STYLESHEET = """
-QMainWindow, QWidget#welcomePage {
+QMainWindow, QDialog, QWidget#welcomePage, QWidget#workspaceWindow {
     background: #111318;
     color: #f2f4f8;
+}
+QLabel {
+    color: #f2f4f8;
+    background: transparent;
 }
 QFrame#welcomeCard {
     background: #1a1e26;
@@ -52,16 +58,34 @@ QLabel#welcomeSubtitle {
     color: #aeb6c5;
     font-size: 15px;
 }
-QPushButton {
-    min-height: 42px;
-    padding: 0 22px;
+QPushButton, QToolButton {
     border-radius: 8px;
     border: 1px solid #3a4352;
     background: #242a35;
     color: #f5f7fa;
     font-weight: 600;
 }
-QPushButton:hover { background: #303849; }
+QPushButton {
+    min-height: 42px;
+    padding: 0 22px;
+}
+QToolButton {
+    padding: 1px 8px;
+}
+QPushButton:hover, QToolButton:hover { background: #303849; }
+QPushButton:checked, QToolButton:checked {
+    background: #5d72f2;
+    border-color: #7184f7;
+    color: #ffffff;
+}
+QPushButton:disabled, QToolButton:disabled {
+    color: #8b95a5;
+    background: #1a1e26;
+    border-color: #2c3340;
+}
+QPushButton:focus, QToolButton:focus {
+    border: 1px solid #8ea8ff;
+}
 QPushButton#createProjectButton {
     background: #5d72f2;
     border-color: #7184f7;
@@ -69,17 +93,93 @@ QPushButton#createProjectButton {
 QPushButton#createProjectButton:hover { background: #6d80f5; }
 QLabel#projectHeading {
     color: #ffffff;
-    font-size: 24px;
+    font-size: 15px;
     font-weight: 650;
 }
 QLabel#workspacePlaceholder { color: #8f99aa; font-size: 15px; }
 QStatusBar { background: #171a20; color: #9ea7b6; }
+QMenuBar {
+    background: #171a20;
+    color: #f2f4f8;
+}
+QMenuBar::item { color: #f2f4f8; background: transparent; }
+QMenuBar::item:selected { background: #303849; }
+QMenu {
+    background: #1a1e26;
+    color: #f2f4f8;
+    border: 1px solid #303744;
+}
+QMenu::item { color: #f2f4f8; }
+QMenu::item:selected { background: #303849; }
+QMenu::item:disabled { color: #8b95a5; }
+QLineEdit, QAbstractSpinBox, QComboBox, QPlainTextEdit, QTextEdit {
+    color: #f2f4f8;
+    background: #1a1e26;
+    border: 1px solid #3a4352;
+    border-radius: 6px;
+    padding: 2px 6px;
+    selection-background-color: #5d72f2;
+    selection-color: #ffffff;
+}
+QComboBox QAbstractItemView {
+    color: #f2f4f8;
+    background: #1a1e26;
+    selection-background-color: #303849;
+    selection-color: #ffffff;
+}
+QCheckBox, QRadioButton, QGroupBox, QDockWidget, QTabBar::tab {
+    color: #f2f4f8;
+}
+QToolTip {
+    color: #f2f4f8;
+    background: #242a35;
+    border: 1px solid #3a4352;
+}
+QWidget#workflowBar QPushButton,
+QWidget#workflowBar QToolButton {
+    min-height: 24px;
+    max-height: 28px;
+    padding: 1px 8px;
+    font-size: 12px;
+    border-radius: 6px;
+    color: #f5f7fa;
+    background: #242a35;
+}
+QWidget#workflowBar QPushButton:disabled,
+QWidget#workflowBar QToolButton:disabled {
+    color: #8b95a5;
+    background: #1a1e26;
+}
+QWidget#workflowBar QPushButton:checked,
+QWidget#workflowBar QToolButton:checked {
+    color: #ffffff;
+    background: #5d72f2;
+}
+QWidget#workflowBar QLabel#workflowGroupCaption {
+    color: #c5cdd8;
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 0.7px;
+    padding: 0 2px 0 8px;
+}
 """
+
+
+def apply_app_theme(widget: QWidget | None = None) -> None:
+    """Force Fusion so macOS/Windows native themes cannot paint black text on dark chrome."""
+    app_instance = QApplication.instance()
+    app = app_instance if isinstance(app_instance, QApplication) else None
+    if app is not None and app.style().objectName().lower() != "fusion":
+        app.setStyle("Fusion")
+    target = widget if widget is not None else app
+    if target is not None:
+        target.setStyleSheet(APP_STYLESHEET)
 
 
 class MainWindow(QMainWindow):
     def __init__(self, controller: ProjectController | None = None) -> None:
         super().__init__()
+        apply_app_theme(self)
         if controller is None:
             selection = select_interactive_segmentation()
             propagation = select_temporal_propagation()
@@ -100,7 +200,6 @@ class MainWindow(QMainWindow):
         self.setWindowTitle("NOVA Layer")
         self.resize(1100, 720)
         self.setMinimumSize(820, 560)
-        self.setStyleSheet(APP_STYLESHEET)
 
         self.welcome = WelcomePage()
         self.setCentralWidget(self.welcome)
@@ -163,14 +262,21 @@ class MainWindow(QMainWindow):
             self.controller.open_project(Path(directory))
 
     def _show_workspace(self, project: Project) -> None:
+        previous = self.workspace
+        if previous is not None:
+            # The controller is reused for project switching.  Disconnect the
+            # old view immediately so subsequent recovery/media signals cannot
+            # reach a hidden workspace before deferred Qt deletion runs.
+            self.controller.disconnect(previous)
+            previous.close_for_project_switch()
         self.workspace = WorkspaceWindow(self.controller)
-        self.workspace.setStyleSheet(APP_STYLESHEET)
+        apply_app_theme(self.workspace)
         self.workspace.show()
         self.close()
 
     def _show_object_workflow(self) -> None:
         self.object_workflow_window = ObjectWorkflowWindow()
-        self.object_workflow_window.setStyleSheet(APP_STYLESHEET)
+        apply_app_theme(self.object_workflow_window)
         self.object_workflow_window.show()
 
     def _open_recent_object_workflow(self, package_path: str) -> None:
@@ -205,7 +311,7 @@ class MainWindow(QMainWindow):
 
     def _show_diagnostics(self) -> None:
         self.diagnostics_dialog = DiagnosticsDialog(self.diagnostics_report)
-        self.diagnostics_dialog.setStyleSheet(APP_STYLESHEET)
+        apply_app_theme(self.diagnostics_dialog)
         self.diagnostics_dialog.show()
 
     def keyPressEvent(self, event: QKeyEvent) -> None:

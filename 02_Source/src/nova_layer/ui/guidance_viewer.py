@@ -6,7 +6,7 @@ from uuid import UUID
 
 import numpy as np
 from numpy.typing import NDArray
-from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QTimer, Qt, Signal
+from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, Qt, QTimer, Signal
 from PySide6.QtGui import (
     QColor,
     QImage,
@@ -19,6 +19,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import QLabel
 
+from nova_layer.app.depth_region import blend_depth_overlay
 from nova_layer.domain.models import (
     BoundingRegion,
     GuidancePoint,
@@ -26,7 +27,6 @@ from nova_layer.domain.models import (
     SkeletonGuidance,
     SkeletonJoint,
 )
-from nova_layer.app.depth_region import blend_depth_overlay
 
 
 class GuidanceMode(StrEnum):
@@ -87,6 +87,9 @@ class GuidanceViewer(QLabel):
         self._marker_pulse_timer.setInterval(16)
         self._marker_pulse_timer.timeout.connect(self._tick_marker_pulse)
         self._first_use_instruction: tuple[str, str] | None = None
+        self._interaction_hud: tuple[str, str] | None = None
+        self._overlay_caption: str | None = None
+        self._last_click_shift = False
         self._suppress_false_color_for_depth = False
         self._display_rect = QRect()
         self._mode = GuidanceMode.NAVIGATE
@@ -102,6 +105,11 @@ class GuidanceViewer(QLabel):
         self._drag_joint_id: UUID | None = None
         self._drag_point_index: int | None = None
         self._drag_start: QPoint | None = None
+        self._stroke_polarity: Literal["positive", "negative"] | None = None
+        self._stroke_origin: tuple[float, float] | None = None
+        self._stroke_last: tuple[float, float] | None = None
+        self._stroke_end: tuple[float, float] | None = None
+        self._stroke_points = 0
         self._last_hover_pixel: tuple[int, int] | None = None
 
     @property
@@ -117,6 +125,10 @@ class GuidanceViewer(QLabel):
         return self._skeleton_guidance.model_copy(deep=True)
 
     def set_mode(self, mode: GuidanceMode) -> None:
+        # A toolbar switch can arrive before mouse release. Persist the sampled
+        # points so they cannot linger in the viewer as unsaved guidance.
+        if self._stroke_polarity is not None:
+            self._finish_guidance_stroke()
         self._mode = mode
         cursor = (
             Qt.CursorShape.CrossCursor
@@ -143,6 +155,7 @@ class GuidanceViewer(QLabel):
         self.update()
 
     def clear_guidance(self) -> None:
+        self._clear_guidance_stroke()
         self._points.clear()
         self._bounding_region = None
         self._skeleton_guidance = SkeletonGuidance()
@@ -176,6 +189,30 @@ class GuidanceViewer(QLabel):
         self._frame = np.ascontiguousarray(frame)
         self._rebuild_display_image()
         self._update_display_rect()
+        self.update()
+
+    def clear_frame(self) -> None:
+        """Drop pixels and every overlay tied to the previous media frame."""
+        self._clear_guidance_stroke()
+        self._frame = None
+        self._false_color_frame = None
+        self._false_color_legend = []
+        self._show_false_color_legend = False
+        self._depth_grayscale = None
+        self._depth_overlay_enabled = False
+        self._suppress_false_color_for_depth = False
+        self._mask_overlay = None
+        self._depth_region_overlay = None
+        self._object_select_marker = None
+        self._tracked_skeleton = None
+        self._correction_skeleton = None
+        self._detected_skeleton = None
+        self._fused_skeleton = None
+        self._fusion_joint_depths = {}
+        self._fusion_depth_confidences = {}
+        self._overlay_caption = None
+        self._image = None
+        self._display_rect = QRect()
         self.update()
 
     @property
@@ -255,6 +292,8 @@ class GuidanceViewer(QLabel):
         """Highlight a Depth Region candidate (amber) above the depth grayscale."""
         if mask is None:
             self._depth_region_overlay = None
+            if self._mask_overlay is None:
+                self._overlay_caption = None
             self.update()
             return
         alpha = np.asarray(mask, dtype=bool)
@@ -263,7 +302,7 @@ class GuidanceViewer(QLabel):
         rgba[:, :, 0] = 255
         rgba[:, :, 1] = 176
         rgba[:, :, 2] = 48
-        rgba[:, :, 3] = (alpha.astype(np.uint8) * 110)
+        rgba[:, :, 3] = (alpha.astype(np.uint8) * 72)
         rgba = np.ascontiguousarray(rgba)
         self._depth_region_overlay = QImage(
             rgba.data,
@@ -272,6 +311,8 @@ class GuidanceViewer(QLabel):
             width * 4,
             QImage.Format.Format_RGBA8888,
         ).copy()
+        if self._mask_overlay is None:
+            self._overlay_caption = "Depth guide"
         self.update()
 
     def clear_depth_region_mask(self) -> None:
@@ -304,6 +345,28 @@ class GuidanceViewer(QLabel):
     @property
     def first_use_instruction_visible(self) -> bool:
         return self._first_use_instruction is not None
+
+    def set_interaction_hud(self, title: str | None, subtitle: str | None = None) -> None:
+        if not title:
+            self._interaction_hud = None
+        else:
+            self._interaction_hud = (str(title), str(subtitle or ""))
+        self.update()
+
+    def clear_interaction_hud(self) -> None:
+        self.set_interaction_hud(None)
+
+    @property
+    def interaction_hud(self) -> tuple[str, str] | None:
+        return self._interaction_hud
+
+    @property
+    def overlay_caption(self) -> str | None:
+        return self._overlay_caption
+
+    @property
+    def last_click_shift(self) -> bool:
+        return self._last_click_shift
 
     def set_object_select_marker(
         self,
@@ -463,6 +526,9 @@ class GuidanceViewer(QLabel):
     def set_mask_overlay(self, mask: NDArray[np.uint8] | None) -> None:
         if mask is None:
             self._mask_overlay = None
+            self._overlay_caption = (
+                "Depth guide" if self._depth_region_overlay is not None else None
+            )
             self.update()
             return
         alpha = np.asarray(mask, dtype=np.uint8)
@@ -480,6 +546,7 @@ class GuidanceViewer(QLabel):
             width * 4,
             QImage.Format.Format_RGBA8888,
         ).copy()
+        self._overlay_caption = "Object proposal"
         self.update()
 
     def set_tracked_skeleton(self, skeleton: SkeletonGuidance | None) -> None:
@@ -550,7 +617,11 @@ class GuidanceViewer(QLabel):
                     Qt.TransformationMode.SmoothTransformation,
                 )
                 painter.drawPixmap(self._display_rect, overlay)
-            self._paint_first_use_instruction(painter)
+            self._paint_overlay_caption(painter)
+            if self._interaction_hud is not None:
+                self._paint_interaction_hud(painter)
+            elif self._first_use_instruction is not None:
+                self._paint_first_use_instruction(painter)
         if self._performance_hud_enabled and self._performance_hud_lines:
             self._paint_performance_hud(painter)
 
@@ -599,6 +670,44 @@ class GuidanceViewer(QLabel):
         painter.drawLine(pos.x() + 3, pos.y(), pos.x() + 10, pos.y())
         painter.drawLine(pos.x(), pos.y() - 10, pos.x(), pos.y() - 3)
         painter.drawLine(pos.x(), pos.y() + 3, pos.x(), pos.y() + 10)
+
+    def _paint_overlay_caption(self, painter: QPainter) -> None:
+        if not self._overlay_caption or self._display_rect.isEmpty():
+            return
+        metrics = painter.fontMetrics()
+        text = self._overlay_caption
+        pad_x = 8
+        pad_y = 4
+        width = metrics.horizontalAdvance(text) + pad_x * 2
+        height = metrics.height() + pad_y * 2
+        x = self._display_rect.left() + 10
+        y = self._display_rect.top() + 10
+        painter.fillRect(QRect(x, y, width, height), QColor(17, 19, 24, 176))
+        if text == "Depth guide":
+            painter.setPen(QColor("#ffe29a"))
+        else:
+            painter.setPen(QColor("#b8c7ff"))
+        painter.drawText(x + pad_x, y + pad_y + metrics.ascent(), text)
+
+    def _paint_interaction_hud(self, painter: QPainter) -> None:
+        if self._interaction_hud is None or self._display_rect.isEmpty():
+            return
+        title, subtitle = self._interaction_hud
+        margin = 16
+        pad = 8
+        width = min(360, max(200, self._display_rect.width() // 2))
+        metrics = painter.fontMetrics()
+        title_h = metrics.height()
+        body_h = metrics.height() if subtitle else 0
+        height = pad * 2 + title_h + (4 + body_h if subtitle else 0)
+        x = self._display_rect.left() + 12
+        y = self._display_rect.bottom() - height - margin
+        painter.fillRect(QRect(x, y, width, height), QColor(17, 19, 24, 176))
+        painter.setPen(QColor("#f2f4f8"))
+        painter.drawText(x + pad, y + pad + metrics.ascent(), title)
+        if subtitle:
+            painter.setPen(QColor("#c5ccd8"))
+            painter.drawText(x + pad, y + pad + title_h + 4 + metrics.ascent(), subtitle)
 
     def _paint_first_use_instruction(self, painter: QPainter) -> None:
         if self._first_use_instruction is None or self._display_rect.isEmpty():
@@ -764,6 +873,9 @@ class GuidanceViewer(QLabel):
     def mousePressEvent(self, event: QMouseEvent) -> None:
         if self._depth_pick_mode and event.button() == Qt.MouseButton.LeftButton:
             coords = self.widget_to_image_coordinates(event.position())
+            self._last_click_shift = bool(
+                event.modifiers() & Qt.KeyboardModifier.ShiftModifier
+            )
             if coords is not None:
                 self.depth_seed_clicked.emit(coords[0], coords[1])
             return
@@ -793,6 +905,7 @@ class GuidanceViewer(QLabel):
                 self._drag_point_index = nearest_index
             return
         if self._mode in (GuidanceMode.POSITIVE, GuidanceMode.NEGATIVE):
+            self._clear_guidance_stroke()
             nearest_index = self._nearest_point_index(x, y)
             if nearest_index is not None:
                 self._drag_point_index = nearest_index
@@ -801,6 +914,11 @@ class GuidanceViewer(QLabel):
                 "positive" if self._mode == GuidanceMode.POSITIVE else "negative"
             )
             self._points.append(GuidancePoint(x=x, y=y, polarity=polarity))
+            self._stroke_polarity = polarity
+            self._stroke_origin = (x, y)
+            self._stroke_last = (x, y)
+            self._stroke_end = (x, y)
+            self._stroke_points = 1
             self._emit_guidance()
             self.update()
         elif self._mode == GuidanceMode.SKELETON_CORRECTION:
@@ -818,6 +936,12 @@ class GuidanceViewer(QLabel):
 
     def mouseMoveEvent(self, event: QMouseEvent) -> None:
         self._emit_pixel_hover(event.position())
+        if self._stroke_polarity is not None:
+            if event.buttons() & Qt.MouseButton.LeftButton:
+                normalized = self._to_normalized(event.position().toPoint())
+                if normalized is not None:
+                    self._extend_guidance_stroke(normalized)
+            return
         if self._drag_point_index is None:
             return super().mouseMoveEvent(event)
         normalized = self._to_normalized(event.position().toPoint())
@@ -849,6 +973,12 @@ class GuidanceViewer(QLabel):
         self.pixel_hover_cleared.emit()
 
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:
+        if self._stroke_polarity is not None:
+            normalized = self._to_normalized(event.position().toPoint())
+            if normalized is not None:
+                self._extend_guidance_stroke(normalized)
+            self._finish_guidance_stroke()
+            return
         if self._drag_point_index is not None:
             self._drag_point_index = None
             self._emit_guidance()
@@ -882,6 +1012,88 @@ class GuidanceViewer(QLabel):
         self._bounding_region = BoundingRegion(x=x, y=y, width=width, height=height)
         self._emit_guidance()
         self.update()
+
+    def _clear_guidance_stroke(self) -> None:
+        self._stroke_polarity = None
+        self._stroke_origin = None
+        self._stroke_last = None
+        self._stroke_end = None
+        self._stroke_points = 0
+
+    def cancel_guidance_stroke(self) -> None:
+        """Discard an in-progress stroke after its initial save was rejected."""
+        self._clear_guidance_stroke()
+
+    def _finish_guidance_stroke(self) -> None:
+        origin = self._stroke_origin
+        end = self._stroke_end
+        last = self._stroke_last
+        polarity = self._stroke_polarity
+        if (
+            origin is not None
+            and end is not None
+            and last is not None
+            and polarity is not None
+            and self._frame is not None
+            and self._stroke_points < 64
+        ):
+            height, width = self._frame.shape[:2]
+            gesture_px = ((end[0] - origin[0]) * width) ** 2 + ((end[1] - origin[1]) * height) ** 2
+            tail_px = ((end[0] - last[0]) * width) ** 2 + ((end[1] - last[1]) * height) ** 2
+            display_width = self._display_rect.width()
+            display_height = self._display_rect.height()
+            gesture_ui = (
+                ((end[0] - origin[0]) * display_width) ** 2
+                + ((end[1] - origin[1]) * display_height) ** 2
+            )
+            tail_ui = (
+                ((end[0] - last[0]) * display_width) ** 2
+                + ((end[1] - last[1]) * display_height) ** 2
+            )
+            # A short deliberate drag still needs its endpoint; tiny pointer
+            # jitter during a click should not create a second prompt, even
+            # when one screen pixel maps to many pixels of a 4K source.
+            if (
+                gesture_px >= 4.0**2
+                and tail_px >= 4.0**2
+                and gesture_ui >= 3.0**2
+                and tail_ui >= 2.0**2
+            ):
+                self._points.append(GuidancePoint(x=end[0], y=end[1], polarity=polarity))
+                self._stroke_points += 1
+        changed = self._stroke_points > 1
+        self._clear_guidance_stroke()
+        if changed:
+            self._emit_guidance()
+            self.update()
+
+    def _extend_guidance_stroke(self, end: tuple[float, float]) -> None:
+        start = self._stroke_last
+        polarity = self._stroke_polarity
+        if polarity is not None:
+            self._stroke_end = end
+        if start is None or polarity is None or self._stroke_points >= 64 or self._frame is None:
+            return
+        height, width = self._frame.shape[:2]
+        dx = (end[0] - start[0]) * width
+        dy = (end[1] - start[1]) * height
+        distance = (dx * dx + dy * dy) ** 0.5
+        # Keep one full-frame diagonal within the per-stroke prompt budget.
+        spacing = max(8.0, (width * width + height * height) ** 0.5 / 64.0)
+        steps = min(64 - self._stroke_points, int(distance // spacing))
+        for step in range(1, steps + 1):
+            fraction = step * spacing / distance
+            x = start[0] + (end[0] - start[0]) * fraction
+            y = start[1] + (end[1] - start[1]) * fraction
+            self._points.append(GuidancePoint(x=x, y=y, polarity=polarity))
+        if steps:
+            last_fraction = steps * spacing / distance
+            self._stroke_last = (
+                start[0] + (end[0] - start[0]) * last_fraction,
+                start[1] + (end[1] - start[1]) * last_fraction,
+            )
+            self._stroke_points += steps
+            self.update()
 
     def _nearest_point_index(self, x: float, y: float, *, radius: float = 0.035) -> int | None:
         if not self._points:

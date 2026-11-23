@@ -109,7 +109,7 @@ class ValidationDialog(QDialog):
         title = QLabel("Validate the same Object Identity across the Shot Range")
         title.setObjectName("validationTitle")
         root.addWidget(title)
-        self.summary = QLabel("Review every frame. Validation requires three accepted results.")
+        self.summary = QLabel("Review every required Start/Master/End frame for this Shot.")
         root.addWidget(self.summary)
         self.extraction_preview_label = QLabel()
         self.extraction_preview_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -143,10 +143,16 @@ class ValidationDialog(QDialog):
         shot = self.controller.active_shot
         if shot and shot.smart_layers:
             maturity = shot.smart_layers[0].object_identity.maturity_state
-            if maturity == MaturityState.VALIDATED:
+            if maturity in {MaturityState.VALIDATED, MaturityState.PRODUCTION_READY}:
                 self.summary.setText(
                     "Object Identity Validated · transparent extraction previews generated."
                 )
+            else:
+                self.summary.setText(
+                    "Review the Start and End frames again before validating this Shot."
+                )
+                self.extraction_preview_label.clear()
+                self.extraction_preview_label.setVisible(False)
 
     def _show_extraction_preview(
         self, frame_number: int, rgba: NDArray[np.uint8], reference: str
@@ -189,6 +195,8 @@ class ValidationDialog(QDialog):
         mask: NDArray[np.uint8],
         confidence: float,
     ) -> None:
+        if frame_number not in self.preview_data:
+            return
         frame, _ = self.preview_data[frame_number]
         self.preview_data[frame_number] = (frame, mask)
         if self.correction_dialog is not None:
@@ -209,6 +217,8 @@ class CorrectionDialog(QDialog):
         super().__init__()
         self.controller = controller
         self.frame_number = frame_number
+        project = controller.project
+        self._project_revision = project.model_dump_json() if project is not None else None
         self.setWindowTitle(f"Correct Frame {frame_number} — NOVA Layer")
         self.resize(860, 620)
         root = QVBoxLayout(self)
@@ -245,8 +255,17 @@ class CorrectionDialog(QDialog):
         root.addLayout(actions)
 
     def apply_correction(self) -> None:
-        self.controller.apply_frame_correction(
+        project = self.controller.project
+        if project is None or project.model_dump_json() != self._project_revision:
+            self.controller.error_occurred.emit(
+                "Project changed while the correction editor was open. "
+                "Reopen it on the current frame."
+            )
+            return
+        applied = self.controller.apply_frame_correction(
             self.frame_number,
             self.viewer.points,
             self.viewer.bounding_region,
         )
+        if applied is not None:
+            self.accept()

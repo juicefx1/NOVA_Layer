@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
+import numpy as np
 from pytestqt.qtbot import QtBot
 
 from nova_layer.app.depth_region import DepthRegion
 from nova_layer.ui.depth_assist_panel import DepthAssistPanel
-import numpy as np
 
 
 def test_panel_controls_and_empty_state(qtbot: QtBot) -> None:

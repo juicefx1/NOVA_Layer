@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from collections.abc import Sequence
 from pathlib import Path
 from uuid import UUID
@@ -18,9 +19,11 @@ from PySide6.QtWidgets import (
     QInputDialog,
     QLabel,
     QMainWindow,
+    QMenu,
     QMessageBox,
     QProgressBar,
     QPushButton,
+    QSizePolicy,
     QSpinBox,
     QStatusBar,
     QToolButton,
@@ -28,25 +31,11 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from nova_layer.domain.models import (
-    BoundingRegion,
-    GuidancePoint,
-    MaturityState,
-    Project,
-    Shot,
-    SkeletonFusionCandidate,
-    SkeletonGuidance,
-    SmartLayerRender,
-)
-from nova_layer.domain.skeleton_presets import openpose_body_25_preset
-from nova_layer.object_workflow.application.workspace_manager import WorkspaceManager
-from nova_layer.app.effective_color_settings import (
-    EffectiveColorApplication,
-    apply_effective_color_settings,
-)
 from nova_layer.adapters.color.settings import ResolvedColorSettings
-from nova_layer.app.false_color import FalseColorMode, FalseColorSettings, legend_for_mode
-from nova_layer.app.pixel_inspection import empty_pixel_inspection
+from nova_layer.adapters.persistence.safe_paths import (
+    UnsafePackagePathError,
+    assert_path_outside_root,
+)
 from nova_layer.app.depth_assist_telemetry import (
     EVENT_ANALYZE_SCENE,
     EVENT_BBOX_CHANGED,
@@ -73,6 +62,12 @@ from nova_layer.app.depth_assist_telemetry import (
     export_session_json,
     summarize_depth_assist_session,
 )
+from nova_layer.app.effective_color_settings import (
+    EffectiveColorApplication,
+    apply_effective_color_settings,
+)
+from nova_layer.app.false_color import FalseColorMode, FalseColorSettings, legend_for_mode
+from nova_layer.app.pixel_inspection import empty_pixel_inspection
 from nova_layer.app.project_controller import (
     ONE_CLICK_STATUS_ANALYZING_DEPTH,
     ONE_CLICK_STATUS_BUILDING_REGION,
@@ -85,6 +80,20 @@ from nova_layer.app.project_controller import (
     ONE_CLICK_STATUS_READY_FOR_REVIEW,
     ProjectController,
 )
+from nova_layer.domain.models import (
+    BoundingRegion,
+    GuidancePoint,
+    MaturityState,
+    MediaLinkState,
+    Project,
+    Shot,
+    SkeletonFusionCandidate,
+    SkeletonGuidance,
+    SmartLayerRender,
+)
+from nova_layer.domain.skeleton_presets import openpose_body_25_preset
+from nova_layer.object_workflow.application.workspace_manager import WorkspaceManager
+from nova_layer.ui.alpha_edge_settings_dialog import AlphaEdgeSettingsDialog
 from nova_layer.ui.color_pipeline_diagnostics_dialog import ColorPipelineDiagnosticsDialog
 from nova_layer.ui.color_settings_dialog import ColorSettingsDialog
 from nova_layer.ui.depth_assist_panel import DepthAssistPanel
@@ -98,7 +107,25 @@ from nova_layer.ui.performance_hud import (
     format_performance_hud_text,
 )
 from nova_layer.ui.pixel_inspector import PixelInspectorPanel
-from nova_layer.ui.validation_dialog import ValidationDialog
+from nova_layer.ui.validation_dialog import CorrectionDialog, ValidationDialog
+
+logger = logging.getLogger(__name__)
+
+
+def render_combo_label(
+    render: SmartLayerRender,
+    *,
+    range_start: int,
+    range_end: int,
+) -> str:
+    """Inspector combo text: version, stored frame span, Historical if off-range."""
+    label = f"Render v{render.version:04d} · {render.frame_start}–{render.frame_end}"
+    if (render.frame_start, render.frame_end) != (range_start, range_end):
+        label += " · Historical"
+    if render.protected:
+        label += " · Protected"
+    return label
+
 
 _PROCESSING_JOB_LABELS = {
     "smart_layer_export": "Smart Layer Export",
@@ -107,24 +134,51 @@ _PROCESSING_JOB_LABELS = {
     "background_removal_clip": "Background Removal Clip",
     "background_removal_preview": "Background Removal Preview",
     "depth_analysis": "Depth Analysis",
+    "interactive_hypothesis": "Object Proposal",
 }
 
 OBJECT_SELECTED_STATUS = "Object selected — analyzing…"
+
+_WORKFLOW_BAR_STYLE = """
+QWidget#workflowBar QPushButton,
+QWidget#workflowBar QToolButton {
+    min-height: 24px;
+    max-height: 28px;
+    padding: 1px 8px;
+    font-size: 12px;
+    color: #f5f7fa;
+    background: #242a35;
+    border: 1px solid #3a4352;
+}
+QWidget#workflowBar QPushButton:disabled,
+QWidget#workflowBar QToolButton:disabled {
+    color: #8b95a5;
+    background: #1a1e26;
+}
+QWidget#workflowBar QPushButton:checked,
+QWidget#workflowBar QToolButton:checked {
+    color: #ffffff;
+    background: #5d72f2;
+}
+QWidget#workflowBar QLabel#workflowGroupCaption {
+    color: #c5cdd8;
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 0.7px;
+    padding: 0 2px 0 8px;
+}
+"""
 
 _ONE_CLICK_STATUS_UI = {
     ONE_CLICK_STATUS_ANALYZING_DEPTH: "Analyzing depth…",
     ONE_CLICK_STATUS_BUILDING_REGION: "Building region…",
     ONE_CLICK_STATUS_PREPARING_GUIDANCE: "Preparing guidance…",
-    ONE_CLICK_STATUS_GENERATING_HYPOTHESIS: "Generating hypothesis…",
+    ONE_CLICK_STATUS_GENERATING_HYPOTHESIS: "Generating proposal…",
     ONE_CLICK_STATUS_READY_FOR_REVIEW: (
         "Proposal ready — Accept, Reject, or use Include / Exclude to refine."
     ),
-    ONE_CLICK_STATUS_FAILED: (
-        "Object proposal failed — try Include/Exclude or Depth Assist."
-    ),
-    ONE_CLICK_STATUS_INVALID: (
-        "Object proposal failed — try Include/Exclude or Depth Assist."
-    ),
+    ONE_CLICK_STATUS_FAILED: ("Object proposal failed — try Include/Exclude or Depth Assist."),
+    ONE_CLICK_STATUS_INVALID: ("Object proposal failed — try Include/Exclude or Depth Assist."),
     ONE_CLICK_STATUS_IN_PROGRESS: "Object proposal already in progress",
     ONE_CLICK_STATUS_CANCELLED: "Cancelled",
 }
@@ -146,6 +200,9 @@ class WorkspaceWindow(QMainWindow):
         workspace: WorkspaceManager | None = None,
     ) -> None:
         super().__init__()
+        from nova_layer.ui.main_window import apply_app_theme
+
+        apply_app_theme(self)
         project = controller.project
         if project is None:
             raise ValueError("Workspace requires an active project")
@@ -156,10 +213,14 @@ class WorkspaceWindow(QMainWindow):
         self._study_last_bbox: BoundingRegion | None = None
         self._study_saw_hypothesis = False
         self._click_tool = ClickTool.OBJECT_SELECT
+        self._object_select_extending = False
+        self._syncing_controller_guidance = False
         self._last_color_application: EffectiveColorApplication | None = None
         self.validation_dialog: ValidationDialog | None = None
+        self.correction_dialog: CorrectionDialog | None = None
         self._pending_frame = 0
         self._current_frame = 0
+        self._displayed_media_signature: tuple[str, str | None, str] | None = None
         self._pending_skeleton_correction: SkeletonGuidance | None = None
         self._scrub_timer = QTimer(self)
         self._scrub_timer.setSingleShot(True)
@@ -187,9 +248,12 @@ class WorkspaceWindow(QMainWindow):
         self._performance_hud_timer.setInterval(250)
         self._performance_hud_timer.timeout.connect(self._flush_performance_hud)
         self._last_performance_hud_signature: str | None = None
+        self._pending_recovery_journal: str | None = None
+        self._shutdown_controller_on_close = True
         self.setObjectName("workspaceWindow")
         self.setWindowTitle(f"{project.name} — NOVA Layer")
-        self.resize(1280, 820)
+        self.resize(1280, 800)
+        self.setMinimumSize(1024, 640)
         self._build_menus()
         self._build_pixel_inspector_dock()
         self._build_histogram_dock()
@@ -198,8 +262,8 @@ class WorkspaceWindow(QMainWindow):
 
         root = QWidget()
         outer = QVBoxLayout(root)
-        outer.setContentsMargins(24, 20, 24, 16)
-        outer.setSpacing(14)
+        outer.setContentsMargins(12, 10, 12, 8)
+        outer.setSpacing(8)
 
         outer.addLayout(self._build_header(project))
         outer.addLayout(self._build_content())
@@ -222,6 +286,8 @@ class WorkspaceWindow(QMainWindow):
         controller.hypothesis_state_changed.connect(self._set_hypothesis_state)
         controller.validation_ready.connect(self._show_validation_ready)
         controller.validation_state_changed.connect(self._validation_state_changed)
+        controller.correction_applied.connect(self._mask_correction_applied)
+        controller.mask_correction_removed.connect(self._mask_correction_removed)
         controller.smart_layer_render_ready.connect(self._smart_layer_render_ready)
         controller.background_removal_preview_ready.connect(self._background_removal_preview_ready)
         controller.smart_layer_export_ready.connect(self._smart_layer_export_ready)
@@ -245,6 +311,7 @@ class WorkspaceWindow(QMainWindow):
         controller.depth_guidance_applied.connect(self._depth_guidance_applied)
         controller.depth_guidance_cleared.connect(self._depth_guidance_cleared)
         controller.one_click_status_changed.connect(self._on_one_click_status_changed)
+        controller.error_occurred.connect(self._on_controller_error)
         controller.skeleton_fusion_candidate_ready.connect(self._review_skeleton_fusion)
         controller.skeleton_fusion_reviewed.connect(self._skeleton_fusion_reviewed)
         controller.processing_started.connect(self._processing_started)
@@ -256,9 +323,11 @@ class WorkspaceWindow(QMainWindow):
         controller.recovery_available.connect(self._recovery_available)
         controller.project_recovered.connect(self._project_recovered)
         controller.project_migrated.connect(self._project_migrated)
+        controller.guidance_changed.connect(self._refresh_viewer_guidance_from_controller)
         if controller.active_shot is not None:
             self.set_shot(controller.active_shot)
         self._set_click_tool(ClickTool.OBJECT_SELECT)
+        self._refresh_workflow_enabled()
 
     def _apply_effective_color_settings(self) -> EffectiveColorApplication:
         """Resolve project + workspace color settings and apply DisplayTransform."""
@@ -287,16 +356,18 @@ class WorkspaceWindow(QMainWindow):
         return resolved.warnings
 
     def _build_menus(self) -> None:
+        file_menu = self.menuBar().addMenu("&File")
+        self.recovery_action = file_menu.addAction("Resolve Recovery Data…")
+        self.recovery_action.setObjectName("recoveryAction")
+        self.recovery_action.setVisible(False)
+        self.recovery_action.triggered.connect(self._retry_recovery)
+
         view_menu = self.menuBar().addMenu("&View")
         self.color_settings_action = view_menu.addAction("Color Settings…")
         self.color_settings_action.setObjectName("colorSettingsAction")
         self.color_settings_action.triggered.connect(self._open_color_settings)
-        self.color_pipeline_diagnostics_action = view_menu.addAction(
-            "Color Pipeline Diagnostics…"
-        )
-        self.color_pipeline_diagnostics_action.setObjectName(
-            "colorPipelineDiagnosticsAction"
-        )
+        self.color_pipeline_diagnostics_action = view_menu.addAction("Color Pipeline Diagnostics…")
+        self.color_pipeline_diagnostics_action.setObjectName("colorPipelineDiagnosticsAction")
         self.color_pipeline_diagnostics_action.triggered.connect(
             self._open_color_pipeline_diagnostics
         )
@@ -325,17 +396,11 @@ class WorkspaceWindow(QMainWindow):
         self.performance_hud_action.setCheckable(True)
         self.performance_hud_action.setChecked(False)
         self.performance_hud_action.toggled.connect(self._toggle_performance_hud)
-        self.performance_hud_expanded_action = view_menu.addAction(
-            "Performance HUD Expanded"
-        )
-        self.performance_hud_expanded_action.setObjectName(
-            "performanceHudExpandedAction"
-        )
+        self.performance_hud_expanded_action = view_menu.addAction("Performance HUD Expanded")
+        self.performance_hud_expanded_action.setObjectName("performanceHudExpandedAction")
         self.performance_hud_expanded_action.setCheckable(True)
         self.performance_hud_expanded_action.setChecked(False)
-        self.performance_hud_expanded_action.toggled.connect(
-            self._toggle_performance_hud_expanded
-        )
+        self.performance_hud_expanded_action.toggled.connect(self._toggle_performance_hud_expanded)
 
     def _toggle_performance_hud(self, enabled: bool) -> None:
         self._performance_hud_settings = PerformanceHudSettings(
@@ -421,9 +486,7 @@ class WorkspaceWindow(QMainWindow):
         )
         self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.histogram_dock)
         self.histogram_dock.hide()
-        self.histogram_dock.visibilityChanged.connect(
-            self._on_histogram_visibility_changed
-        )
+        self.histogram_dock.visibilityChanged.connect(self._on_histogram_visibility_changed)
 
     def _build_false_color_dock(self) -> None:
         self.false_color_panel = FalseColorControlsPanel()
@@ -435,9 +498,7 @@ class WorkspaceWindow(QMainWindow):
         )
         self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.false_color_dock)
         self.false_color_dock.hide()
-        self.false_color_dock.visibilityChanged.connect(
-            self._on_false_color_visibility_changed
-        )
+        self.false_color_dock.visibilityChanged.connect(self._on_false_color_visibility_changed)
 
     def _build_depth_assist_dock(self) -> None:
         self.depth_assist_panel = DepthAssistPanel()
@@ -449,9 +510,7 @@ class WorkspaceWindow(QMainWindow):
         )
         self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.depth_assist_dock)
         self.depth_assist_dock.hide()
-        self.depth_assist_dock.visibilityChanged.connect(
-            self._on_depth_assist_visibility_changed
-        )
+        self.depth_assist_dock.visibilityChanged.connect(self._on_depth_assist_visibility_changed)
         self.depth_assist_panel.set_empty_state()
 
     def _wire_depth_assist_panel(self) -> None:
@@ -588,8 +647,20 @@ class WorkspaceWindow(QMainWindow):
         )
         if not path:
             return
-        export_session_json(session, path)
-        self.statusBar().showMessage(f"Artist Study exported · {Path(path).name}")
+        destination = Path(path)
+        package_path = self.controller.package_path
+        if package_path is not None:
+            try:
+                destination = assert_path_outside_root(
+                    package_path,
+                    destination,
+                    label="Artist Study export destination",
+                )
+            except UnsafePackagePathError as exc:
+                self.statusBar().showMessage(f"Artist Study export failed · {exc}")
+                return
+        export_session_json(session, destination)
+        self.statusBar().showMessage(f"Artist Study exported · {destination.name}")
 
     def _on_generate_hypothesis_clicked(self) -> None:
         self._record_study_event(EVENT_GENERATE_HYPOTHESIS)
@@ -668,9 +739,7 @@ class WorkspaceWindow(QMainWindow):
             suffix = f" · Using {device}"
         if getattr(diagnostics, "used_cpu_fallback", False):
             suffix = " · Using CPU fallback"
-        self.depth_assist_panel.set_status(
-            f"Analyzing Scene · frame {frame_number}{suffix}"
-        )
+        self.depth_assist_panel.set_status(f"Analyzing Scene · frame {frame_number}{suffix}")
 
     def _depth_analysis_ready(self, depth_frame: object) -> None:
         if not self.controller.one_click_in_progress:
@@ -778,7 +847,7 @@ class WorkspaceWindow(QMainWindow):
             self.viewer.set_depth_pick_mode(False)
 
     def _on_depth_cancel_requested(self) -> None:
-        if self.controller.one_click_in_progress:
+        if self.controller.one_click_in_progress or self.controller.selection_extend_active:
             self.controller.cancel_one_click_proposal()
             return
         self.controller.cancel_depth_analysis()
@@ -788,6 +857,7 @@ class WorkspaceWindow(QMainWindow):
         self.depth_assist_panel.set_status(display)
         self.proposal_status_label.setText(display)
         self.statusBar().showMessage(display)
+        self._apply_object_select_hud(status)
         self._refresh_first_use_instruction()
         busy = status in {
             ONE_CLICK_STATUS_ANALYZING_DEPTH,
@@ -822,35 +892,70 @@ class WorkspaceWindow(QMainWindow):
                 frame_number=None if request is None else int(request.frame_number),
             )
 
-    def _on_depth_tolerance_changed(self, tolerance: float) -> None:
-        self.controller.set_depth_region_tolerance(tolerance)
-        region = self.controller.last_depth_region
-        self._record_study_event(
-            EVENT_TOLERANCE_CHANGED,
-            tolerance=float(tolerance),
-            region_coverage=None if region is None else float(region.coverage),
-            warning=None if region is None else region.warning,
-        )
-        if region is None:
-            return
-        # Re-seed with previous click when tolerance changes.
-        updated = self.controller.select_depth_region(
-            x=region.seed_x,
-            y=region.seed_y,
-            tolerance=tolerance,
-        )
-        if updated is not None:
-            self._depth_region_ready(updated)
+    def _apply_object_select_hud(self, status: str) -> None:
+        if self._object_select_extending:
+            if status == ONE_CLICK_STATUS_GENERATING_HYPOTHESIS:
+                self.viewer.set_interaction_hud("Adding to selection…")
+                return
+            if status == ONE_CLICK_STATUS_READY_FOR_REVIEW:
+                self.viewer.set_interaction_hud("Selection updated")
+                self._object_select_extending = False
+                return
+            if status == ONE_CLICK_STATUS_FAILED:
+                reason = self.controller.last_one_click_failure_reason or ""
+                self.viewer.set_interaction_hud("Could not extend selection", reason)
+                self._object_select_extending = False
+                return
+            if status == ONE_CLICK_STATUS_CANCELLED:
+                self.viewer.set_interaction_hud("Cancelled")
+                self._object_select_extending = False
+                return
+        if status == ONE_CLICK_STATUS_ANALYZING_DEPTH:
+            self.viewer.set_interaction_hud("Object selected", "Analyzing depth…")
+        elif status == ONE_CLICK_STATUS_BUILDING_REGION:
+            self.viewer.set_interaction_hud("Building region…")
+        elif status == ONE_CLICK_STATUS_PREPARING_GUIDANCE:
+            self.viewer.set_interaction_hud("Preparing guidance…")
+        elif status == ONE_CLICK_STATUS_GENERATING_HYPOTHESIS:
+            self.viewer.set_interaction_hud("Generating proposal…")
+        elif status == ONE_CLICK_STATUS_READY_FOR_REVIEW:
+            self.viewer.set_interaction_hud("Ready for review")
+        elif status == ONE_CLICK_STATUS_FAILED:
+            reason = self.controller.last_one_click_failure_reason or "Unknown error"
+            self.viewer.set_interaction_hud("Object proposal failed", reason)
+        elif status == ONE_CLICK_STATUS_INVALID:
+            self.viewer.set_interaction_hud("Object proposal failed", "Invalid click")
+        elif status == ONE_CLICK_STATUS_CANCELLED:
+            self.viewer.set_interaction_hud("Cancelled")
+        elif status == ONE_CLICK_STATUS_IN_PROGRESS:
+            self.viewer.set_interaction_hud("Object proposal already in progress")
+
+    def _on_controller_error(self, message: str) -> None:
+        logger.error("Workspace controller error: %s", message)
+        if self.controller.last_one_click_status == ONE_CLICK_STATUS_FAILED:
+            reason = self.controller.last_one_click_failure_reason or message
+            if self._object_select_extending:
+                self.viewer.set_interaction_hud("Could not extend selection", reason)
+            else:
+                self.viewer.set_interaction_hud("Object proposal failed", reason)
 
     def _acknowledge_object_select(self, x: int, y: int) -> None:
         self.viewer.set_object_select_marker(x, y, frame_number=int(self._current_frame))
         self.proposal_status_label.setText(OBJECT_SELECTED_STATUS)
         self.statusBar().showMessage(OBJECT_SELECTED_STATUS)
         self.depth_assist_panel.set_status(OBJECT_SELECTED_STATUS)
+        self.viewer.set_interaction_hud("Object selected", "Analyzing depth…")
         self._refresh_first_use_instruction()
 
-    def _on_depth_seed_clicked(self, x: int, y: int) -> None:
+    def _on_depth_seed_clicked(self, x: int, y: int, shift: bool | None = None) -> None:
+        if shift is None:
+            shift = bool(self.viewer.last_click_shift)
         if self.object_select_active:
+            if shift:
+                self._on_object_select_shift_click(x, y)
+                return
+            self._object_select_extending = False
+            self.viewer.set_mask_overlay(None)
             self._acknowledge_object_select(x, y)
             self._record_study_event(EVENT_ONE_CLICK_PROPOSAL_STARTED)
             started = self.controller.start_one_click_proposal(x, y)
@@ -882,6 +987,62 @@ class WorkspaceWindow(QMainWindow):
             bbox_present=region.bounding_box is not None,
         )
 
+    def _on_object_select_shift_click(self, x: int, y: int) -> None:
+        self._object_select_extending = True
+        self.viewer.set_interaction_hud("Adding to selection…")
+        shot = self.controller.active_shot
+        if shot is not None:
+            width = max(1, int(shot.media.width))
+            height = max(1, int(shot.media.height))
+            extra = GuidancePoint(
+                x=(int(x) + 0.5) / float(width),
+                y=(int(y) + 0.5) / float(height),
+                polarity="positive",
+            )
+            current = list(self.viewer.points)
+            self.viewer.blockSignals(True)
+            try:
+                self.viewer.set_guidance(
+                    [*current, extra],
+                    self.viewer.bounding_region,
+                    self.viewer.skeleton_guidance,
+                )
+            finally:
+                self.viewer.blockSignals(False)
+        started = self.controller.extend_one_click_selection(x, y)
+        if started:
+            self._refresh_viewer_guidance_from_controller()
+            self._refresh_first_use_instruction()
+            return
+        if self.controller.last_one_click_status == ONE_CLICK_STATUS_IN_PROGRESS:
+            self._object_select_extending = False
+            self.viewer.set_interaction_hud("Object proposal already in progress")
+            return
+        reason = self.controller.last_one_click_failure_reason or "Unknown error"
+        self._object_select_extending = False
+        self.viewer.set_interaction_hud("Could not extend selection", reason)
+        self._refresh_first_use_instruction()
+
+    def _on_depth_tolerance_changed(self, tolerance: float) -> None:
+        self.controller.set_depth_region_tolerance(tolerance)
+        region = self.controller.last_depth_region
+        self._record_study_event(
+            EVENT_TOLERANCE_CHANGED,
+            tolerance=float(tolerance),
+            region_coverage=None if region is None else float(region.coverage),
+            warning=None if region is None else region.warning,
+        )
+        if region is None:
+            return
+        # Re-seed with previous click when tolerance changes.
+        updated = self.controller.select_depth_region(
+            x=region.seed_x,
+            y=region.seed_y,
+            tolerance=tolerance,
+        )
+        if updated is not None:
+            self._depth_region_ready(updated)
+
     def _depth_region_ready(self, region: object) -> None:
         from nova_layer.app.depth_region import DepthRegion
 
@@ -912,15 +1073,17 @@ class WorkspaceWindow(QMainWindow):
             region_coverage=None if region is None else float(region.coverage),
             positive_count=None if proposal is None else len(proposal.positive_points),
             negative_count=None if proposal is None else len(proposal.negative_points),
-            bbox_present=None
-            if proposal is None
-            else proposal.bounding_region is not None,
+            bbox_present=None if proposal is None else proposal.bounding_region is not None,
             warning=None if proposal is None else proposal.warning,
         )
         self._refresh_viewer_guidance_from_controller()
 
     def _on_clear_depth_guidance(self) -> None:
-        self.controller.clear_depth_assist_guidance()
+        if not self.controller.clear_depth_assist_guidance():
+            self.depth_assist_panel.set_status(
+                "Could not save the cleared Depth Assist guidance; resolve recovery first."
+            )
+            return
         self._refresh_viewer_guidance_from_controller()
         self.depth_assist_panel.clear_guidance_summary()
         self.depth_assist_panel.set_status(
@@ -938,24 +1101,42 @@ class WorkspaceWindow(QMainWindow):
     def _depth_guidance_cleared(self) -> None:
         self.depth_assist_panel.clear_guidance_summary()
 
-    def _refresh_viewer_guidance_from_controller(self) -> None:
+    def _refresh_viewer_guidance_from_controller(self, *_args: object) -> None:
+        if self._syncing_controller_guidance:
+            return
         shot = self.controller.active_shot
         if shot is None or not shot.smart_layers:
-            return
-        intent = shot.smart_layers[0].artist_intent
+            points: list[GuidancePoint] = []
+            bounding_region = None
+            skeleton_guidance = SkeletonGuidance()
+        else:
+            intent = shot.smart_layers[0].artist_intent
+            points = intent.points
+            bounding_region = intent.bounding_region
+            skeleton_guidance = intent.skeleton_guidance
+        self._syncing_controller_guidance = True
+        disconnected = False
+        try:
+            self.viewer.guidance_changed.disconnect(self._save_guidance)
+            disconnected = True
+        except (TypeError, RuntimeError):
+            disconnected = False
         self.viewer.blockSignals(True)
         try:
             self.viewer.set_guidance(
-                intent.points,
-                intent.bounding_region,
-                intent.skeleton_guidance,
+                points,
+                bounding_region,
+                skeleton_guidance,
             )
         finally:
             self.viewer.blockSignals(False)
+            if disconnected:
+                self.viewer.guidance_changed.connect(self._save_guidance)
+            self._syncing_controller_guidance = False
         self._update_guidance_summary(
-            intent.points,
-            intent.bounding_region,
-            intent.skeleton_guidance,
+            points,
+            bounding_region,
+            skeleton_guidance,
         )
 
     def _wire_false_color_panel(self) -> None:
@@ -1031,10 +1212,7 @@ class WorkspaceWindow(QMainWindow):
             self.viewer.clear_false_color()
             self.false_color_panel.set_status(warning or "No media")
             return
-        legend = [
-            (band.label, band.color)
-            for band in legend_for_mode(settings.mode)
-        ]
+        legend = [(band.label, band.color) for band in legend_for_mode(settings.mode)]
         self.viewer.set_false_color_frame(
             rgb,
             legend=legend,
@@ -1047,16 +1225,10 @@ class WorkspaceWindow(QMainWindow):
             lambda _policy: self._schedule_histogram_refresh(force=True)
         )
         self.histogram_panel.channel_mode_changed.connect(
-            lambda _mode: self.histogram_panel.apply_histogram(
-                self.histogram_panel._histogram
-            )
+            lambda _mode: self.histogram_panel.apply_histogram(self.histogram_panel._histogram)
         )
-        self.histogram_panel.refresh_requested.connect(
-            lambda: self._refresh_histogram(force=True)
-        )
-        self.histogram_panel.auto_refresh_changed.connect(
-            self._on_histogram_auto_refresh_changed
-        )
+        self.histogram_panel.refresh_requested.connect(lambda: self._refresh_histogram(force=True))
+        self.histogram_panel.auto_refresh_changed.connect(self._on_histogram_auto_refresh_changed)
 
     def _set_histogram_visible(self, visible: bool) -> None:
         self.histogram_dock.setVisible(visible)
@@ -1171,7 +1343,11 @@ class WorkspaceWindow(QMainWindow):
         if shot is None or shot.media is None:
             self.pixel_inspector_panel.clear(status="No media")
             return
-        media_path = Path(shot.media.source_path)
+        source_path = shot.media.source_path
+        if not source_path:
+            self.pixel_inspector_panel.clear(status="No media path")
+            return
+        media_path = Path(source_path)
         frame_number = self._current_frame
         key = (str(media_path.resolve()), frame_number, x, y)
         if key == self._last_pixel_inspection_key:
@@ -1220,14 +1396,12 @@ class WorkspaceWindow(QMainWindow):
 
     def _build_header(self, project: Project) -> QHBoxLayout:
         layout = QHBoxLayout()
-        heading = QLabel(project.name)
-        heading.setObjectName("projectHeading")
-        layout.addWidget(heading)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(8)
+        self.project_heading = QLabel(project.name)
+        self.project_heading.setObjectName("projectHeading")
+        layout.addWidget(self.project_heading)
         layout.addStretch()
-        self.import_button = QPushButton("Import Media")
-        self.import_button.setObjectName("importMediaButton")
-        self.import_button.clicked.connect(self._request_import)
-        layout.addWidget(self.import_button)
         self.media_link_label = QLabel()
         self.media_link_label.setObjectName("mediaLinkWarning")
         self.media_link_label.setVisible(False)
@@ -1237,7 +1411,7 @@ class WorkspaceWindow(QMainWindow):
         self.relink_button.clicked.connect(self._request_relink)
         layout.addWidget(self.relink_button)
         self.processing_progress = QProgressBar()
-        self.processing_progress.setFixedWidth(190)
+        self.processing_progress.setFixedWidth(140)
         self.processing_progress.setVisible(False)
         layout.addWidget(self.processing_progress)
         self.cancel_button = QPushButton("Cancel")
@@ -1248,22 +1422,29 @@ class WorkspaceWindow(QMainWindow):
 
     def _build_content(self) -> QHBoxLayout:
         layout = QHBoxLayout()
-        layout.setSpacing(14)
+        layout.setSpacing(10)
 
         viewer_column = QVBoxLayout()
+        viewer_column.setSpacing(6)
         self.viewer = GuidanceViewer()
+        self.viewer.setMinimumSize(480, 270)
+        self.viewer.setSizePolicy(
+            QSizePolicy.Policy.Expanding,
+            QSizePolicy.Policy.Expanding,
+        )
         self.viewer.setFrameShape(QFrame.Shape.StyledPanel)
         self.viewer.guidance_changed.connect(self._save_guidance)
         self.viewer.skeleton_correction_changed.connect(self._stage_skeleton_correction)
         self.viewer.skeleton_joint_label_requested.connect(self._label_skeleton_joint)
-        viewer_column.addLayout(self._build_guidance_toolbar())
-        viewer_column.addWidget(self.viewer, 1)
-        layout.addLayout(viewer_column, 1)
 
         inspector = QFrame()
         inspector.setObjectName("shotInspector")
-        inspector.setFixedWidth(280)
+        inspector.setMinimumWidth(168)
+        inspector.setMaximumWidth(200)
+        inspector.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Expanding)
         form = QFormLayout(inspector)
+        form.setContentsMargins(8, 8, 8, 8)
+        form.setSpacing(6)
         self.media_name = QLabel("No media")
         self.media_details = QLabel("—")
         self.media_details.setWordWrap(True)
@@ -1281,51 +1462,105 @@ class WorkspaceWindow(QMainWindow):
         form.addRow("Range End", self.range_end)
         form.addRow("Master Frame", self.master_frame)
         form.addRow(self.apply_button)
+        self.guidance_summary = QLabel("No guidance")
+        self.guidance_summary.setWordWrap(True)
+        form.addRow("Guidance", self.guidance_summary)
+        self._inspector_form = form
+
+        viewer_column.addWidget(self._build_workflow_bar())
+        viewer_column.addWidget(self.viewer, 1)
+        layout.addLayout(viewer_column, 1)
         layout.addWidget(inspector)
         return layout
 
-    def _build_guidance_toolbar(self) -> QHBoxLayout:
-        layout = QHBoxLayout()
-        layout.setSpacing(6)
-        title = QLabel("TOOLS")
-        layout.addWidget(title)
-        layout.addWidget(self._toolbar_caption("SELECT"))
+    def _toolbar_caption(self, text: str) -> QLabel:
+        label = QLabel(text)
+        label.setObjectName("workflowGroupCaption")
+        label.setStyleSheet("color: #8f99aa; font-size: 9px; font-weight: 700;")
+        label.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
+        return label
+
+    def _compact_workflow_button(self, widget: QWidget) -> None:
+        widget.setMinimumWidth(0)
+        widget.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
+        widget.setStyleSheet(
+            "min-height: 24px; max-height: 28px; padding: 1px 6px; font-size: 12px; "
+            "color: #f5f7fa; background: #242a35;"
+        )
+
+    def _workflow_separator(self) -> QFrame:
+        split = QFrame()
+        split.setFrameShape(QFrame.Shape.VLine)
+        split.setFrameShadow(QFrame.Shadow.Sunken)
+        split.setFixedWidth(6)
+        return split
+
+    def _build_workflow_bar(self) -> QWidget:
+        bar = QWidget()
+        bar.setObjectName("workflowBar")
+        bar.setStyleSheet(_WORKFLOW_BAR_STYLE)
+        self.workflow_bar = bar
+        root = QVBoxLayout(bar)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(4)
+        primary = QHBoxLayout()
+        primary.setSpacing(4)
+        review = QHBoxLayout()
+        review.setSpacing(4)
+
+        primary.addWidget(self._toolbar_caption("PROJECT"))
+        self.open_button = QPushButton("Open")
+        self.open_button.setObjectName("openProjectButton")
+        self.open_button.setToolTip("Open an existing NOVA project")
+        self.open_button.clicked.connect(self._request_open_project)
+        primary.addWidget(self.open_button)
+        self.import_button = QPushButton("Import")
+        self.import_button.setObjectName("importMediaButton")
+        self.import_button.setToolTip("Import media to create the first Shot")
+        self.import_button.clicked.connect(self._request_import)
+        primary.addWidget(self.import_button)
+        primary.addWidget(self._workflow_separator())
+
+        primary.addWidget(self._toolbar_caption("SELECT"))
         self.click_tool_buttons: dict[ClickTool, QToolButton] = {}
         self._click_tool_group = QActionGroup(self)
         self._click_tool_group.setExclusive(True)
-        self._click_tool_group.setExclusionPolicy(
-            QActionGroup.ExclusionPolicy.ExclusiveOptional
-        )
-        tool_specs: tuple[tuple[ClickTool, str, str], ...] = (
+        self._click_tool_group.setExclusionPolicy(QActionGroup.ExclusionPolicy.ExclusiveOptional)
+        select_specs: tuple[tuple[ClickTool, str, str, str], ...] = (
             (
                 ClickTool.OBJECT_SELECT,
                 "Object Select",
+                "objectSelectButton",
                 "Click a person or object to create a proposal",
             ),
             (
                 ClickTool.REGION,
-                "Region Select",
+                "Region",
+                "regionSelectButton",
                 "Draw a region around the object",
             ),
+        )
+        refine_specs: tuple[tuple[ClickTool, str, str, str], ...] = (
             (
                 ClickTool.INCLUDE,
                 "+ Include",
-                "Add this area to the object",
+                "includeButton",
+                "Click or drag to add spaced positive guidance points; then Generate",
             ),
             (
                 ClickTool.EXCLUDE,
-                "− Exclude",
-                "Remove this area from the object",
+                "- Exclude",
+                "excludeButton",
+                "Click or drag to add spaced negative guidance points; then Generate",
             ),
             (
                 ClickTool.BONE,
-                "⌁ Bone",
+                "Bone",
+                "boneButton",
                 "Draw pose bones to refine skeleton guidance",
             ),
         )
-        for tool, label, tooltip in tool_specs:
-            if tool == ClickTool.INCLUDE:
-                layout.addWidget(self._toolbar_caption("REFINE"))
+        for tool, label, object_name, tooltip in select_specs:
             action = QAction(label, self)
             action.setCheckable(True)
             action.setToolTip(tooltip)
@@ -1338,11 +1573,32 @@ class WorkspaceWindow(QMainWindow):
             button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
             button.setEnabled(False)
             button.setToolTip(tooltip)
-            if tool == ClickTool.OBJECT_SELECT:
-                button.setObjectName("objectSelectButton")
-                button.setStyleSheet("font-weight: 700;")
+            button.setObjectName(object_name)
             self.click_tool_buttons[tool] = button
-            layout.addWidget(button)
+            primary.addWidget(button)
+        primary.addStretch(1)
+
+        review.addWidget(self._toolbar_caption("REFINE"))
+        for tool, label, object_name, tooltip in refine_specs:
+            action = QAction(label, self)
+            action.setCheckable(True)
+            action.setToolTip(tooltip)
+            action.setData(tool.value)
+            self._click_tool_group.addAction(action)
+            button = QToolButton()
+            button.setDefaultAction(action)
+            button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
+            button.setEnabled(False)
+            button.setToolTip(tooltip)
+            button.setObjectName(object_name)
+            self.click_tool_buttons[tool] = button
+            review.addWidget(button)
+        self.clear_guidance_button = QToolButton()
+        self.clear_guidance_button.setText("Clear")
+        self.clear_guidance_button.setEnabled(False)
+        self.clear_guidance_button.setToolTip("Clear Include/Exclude points, region, and bones")
+        self.clear_guidance_button.clicked.connect(self.viewer.clear_guidance)
+        review.addWidget(self.clear_guidance_button)
         self._click_tool_group.triggered.connect(self._on_click_tool_triggered)
         self.object_select_button = self.click_tool_buttons[ClickTool.OBJECT_SELECT]
         self.guidance_buttons = {
@@ -1351,63 +1607,23 @@ class WorkspaceWindow(QMainWindow):
             GuidanceMode.BOUNDING_REGION: self.click_tool_buttons[ClickTool.REGION],
             GuidanceMode.SKELETON: self.click_tool_buttons[ClickTool.BONE],
         }
-        self.clear_guidance_button = QToolButton()
-        self.clear_guidance_button.setText("Clear")
-        self.clear_guidance_button.setEnabled(False)
-        self.clear_guidance_button.setToolTip("Clear Include/Exclude points, region, and bones")
-        self.clear_guidance_button.clicked.connect(self.viewer.clear_guidance)
-        layout.addWidget(self.clear_guidance_button)
-        pose_split = QFrame()
-        pose_split.setFrameShape(QFrame.Shape.VLine)
-        pose_split.setFrameShadow(QFrame.Shadow.Sunken)
-        layout.addWidget(pose_split)
-        self.body_25_button = QToolButton()
-        self.body_25_button.setText("BODY_25")
-        self.body_25_button.setEnabled(False)
-        self.body_25_button.setToolTip("Advanced: apply a BODY_25 pose preset")
-        self.body_25_button.clicked.connect(self._apply_body_25_preset)
-        layout.addWidget(self.body_25_button)
-        self.auto_fuse_pose_button = QPushButton("Auto Fuse Pose")
-        self.auto_fuse_pose_button.setEnabled(False)
-        self.auto_fuse_pose_button.setToolTip("Advanced: fuse detected pose with depth")
-        self.auto_fuse_pose_button.clicked.connect(
-            lambda: self.controller.start_skeleton_fusion_detection(self._current_frame)
-        )
-        layout.addWidget(self.auto_fuse_pose_button)
-        self.correct_pose_button = QToolButton()
-        self.correct_pose_button.setText("✦ Correct Pose")
-        self.correct_pose_button.setCheckable(True)
-        self.correct_pose_button.setEnabled(False)
-        self.correct_pose_button.setToolTip("Advanced: drag joints to correct the tracked pose")
-        self.correct_pose_button.clicked.connect(self._toggle_skeleton_correction)
-        layout.addWidget(self.correct_pose_button)
-        self.save_pose_button = QPushButton("Save Pose")
-        self.save_pose_button.setVisible(False)
-        self.save_pose_button.clicked.connect(self._save_skeleton_correction)
-        layout.addWidget(self.save_pose_button)
-        self.remove_pose_button = QPushButton("Remove Correction")
-        self.remove_pose_button.setVisible(False)
-        self.remove_pose_button.clicked.connect(self._remove_skeleton_correction)
-        layout.addWidget(self.remove_pose_button)
-        self.retrack_pose_button = QPushButton("Update Pose Track")
-        self.retrack_pose_button.setVisible(False)
-        self.retrack_pose_button.clicked.connect(self.controller.start_skeleton_retracking)
-        layout.addWidget(self.retrack_pose_button)
-        layout.addStretch()
-        self.guidance_summary = QLabel("No guidance")
-        layout.addWidget(self.guidance_summary)
-        self.proposal_status_label = QLabel("")
-        self.proposal_status_label.setObjectName("proposalStatusLabel")
-        layout.addWidget(self.proposal_status_label)
-        layout.addWidget(self._toolbar_caption("CREATE"))
-        self.generate_button = QPushButton("Generate Hypothesis")
+
+        review.addWidget(self._workflow_separator())
+        review.addWidget(self._toolbar_caption("GENERATE"))
+        self.generate_button = QPushButton("Generate")
+        self.generate_button.setObjectName("generateProposalButton")
         self.generate_button.setEnabled(False)
         self.generate_button.setToolTip(
             "Create a proposal from Include / Exclude / Region guidance. "
             "Object Select already generates a proposal from a click."
         )
         self.generate_button.clicked.connect(self.controller.start_hypothesis)
-        layout.addWidget(self.generate_button)
+        review.addWidget(self.generate_button)
+        review.addStretch(1)
+
+        output = QHBoxLayout()
+        output.setSpacing(4)
+        output.addWidget(self._toolbar_caption("REVIEW"))
         self.accept_button = QPushButton("Accept")
         self.accept_button.setObjectName("acceptHypothesisButton")
         self.accept_button.setToolTip("Accept this proposal")
@@ -1419,16 +1635,125 @@ class WorkspaceWindow(QMainWindow):
         self.refine_button.setToolTip("Use Include / Exclude to refine, then generate again")
         self.refine_button.clicked.connect(self._refine_hypothesis)
         for review_button in (self.accept_button, self.reject_button, self.refine_button):
-            review_button.setVisible(False)
-            layout.addWidget(review_button)
-        self.propagate_button = QPushButton("Propagate to Range Ends")
-        self.propagate_button.setVisible(False)
+            review_button.setEnabled(False)
+            output.addWidget(review_button)
+        output.addWidget(self._workflow_separator())
+        output.addWidget(self._toolbar_caption("PROPAGATE"))
+        self.propagate_button = QPushButton("Propagate")
+        self.propagate_button.setObjectName("propagateButton")
+        self.propagate_button.setEnabled(False)
         self.propagate_button.clicked.connect(self.controller.start_propagation)
-        layout.addWidget(self.propagate_button)
-        self.render_button = QPushButton("Render Smart Layer")
-        self.render_button.setVisible(False)
-        self.render_button.clicked.connect(self.controller.start_smart_layer_render)
-        layout.addWidget(self.render_button)
+        output.addWidget(self.propagate_button)
+        output.addWidget(self._workflow_separator())
+        output.addWidget(self._toolbar_caption("OUTPUT"))
+        self.render_button = QPushButton("Render")
+        self.render_button.setEnabled(False)
+        self.render_button.clicked.connect(self._request_smart_layer_render)
+        output.addWidget(self.render_button)
+        self.export_button = QPushButton("Export")
+        self.export_button.setEnabled(False)
+        self.export_button.clicked.connect(self._request_render_export)
+        output.addWidget(self.export_button)
+        output.addStretch(1)
+
+        self._build_advanced_controls(primary)
+        self.proposal_status_label = QLabel("")
+        self.proposal_status_label.setObjectName("proposalStatusLabel")
+        self.proposal_status_label.setMaximumWidth(180)
+        primary.addWidget(self.proposal_status_label)
+
+        root.addLayout(primary)
+        root.addLayout(review)
+        root.addLayout(output)
+        self.primary_workflow_order = (
+            "openProjectButton",
+            "importMediaButton",
+            "objectSelectButton",
+            "regionSelectButton",
+            "includeButton",
+            "excludeButton",
+            "boneButton",
+            "generateProposalButton",
+            "acceptHypothesisButton",
+            "propagateButton",
+        )
+        for widget in (
+            self.open_button,
+            self.import_button,
+            *self.click_tool_buttons.values(),
+            self.clear_guidance_button,
+            self.generate_button,
+            self.accept_button,
+            self.reject_button,
+            self.refine_button,
+            self.propagate_button,
+            self.render_button,
+            self.export_button,
+            self.advanced_button,
+        ):
+            self._compact_workflow_button(widget)
+        self.object_select_button.setStyleSheet(
+            "min-height: 24px; max-height: 28px; padding: 1px 6px; "
+            "font-size: 12px; font-weight: 700; color: #f5f7fa; background: #242a35;"
+        )
+        return bar
+
+    def _build_advanced_controls(self, layout: QHBoxLayout) -> None:
+        self.advanced_button = QToolButton()
+        self.advanced_button.setObjectName("advancedWorkflowButton")
+        self.advanced_button.setText("Advanced ▾")
+        self.advanced_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self.advanced_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
+        advanced_menu = QMenu(self.advanced_button)
+        self.advanced_button.setMenu(advanced_menu)
+        layout.addWidget(self.advanced_button)
+
+        self._advanced_host = QWidget(self)
+        self._advanced_host.setObjectName("advancedWorkflowHost")
+        self._advanced_host.setMaximumSize(0, 0)
+        host = QVBoxLayout(self._advanced_host)
+        host.setContentsMargins(0, 0, 0, 0)
+
+        self.body_25_button = QToolButton()
+        self.body_25_button.setText("BODY_25")
+        self.body_25_button.setEnabled(False)
+        self.body_25_button.setToolTip("Advanced: apply a BODY_25 pose preset")
+        self.body_25_button.clicked.connect(self._apply_body_25_preset)
+        self.auto_fuse_pose_button = QPushButton("Auto Fuse Pose")
+        self.auto_fuse_pose_button.setEnabled(False)
+        self.auto_fuse_pose_button.setToolTip("Advanced: fuse detected pose with depth")
+        self.auto_fuse_pose_button.clicked.connect(
+            lambda: self.controller.start_skeleton_fusion_detection(self._current_frame)
+        )
+        self.correct_pose_button = QToolButton()
+        self.correct_pose_button.setText("✦ Correct Pose")
+        self.correct_pose_button.setCheckable(True)
+        self.correct_pose_button.setEnabled(False)
+        self.correct_pose_button.setToolTip("Advanced: drag joints to correct the tracked pose")
+        self.correct_pose_button.clicked.connect(self._toggle_skeleton_correction)
+        self.save_pose_button = QPushButton("Save Pose")
+        self.save_pose_button.setVisible(False)
+        self.save_pose_button.clicked.connect(self._save_skeleton_correction)
+        self.remove_pose_button = QPushButton("Remove Correction")
+        self.remove_pose_button.setVisible(False)
+        self.remove_pose_button.clicked.connect(self._remove_skeleton_correction)
+        self.retrack_pose_button = QPushButton("Update Pose Track")
+        self.retrack_pose_button.setVisible(False)
+        self.retrack_pose_button.clicked.connect(self.controller.start_skeleton_retracking)
+        self.alpha_extraction_mode = QComboBox()
+        self.alpha_extraction_mode.setObjectName("alphaExtractionMode")
+        self.alpha_extraction_mode.addItem("Alpha: Mask refine", "mask_refine")
+        self.alpha_extraction_mode.addItem("Alpha: Color matting", "color_affinity")
+        self.alpha_extraction_mode.addItem("Alpha: Neural matting", "neural_onnx")
+        self.alpha_extraction_mode.setCurrentIndex(
+            self.alpha_extraction_mode.findData(self.controller.alpha_extraction_mode)
+        )
+        self.alpha_extraction_mode.setToolTip(
+            "Mask refine preserves the mask. Color matting estimates soft edges from RGB. "
+            "Neural matting requires a configured ONNX model. "
+            "Choose a mode, preview, then Process Clip and Export."
+        )
+        self.alpha_extraction_mode.currentIndexChanged.connect(self._alpha_extraction_changed)
         self.bg_removal_preview_button = QPushButton("Run Background Removal")
         self.bg_removal_preview_button.setObjectName("backgroundRemovalPreviewButton")
         self.bg_removal_preview_button.setVisible(False)
@@ -1436,58 +1761,208 @@ class WorkspaceWindow(QMainWindow):
             "Extract the current frame with the Background Removal plugin"
         )
         self.bg_removal_preview_button.clicked.connect(self._request_background_removal_preview)
-        layout.addWidget(self.bg_removal_preview_button)
         self.bg_removal_clip_button = QPushButton("Process Clip (BG Removal)")
         self.bg_removal_clip_button.setObjectName("backgroundRemovalClipButton")
-        self.bg_removal_clip_button.setVisible(True)
+        self.bg_removal_clip_button.setVisible(False)
         self.bg_removal_clip_button.setEnabled(False)
         self.bg_removal_clip_button.setToolTip(
             "Requires validated Start/Master/End and one mask per frame in the shot range"
         )
         self.bg_removal_clip_button.clicked.connect(self._request_background_removal_clip)
-        layout.addWidget(self.bg_removal_clip_button)
         self.benchmark_export_button = QPushButton("Add Benchmark Case")
         self.benchmark_export_button.setVisible(False)
         self.benchmark_export_button.clicked.connect(self._request_benchmark_export)
-        layout.addWidget(self.benchmark_export_button)
         self.depth_pose_export_button = QPushButton("Add Pose QA Case")
         self.depth_pose_export_button.setVisible(False)
         self.depth_pose_export_button.clicked.connect(self._request_depth_pose_export)
-        layout.addWidget(self.depth_pose_export_button)
         self.render_version = QComboBox()
         self.render_version.setVisible(False)
         self.render_version.currentIndexChanged.connect(self._render_version_changed)
-        layout.addWidget(self.render_version)
+        self._inspector_form.addRow("Render", self.render_version)
         self.protect_render_button = QPushButton("Protect Version")
         self.protect_render_button.setCheckable(True)
         self.protect_render_button.setVisible(False)
         self.protect_render_button.clicked.connect(self._toggle_render_protection)
-        layout.addWidget(self.protect_render_button)
         self.compare_render_button = QPushButton("Compare Previous")
         self.compare_render_button.setVisible(False)
         self.compare_render_button.clicked.connect(self._compare_previous_render)
-        layout.addWidget(self.compare_render_button)
         self.render_details_button = QPushButton("Render Details")
         self.render_details_button.setVisible(False)
         self.render_details_button.clicked.connect(self._show_render_details)
-        layout.addWidget(self.render_details_button)
         self.delete_render_button = QPushButton("Delete Version")
         self.delete_render_button.setVisible(False)
         self.delete_render_button.clicked.connect(self._delete_selected_render)
-        layout.addWidget(self.delete_render_button)
-        self.export_button = QPushButton("Export Render…")
-        self.export_button.setVisible(False)
-        self.export_button.clicked.connect(self._request_render_export)
-        layout.addWidget(self.export_button)
         self.promote_production_button = QPushButton("Mark Production Ready")
         self.promote_production_button.setVisible(False)
         self.promote_production_button.clicked.connect(self._request_production_ready)
-        layout.addWidget(self.promote_production_button)
         self.verify_render_button = QPushButton("Verify Render")
         self.verify_render_button.setVisible(False)
         self.verify_render_button.clicked.connect(self._verify_selected_render)
-        layout.addWidget(self.verify_render_button)
-        return layout
+
+        advanced_widgets = (
+            self.body_25_button,
+            self.auto_fuse_pose_button,
+            self.correct_pose_button,
+            self.save_pose_button,
+            self.remove_pose_button,
+            self.retrack_pose_button,
+            self.alpha_extraction_mode,
+            self.bg_removal_preview_button,
+            self.bg_removal_clip_button,
+            self.benchmark_export_button,
+            self.depth_pose_export_button,
+            self.render_version,
+            self.protect_render_button,
+            self.compare_render_button,
+            self.render_details_button,
+            self.delete_render_button,
+            self.promote_production_button,
+            self.verify_render_button,
+        )
+        for widget in advanced_widgets:
+            if widget is self.render_version:
+                continue
+            host.addWidget(widget)
+        self._alpha_menu = QMenu("Alpha", advanced_menu)
+        advanced_menu.addMenu(self._alpha_menu)
+        alpha_menu = self._alpha_menu
+        self._alpha_menu_actions: list[QAction] = []
+        for index in range(self.alpha_extraction_mode.count()):
+            action = alpha_menu.addAction(self.alpha_extraction_mode.itemText(index))
+            action.setCheckable(True)
+            action.triggered.connect(
+                lambda _checked=False, choice=index: self.alpha_extraction_mode.setCurrentIndex(
+                    choice
+                )
+            )
+            self._alpha_menu_actions.append(action)
+        alpha_menu.addSeparator()
+        self._alpha_edge_settings_action = alpha_menu.addAction("Matte Edge Settings…")
+        self._alpha_edge_settings_action.triggered.connect(self._request_alpha_edge_settings)
+        alpha_menu.aboutToShow.connect(self._sync_advanced_menu)
+        self._advanced_menu_entries: list[tuple[QAction, QWidget]] = []
+        for widget in advanced_widgets:
+            if widget is self.render_version:
+                continue
+            label = widget.text() if hasattr(widget, "text") else ""
+            if not label:
+                continue
+            action = advanced_menu.addAction(label)
+            action.triggered.connect(lambda _checked=False, target=widget: target.click())
+            self._advanced_menu_entries.append((action, widget))
+        advanced_menu.aboutToShow.connect(self._sync_advanced_menu)
+        self.mask_correction_action = advanced_menu.addAction("Correct Current Frame…")
+        self.mask_correction_action.triggered.connect(self._request_mask_correction)
+        self.remove_mask_correction_action = advanced_menu.addAction(
+            "Remove Current Mask Correction…"
+        )
+        self.remove_mask_correction_action.triggered.connect(
+            self._request_remove_mask_correction
+        )
+        self.relight_action = advanced_menu.addAction("VFX Passes / Relight Preview…")
+        self.relight_action.triggered.connect(self._request_relight_preview)
+        self.ai_background_action = advanced_menu.addAction("AI Background…")
+        self.ai_background_action.triggered.connect(self._request_ai_background)
+
+    def _request_ai_background(self) -> None:
+        from nova_layer.ui.ai_background_dialog import AIBackgroundDialog
+
+        shot = self.controller.active_shot
+        if shot is None or not shot.smart_layers:
+            self.statusBar().showMessage("Create a Smart Layer and an RGBA preview first.")
+            return
+        AIBackgroundDialog(self.controller, self).exec()
+
+    def _request_mask_correction(self) -> None:
+        frame_number = int(self._current_frame)
+        preview = self.controller.correction_preview(frame_number)
+        if preview is None:
+            self.statusBar().showMessage(
+                "Select a propagated non-master frame in the Shot Range first."
+            )
+            return
+        frame, mask = preview
+        self.correction_dialog = CorrectionDialog(self.controller, frame_number, frame, mask)
+        self.correction_dialog.setStyleSheet(self.styleSheet())
+        self.correction_dialog.show()
+
+    def _request_remove_mask_correction(self) -> None:
+        frame_number = int(self._current_frame)
+        answer = QMessageBox.question(
+            self,
+            "Remove Mask Correction",
+            f"Restore the previous tracked mask on Frame {frame_number}? "
+            "The correction stays in history. Rerun tracking to update neighboring frames.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer == QMessageBox.StandardButton.Yes:
+            self.controller.remove_interior_mask_correction(frame_number)
+
+    def _request_relight_preview(self) -> None:
+        from nova_layer.ui.relight_dialog import RelightDialog
+
+        shot = self.controller.active_shot
+        if shot is None or not shot.smart_layers:
+            self.statusBar().showMessage("Create a Smart Layer before importing VFX passes.")
+            return
+        RelightDialog(self.controller, self).exec()
+
+    def _sync_advanced_menu(self) -> None:
+        for index, action in enumerate(self._alpha_menu_actions):
+            action.setChecked(index == self.alpha_extraction_mode.currentIndex())
+            action.setEnabled(self.alpha_extraction_mode.isEnabled())
+        self._alpha_edge_settings_action.setEnabled(
+            self.alpha_extraction_mode.isEnabled()
+            and self.controller.alpha_extraction_mode != "mask_refine"
+        )
+        for action, widget in self._advanced_menu_entries:
+            action.setEnabled(widget.isEnabled())
+            action.setVisible(not widget.isHidden())
+            if hasattr(widget, "text"):
+                action.setText(widget.text())
+        shot = self.controller.active_shot
+        self.mask_correction_action.setEnabled(
+            bool(
+                shot
+                and shot.smart_layers
+                and self._current_frame != shot.master_frame
+                and any(
+                    item.frame_number == self._current_frame
+                    for item in shot.smart_layers[0].temporal_observations
+                )
+            )
+        )
+        active_correction = None
+        if shot and shot.smart_layers:
+            active_correction = next(
+                (
+                    item
+                    for item in shot.smart_layers[0].mask_corrections
+                    if item.frame_number == self._current_frame
+                ),
+                None,
+            )
+        self.remove_mask_correction_action.setVisible(active_correction is not None)
+        can_restore = bool(
+            active_correction
+            and active_correction.replaced_observation is not None
+            and active_correction.replaced_observation.mask_reference is not None
+        )
+        self.remove_mask_correction_action.setEnabled(can_restore)
+        self.remove_mask_correction_action.setToolTip(
+            "Restore the mask before this correction"
+            if can_restore else "The original tracked mask was not recorded"
+        )
+
+    def _request_open_project(self) -> None:
+        directory = QFileDialog.getExistingDirectory(
+            self,
+            "Open NOVA Project",
+            options=QFileDialog.Option.ShowDirsOnly,
+        )
+        if directory:
+            self.controller.open_project(Path(directory))
 
     def _build_timeline(self) -> QFrame:
         panel = QFrame()
@@ -1598,7 +2073,21 @@ class WorkspaceWindow(QMainWindow):
             self.controller.relink_media(replacement, accept_changed=True)
 
     def set_shot(self, shot: Shot) -> None:
+        self.alpha_extraction_mode.blockSignals(True)
+        self.alpha_extraction_mode.setCurrentIndex(
+            self.alpha_extraction_mode.findData(self.controller.alpha_extraction_mode)
+        )
+        self.alpha_extraction_mode.blockSignals(False)
+        media_signature = (
+            str(shot.id),
+            shot.media.source_path,
+            str(shot.media.fingerprint),
+        )
+        if media_signature != self._displayed_media_signature:
+            self.viewer.clear_frame()
+            self._displayed_media_signature = media_signature
         self.viewer.clear_object_select_marker()
+        self.viewer.clear_interaction_hud()
         maximum = shot.media.frame_count - 1
         self.media_name.setText(shot.name)
         self.media_details.setText(
@@ -1614,33 +2103,15 @@ class WorkspaceWindow(QMainWindow):
         self.timeline.setRange(0, maximum)
         self.timeline.set_shot_range(shot.range_start, shot.range_end, shot.master_frame)
         self.timeline.setValue(shot.master_frame)
-        self.timeline.setEnabled(True)
+        self.timeline.setEnabled(shot.media.link_state == MediaLinkState.LINKED)
         self.apply_button.setEnabled(True)
-        for button in self.click_tool_buttons.values():
-            button.setEnabled(True)
-        self.clear_guidance_button.setEnabled(True)
         self.body_25_button.setEnabled(True)
-        self.generate_button.setEnabled(True)
+        self._refresh_viewer_guidance_from_controller()
         if shot.smart_layers:
             layer = shot.smart_layers[0]
-            intent = layer.artist_intent
-            self.viewer.set_guidance(
-                intent.points,
-                intent.bounding_region,
-                intent.skeleton_guidance,
-            )
-            self._update_guidance_summary(
-                intent.points,
-                intent.bounding_region,
-                intent.skeleton_guidance,
-            )
             self.timeline.set_observations(layer.temporal_observations)
             self.timeline.set_skeleton_corrections(layer.skeleton_corrections)
             self.retrack_pose_button.setVisible(bool(layer.skeleton_corrections))
-            self.render_button.setVisible(
-                layer.object_identity.maturity_state
-                in {MaturityState.VALIDATED, MaturityState.PRODUCTION_READY}
-            )
             self.bg_removal_preview_button.setVisible(bool(layer.frame_results))
             self._refresh_background_removal_clip_controls()
             self.benchmark_export_button.setVisible(
@@ -1654,7 +2125,6 @@ class WorkspaceWindow(QMainWindow):
             self.timeline.set_observations([])
             self.timeline.set_skeleton_corrections([])
             self.retrack_pose_button.setVisible(False)
-            self.render_button.setVisible(False)
             self.bg_removal_preview_button.setVisible(False)
             self._refresh_background_removal_clip_controls()
             self.benchmark_export_button.setVisible(False)
@@ -1669,15 +2139,18 @@ class WorkspaceWindow(QMainWindow):
         self._refresh_depth_assist_empty_state()
         self._sync_viewer_seed_mode()
         self._refresh_first_use_instruction()
+        self._refresh_workflow_enabled()
 
     def set_frame(self, frame_number: int, frame: NDArray[np.uint8]) -> None:
         self._discard_skeleton_correction()
+        previous = int(self._current_frame)
         self._current_frame = frame_number
         self.viewer.set_frame(frame)
-        if (
-            self.viewer.object_select_marker_frame is not None
-            and int(self.viewer.object_select_marker_frame) != int(frame_number)
-        ):
+        if int(frame_number) != previous:
+            self.viewer.clear_interaction_hud()
+        if self.viewer.object_select_marker_frame is not None and int(
+            self.viewer.object_select_marker_frame
+        ) != int(frame_number):
             self.viewer.clear_object_select_marker()
         tracked_skeleton = None
         shot = self.controller.active_shot
@@ -1705,10 +2178,7 @@ class WorkspaceWindow(QMainWindow):
         self.remove_pose_button.setVisible(has_correction)
         self.frame_label.setText(f"Frame {frame_number}")
         self._last_pixel_inspection_key = None
-        if (
-            self.pixel_inspector_dock.isVisible()
-            and self._pixel_hover_xy is not None
-        ):
+        if self.pixel_inspector_dock.isVisible() and self._pixel_hover_xy is not None:
             self._schedule_pixel_inspection(*self._pixel_hover_xy)
         self._schedule_histogram_refresh()
         self._schedule_false_color_refresh()
@@ -1746,12 +2216,6 @@ class WorkspaceWindow(QMainWindow):
             self.timeline.setValue(self.master_frame.value())
             self.statusBar().showMessage("Shot Range and Master Frame saved")
             self._refresh_background_removal_clip_controls()
-
-    def _toolbar_caption(self, text: str) -> QLabel:
-        label = QLabel(text)
-        label.setObjectName("toolGroupCaption")
-        label.setStyleSheet("color: #8f99aa; font-size: 10px; font-weight: 700;")
-        return label
 
     @property
     def click_tool(self) -> ClickTool:
@@ -1813,6 +2277,7 @@ class WorkspaceWindow(QMainWindow):
         self.viewer.set_mode(_CLICK_TOOL_TO_GUIDANCE[tool])
         if tool != ClickTool.OBJECT_SELECT:
             self.viewer.clear_object_select_marker()
+            self.viewer.clear_interaction_hud()
         self._sync_object_select_to_panel()
         self._sync_viewer_seed_mode()
         self._refresh_first_use_instruction()
@@ -1853,9 +2318,7 @@ class WorkspaceWindow(QMainWindow):
     def _refresh_first_use_instruction(self) -> None:
         shot = self.controller.active_shot
         has_media = (
-            shot is not None
-            and shot.media is not None
-            and self.viewer.original_frame is not None
+            shot is not None and shot.media is not None and self.viewer.original_frame is not None
         )
         skeleton = self.viewer.skeleton_guidance
         has_guidance = bool(
@@ -1866,15 +2329,12 @@ class WorkspaceWindow(QMainWindow):
         )
         has_proposal = (
             self.controller.one_click_in_progress
-            or self.accept_button.isVisible()
+            or self.controller.selection_extend_active
+            or self.accept_button.isEnabled()
             or self.viewer._mask_overlay is not None
+            or self.viewer.interaction_hud is not None
         )
-        show = (
-            has_media
-            and self.object_select_active
-            and not has_guidance
-            and not has_proposal
-        )
+        show = has_media and self.object_select_active and not has_guidance and not has_proposal
         if show:
             self.viewer.set_first_use_instruction(
                 "Select an object",
@@ -2028,13 +2488,8 @@ class WorkspaceWindow(QMainWindow):
         self.viewer.set_fusion_preview(None, None)
         shot = self.controller.active_shot
         if candidate.status == "accepted" and shot is not None and shot.smart_layers:
-            layer = shot.smart_layers[0]
             if candidate.frame_number == shot.master_frame:
-                self.viewer.set_guidance(
-                    layer.artist_intent.points,
-                    layer.artist_intent.bounding_region,
-                    layer.artist_intent.skeleton_guidance,
-                )
+                self._refresh_viewer_guidance_from_controller()
             elif candidate.frame_number == self._current_frame:
                 self.viewer.set_tracked_skeleton(candidate.fused_skeleton)
         if shot is not None:
@@ -2058,37 +2513,46 @@ class WorkspaceWindow(QMainWindow):
         bounding_region: BoundingRegion | None,
         skeleton_guidance: SkeletonGuidance,
     ) -> None:
-        if self._depth_study_recorder.is_recording:
-            new_keys = {(round(p.x, 6), round(p.y, 6), p.polarity) for p in points}
-            old_keys = set(self._study_last_points)
-            for key in new_keys - old_keys:
-                if key[2] == "positive":
-                    self._record_study_event(EVENT_MANUAL_POSITIVE)
-                elif key[2] == "negative":
-                    self._record_study_event(EVENT_MANUAL_NEGATIVE)
-            old_bbox = self._study_last_bbox
-            bbox_changed = (old_bbox is None) != (bounding_region is None)
-            if old_bbox is not None and bounding_region is not None:
-                bbox_changed = (
-                    abs(old_bbox.x - bounding_region.x) > 1e-9
-                    or abs(old_bbox.y - bounding_region.y) > 1e-9
-                    or abs(old_bbox.width - bounding_region.width) > 1e-9
-                    or abs(old_bbox.height - bounding_region.height) > 1e-9
-                )
-            if bbox_changed and bounding_region is not None:
-                self._record_study_event(EVENT_BBOX_CHANGED, bbox_present=True)
-            self._study_last_points = tuple(
-                (round(p.x, 6), round(p.y, 6), p.polarity) for p in points
-            )
-            self._study_last_bbox = bounding_region
         layer = self.controller.update_artist_guidance(
             points,
             bounding_region,
             skeleton_guidance,
         )
         if layer is not None:
+            if self._depth_study_recorder.is_recording:
+                new_keys = {(round(p.x, 6), round(p.y, 6), p.polarity) for p in points}
+                old_keys = set(self._study_last_points)
+                for key in new_keys - old_keys:
+                    if key[2] == "positive":
+                        self._record_study_event(EVENT_MANUAL_POSITIVE)
+                    elif key[2] == "negative":
+                        self._record_study_event(EVENT_MANUAL_NEGATIVE)
+                old_bbox = self._study_last_bbox
+                bbox_changed = (old_bbox is None) != (bounding_region is None)
+                if old_bbox is not None and bounding_region is not None:
+                    bbox_changed = (
+                        abs(old_bbox.x - bounding_region.x) > 1e-9
+                        or abs(old_bbox.y - bounding_region.y) > 1e-9
+                        or abs(old_bbox.width - bounding_region.width) > 1e-9
+                        or abs(old_bbox.height - bounding_region.height) > 1e-9
+                    )
+                if bbox_changed and bounding_region is not None:
+                    self._record_study_event(EVENT_BBOX_CHANGED, bbox_present=True)
+                self._study_last_points = tuple(
+                    (round(p.x, 6), round(p.y, 6), p.polarity) for p in points
+                )
+                self._study_last_bbox = bounding_region
             self._update_guidance_summary(points, bounding_region, skeleton_guidance)
             self.statusBar().showMessage("Artist Guidance saved")
+        else:
+            self.viewer.cancel_guidance_stroke()
+            self._refresh_viewer_guidance_from_controller()
+            self._study_last_points = tuple(
+                (round(point.x, 6), round(point.y, 6), point.polarity)
+                for point in self.viewer.points
+            )
+            self._study_last_bbox = self.viewer.bounding_region
+        self._refresh_workflow_enabled()
 
     def _apply_body_25_preset(self) -> None:
         if self.viewer.skeleton_guidance.joints:
@@ -2138,10 +2602,9 @@ class WorkspaceWindow(QMainWindow):
         display_frame = self.controller.consume_one_click_display_frame()
         if display_frame is not None and int(display_frame) != int(self._current_frame):
             self.depth_assist_panel.set_analyzing(False)
-            self.depth_assist_panel.set_status(
-                f"Proposal completed for frame {display_frame}"
-            )
+            self.depth_assist_panel.set_status(f"Proposal completed for frame {display_frame}")
             return
+        self.viewer.clear_depth_region_mask()
         self.viewer.set_mask_overlay(mask)
         self.frame_label.setText(f"Frame {frame_number} · Hypothesis {confidence:.0%}")
         self._show_review_controls(True)
@@ -2149,15 +2612,21 @@ class WorkspaceWindow(QMainWindow):
         self.statusBar().showMessage(
             "Proposal ready — Accept, Reject, or use Include / Exclude to refine."
         )
+        if (
+            self.viewer.interaction_hud is None
+            or self.viewer.interaction_hud[0] != "Selection updated"
+        ):
+            self.viewer.set_interaction_hud("Ready for review")
         self._refresh_first_use_instruction()
+        self._refresh_workflow_enabled()
 
     def _set_hypothesis_state(self, state: str) -> None:
         if state == "confirmed":
             self._show_review_controls(False)
-            self.propagate_button.setVisible(True)
             self.bg_removal_preview_button.setVisible(True)
             self.statusBar().showMessage("Object Identity confirmed")
             self._record_study_event(EVENT_HYPOTHESIS_ACCEPTED)
+            self._refresh_workflow_enabled()
         elif state == "rejected":
             self.viewer.set_mask_overlay(None)
             self._show_review_controls(False)
@@ -2167,9 +2636,9 @@ class WorkspaceWindow(QMainWindow):
             if self._study_saw_hypothesis:
                 self._record_study_event(EVENT_REFINE_ROUND_STARTED)
             self._refresh_first_use_instruction()
+            self._refresh_workflow_enabled()
 
     def _show_validation_ready(self, frame_results: list[object]) -> None:
-        self.propagate_button.setVisible(False)
         shot = self.controller.active_shot
         if shot is not None and shot.smart_layers:
             self.timeline.set_observations(shot.smart_layers[0].temporal_observations)
@@ -2191,12 +2660,10 @@ class WorkspaceWindow(QMainWindow):
             and layer.object_identity.maturity_state
             in {MaturityState.VALIDATED, MaturityState.PRODUCTION_READY}
         )
-        self.render_button.setVisible(renderable)
+        self.render_button.setEnabled(renderable)
         self._refresh_background_removal_clip_controls()
         if layer is not None:
-            self.bg_removal_preview_button.setVisible(
-                bool(layer.frame_results) or renderable
-            )
+            self.bg_removal_preview_button.setVisible(bool(layer.frame_results) or renderable)
         self.benchmark_export_button.setVisible(renderable)
         if shot is not None:
             self.depth_pose_export_button.setVisible(self._pose_export_available(shot))
@@ -2204,6 +2671,34 @@ class WorkspaceWindow(QMainWindow):
             self._refresh_production_ready_button(layer)
         else:
             self.promote_production_button.setVisible(False)
+
+    def _mask_correction_applied(
+        self, frame_number: int, mask: NDArray[np.uint8], confidence: float
+    ) -> None:
+        shot = self.controller.active_shot
+        if shot is not None and shot.smart_layers:
+            self.timeline.set_observations(shot.smart_layers[0].temporal_observations)
+            self.lifecycle_legend.setText(self.timeline.lifecycle_summary())
+        if frame_number == self._current_frame:
+            self.viewer.set_mask_overlay(mask)
+        self.statusBar().showMessage(
+            f"Frame {frame_number} correction saved ({confidence:.0%}); "
+            "rerun tracking to update neighbors."
+        )
+
+    def _mask_correction_removed(
+        self, frame_number: int, mask: NDArray[np.uint8], confidence: float
+    ) -> None:
+        shot = self.controller.active_shot
+        if shot is not None and shot.smart_layers:
+            self.timeline.set_observations(shot.smart_layers[0].temporal_observations)
+            self.lifecycle_legend.setText(self.timeline.lifecycle_summary())
+        if frame_number == self._current_frame:
+            self.viewer.set_mask_overlay(mask)
+        self.statusBar().showMessage(
+            f"Frame {frame_number} original mask restored ({confidence:.0%}); "
+            "rerun tracking to update neighbors."
+        )
 
     @staticmethod
     def _pose_export_available(shot: Shot) -> bool:
@@ -2282,12 +2777,20 @@ class WorkspaceWindow(QMainWindow):
 
     def _refresh_render_controls(self, renders: Sequence[SmartLayerRender]) -> None:
         current = self.render_version.currentData()
+        shot = self.controller.active_shot
         self.render_version.blockSignals(True)
         self.render_version.clear()
         for render in renders:
-            label = f"Render v{render.version:04d}"
-            if render.protected:
-                label += " · Protected"
+            if shot is None:
+                label = f"Render v{render.version:04d} · {render.frame_start}–{render.frame_end}"
+                if render.protected:
+                    label += " · Protected"
+            else:
+                label = render_combo_label(
+                    render,
+                    range_start=shot.range_start,
+                    range_end=shot.range_end,
+                )
             self.render_version.addItem(label, render.version)
         if current is not None:
             index = self.render_version.findData(current)
@@ -2300,9 +2803,9 @@ class WorkspaceWindow(QMainWindow):
         self.compare_render_button.setVisible(self.render_version.count() > 1)
         self.render_details_button.setVisible(available)
         self.delete_render_button.setVisible(available)
-        self.export_button.setVisible(available)
+        self.export_button.setEnabled(available)
+        self.export_button.setVisible(True)
         self.verify_render_button.setVisible(available)
-        shot = self.controller.active_shot
         if shot is not None and shot.smart_layers:
             self._refresh_production_ready_button(shot.smart_layers[0])
         else:
@@ -2332,7 +2835,7 @@ class WorkspaceWindow(QMainWindow):
 
     def _production_ready_changed(self, layer: object) -> None:
         self._refresh_production_ready_button(layer)
-        self.render_button.setVisible(True)
+        self.render_button.setEnabled(True)
         self.bg_removal_preview_button.setVisible(True)
         self._refresh_background_removal_clip_controls()
         self.benchmark_export_button.setVisible(True)
@@ -2470,6 +2973,39 @@ class WorkspaceWindow(QMainWindow):
             self._refresh_render_controls([])
         self.statusBar().showMessage(f"Render v{version:04d} deleted")
 
+    def _request_smart_layer_render(self) -> None:
+        if self.controller.alpha_extraction_mode == "mask_refine":
+            self.controller.start_smart_layer_render()
+        else:
+            self._request_background_removal_clip()
+
+    def _alpha_extraction_changed(self, _index: int) -> None:
+        mode = str(self.alpha_extraction_mode.currentData())
+        if not self.controller.set_alpha_extraction_mode(mode):
+            self.alpha_extraction_mode.blockSignals(True)
+            self.alpha_extraction_mode.setCurrentIndex(
+                self.alpha_extraction_mode.findData(self.controller.alpha_extraction_mode)
+            )
+            self.alpha_extraction_mode.blockSignals(False)
+            return
+        available, message = self.controller.background_removal_provider_available()
+        self.alpha_extraction_mode.setToolTip(message)
+        self.render_button.setToolTip(f"Render using {self.alpha_extraction_mode.currentText()}")
+        self.bg_removal_preview_button.setEnabled(available)
+        self.statusBar().showMessage(message)
+        self._refresh_background_removal_clip_controls()
+
+    def _request_alpha_edge_settings(self) -> None:
+        if self.controller.alpha_extraction_mode == "mask_refine":
+            return
+        dialog = AlphaEdgeSettingsDialog(self.controller.alpha_extraction_recipe, self)
+        if not dialog.exec():
+            return
+        if self.controller.set_alpha_extraction_recipe(dialog.selected_recipe()):
+            self.statusBar().showMessage(
+                "Matte edge settings saved. Preview the frame before processing the clip."
+            )
+
     def _request_background_removal_preview(self) -> None:
         self.controller.start_background_removal_preview(self._current_frame)
 
@@ -2503,10 +3039,13 @@ class WorkspaceWindow(QMainWindow):
         frame_number: int,
         rgba: NDArray[np.uint8],
     ) -> None:
-        rgb = np.ascontiguousarray(rgba[:, :, :3])
-        alpha = np.ascontiguousarray(rgba[:, :, 3])
-        self.viewer.set_frame(rgb)
-        self.viewer.set_mask_overlay(alpha)
+        from nova_layer.app.alpha_extraction import composite_alpha_preview
+
+        if frame_number != self._current_frame:
+            self.statusBar().showMessage(f"Alpha preview completed for frame {frame_number}")
+            return
+        self.viewer.set_frame(composite_alpha_preview(rgba))
+        self.viewer.set_mask_overlay(None)
         self.frame_label.setText(f"Frame {frame_number} · Background Removal preview")
         self.statusBar().showMessage(
             f"Background Removal preview ready — frame {frame_number} "
@@ -2516,8 +3055,8 @@ class WorkspaceWindow(QMainWindow):
     def _request_render_export(self) -> None:
         from nova_layer.export.smart_layer import (
             EXPORT_FORMAT_CHOICES,
-            ExportFormat,
             SCENE_LINEAR_EXPORT_DESCRIPTION,
+            ExportFormat,
             SmartLayerExportError,
         )
 
@@ -2610,10 +3149,13 @@ class WorkspaceWindow(QMainWindow):
         self.processing_progress.setRange(0, 0)
         self.processing_progress.setVisible(True)
         self.cancel_button.setVisible(True)
+        self.open_button.setEnabled(False)
         self.import_button.setEnabled(False)
+        self.relink_button.setEnabled(False)
         self.generate_button.setEnabled(False)
         self.propagate_button.setEnabled(False)
         self.render_button.setEnabled(False)
+        self.alpha_extraction_mode.setEnabled(False)
         self.bg_removal_preview_button.setEnabled(False)
         self.bg_removal_clip_button.setEnabled(False)
         self.benchmark_export_button.setEnabled(False)
@@ -2627,6 +3169,12 @@ class WorkspaceWindow(QMainWindow):
         self.delete_render_button.setEnabled(False)
         self.retrack_pose_button.setEnabled(False)
         self.auto_fuse_pose_button.setEnabled(False)
+        self.viewer.setEnabled(False)
+        for spinbox in (self.range_start, self.range_end, self.master_frame):
+            spinbox.setEnabled(False)
+        self.apply_button.setEnabled(False)
+        self.advanced_button.setEnabled(False)
+        self._refresh_workflow_enabled()
         label = _PROCESSING_JOB_LABELS.get(name, name)
         self.statusBar().showMessage(f"Processing: {label}")
 
@@ -2643,22 +3191,29 @@ class WorkspaceWindow(QMainWindow):
         self.statusBar().showMessage(message)
 
     def _processing_finished(self, name: str) -> None:
+        if name == "depth_analysis" and (
+            self.controller.one_click_in_progress
+            or self.controller.last_one_click_status == ONE_CLICK_STATUS_GENERATING_HYPOTHESIS
+            or self.controller.selection_extend_active
+        ):
+            return
         self._reset_processing_ui()
+        if name == "interactive_hypothesis" and self.controller.last_one_click_status in {
+            ONE_CLICK_STATUS_READY_FOR_REVIEW,
+            ONE_CLICK_STATUS_FAILED,
+            ONE_CLICK_STATUS_CANCELLED,
+        }:
+            return
         label = _PROCESSING_JOB_LABELS.get(name, name)
         self.statusBar().showMessage(f"Completed: {label}")
 
     def _processing_cancelled(self, name: str) -> None:
         self._reset_processing_ui()
-        self.propagate_button.setVisible(True)
         if name == "smart_layer_export":
-            self.statusBar().showMessage(
-                "Export cancelled — no partial export path committed"
-            )
+            self.statusBar().showMessage("Export cancelled — no partial export path committed")
         else:
             label = _PROCESSING_JOB_LABELS.get(name, name)
-            self.statusBar().showMessage(
-                f"Cancelled: {label} — no partial results committed"
-            )
+            self.statusBar().showMessage(f"Cancelled: {label} — no partial results committed")
 
     def _processing_failed(self, name: str, message: str) -> None:
         self._reset_processing_ui()
@@ -2666,17 +3221,20 @@ class WorkspaceWindow(QMainWindow):
         self.statusBar().showMessage(f"Failed: {label}: {message}")
 
     def _reset_processing_ui(self) -> None:
+        if self.controller.is_shutting_down:
+            self._lock_closing_ui()
+            return
         self.processing_progress.setVisible(False)
         self.cancel_button.setVisible(False)
+        self.open_button.setEnabled(True)
         self.import_button.setEnabled(True)
-        self.generate_button.setEnabled(self.controller.active_shot is not None)
-        self.propagate_button.setEnabled(True)
-        self.render_button.setEnabled(True)
-        self.bg_removal_preview_button.setEnabled(True)
+        self.relink_button.setEnabled(True)
+        self.alpha_extraction_mode.setEnabled(True)
+        available, _message = self.controller.background_removal_provider_available()
+        self.bg_removal_preview_button.setEnabled(available)
         self.bg_removal_clip_button.setEnabled(True)
         self.benchmark_export_button.setEnabled(True)
         self.depth_pose_export_button.setEnabled(True)
-        self.export_button.setEnabled(True)
         shot = self.controller.active_shot
         if shot is not None and shot.smart_layers:
             self._refresh_production_ready_button(shot.smart_layers[0])
@@ -2684,28 +3242,32 @@ class WorkspaceWindow(QMainWindow):
         self.protect_render_button.setEnabled(True)
         self.render_details_button.setEnabled(True)
         self.retrack_pose_button.setEnabled(True)
+        self.viewer.setEnabled(True)
+        self.advanced_button.setEnabled(True)
         shot = self.controller.active_shot
-        self.auto_fuse_pose_button.setEnabled(
-            bool(
-                shot
-                and shot.smart_layers
-                and shot.smart_layers[0].artist_intent.skeleton_guidance.semantic_joint_map()
-            )
-        )
+        has_shot = shot is not None
+        for spinbox in (self.range_start, self.range_end, self.master_frame):
+            spinbox.setEnabled(has_shot)
+        self.apply_button.setEnabled(has_shot)
         self._render_version_changed()
         self._refresh_background_removal_clip_controls()
+        self._refresh_workflow_enabled()
 
     def _media_link_state_changed(self, state: str, message: str) -> None:
         linked = state == "linked"
+        busy = self.cancel_button.isVisible()
         self.media_link_label.setText(message)
         self.media_link_label.setVisible(not linked)
         self.relink_button.setVisible(not linked)
+        self.relink_button.setEnabled(not busy)
         self.timeline.setEnabled(linked and self.controller.active_shot is not None)
-        self.generate_button.setEnabled(linked and self.controller.active_shot is not None)
+        self._refresh_workflow_enabled()
         if not linked:
             self.statusBar().showMessage(message)
 
     def _recovery_available(self, journal_path: str) -> None:
+        self._pending_recovery_journal = journal_path
+        self.recovery_action.setVisible(True)
         answer = QMessageBox.question(
             self,
             "Recovery Data Found",
@@ -2715,16 +3277,50 @@ class WorkspaceWindow(QMainWindow):
             QMessageBox.StandardButton.Yes,
         )
         if answer == QMessageBox.StandardButton.Yes:
-            self.controller.restore_recovery()
+            resolved = self.controller.restore_recovery()
         else:
-            self.controller.discard_recovery()
+            resolved = self.controller.discard_recovery()
+        if resolved:
+            self._pending_recovery_journal = None
+            self.recovery_action.setVisible(False)
+        else:
+            self.statusBar().showMessage(
+                "Recovery could not be resolved — retry from File > Resolve Recovery Data…"
+            )
+
+    def _retry_recovery(self) -> None:
+        pending = self._pending_recovery_journal
+        current = self.controller.recovery_journal_path
+        if pending is None:
+            return
+        if current is None or str(current) != pending:
+            self._pending_recovery_journal = None
+            self.recovery_action.setVisible(False)
+            self.statusBar().showMessage("Recovery journal is no longer available")
+            return
+        self._recovery_available(pending)
 
     def _project_recovered(self, project: Project) -> None:
+        self._pending_recovery_journal = None
+        self.recovery_action.setVisible(False)
+        self.viewer.clear_frame()
+        self.depth_assist_panel.clear_region_stats()
+        self.depth_assist_panel.clear_guidance_summary()
         self.setWindowTitle(f"{project.name} — NOVA Layer")
         self._apply_effective_color_settings()
-        if self.controller.active_shot is not None:
-            self.set_shot(self.controller.active_shot)
-        self.statusBar().showMessage("Autosave recovery restored")
+        shot = self.controller.active_shot
+        if shot is not None:
+            self.set_shot(shot)
+        self._study_last_points = tuple(
+            (round(point.x, 6), round(point.y, 6), point.polarity) for point in self.viewer.points
+        )
+        self._study_last_bbox = self.viewer.bounding_region
+        if shot is not None and shot.media.link_state != MediaLinkState.LINKED:
+            self.statusBar().showMessage(
+                "Project state synchronized — source media must be relinked"
+            )
+        else:
+            self.statusBar().showMessage("Project state synchronized after recovery")
 
     def _project_migrated(self, steps: list[str]) -> None:
         self._apply_effective_color_settings()
@@ -2733,24 +3329,93 @@ class WorkspaceWindow(QMainWindow):
             "The original package remains unchanged until the next save."
         )
 
+    def _has_artist_guidance(self) -> bool:
+        skeleton = self.viewer.skeleton_guidance
+        if (
+            self.viewer.points
+            or self.viewer.bounding_region is not None
+            or skeleton.joints
+            or skeleton.bones
+        ):
+            return True
+        shot = self.controller.active_shot
+        if shot is None or not shot.smart_layers:
+            return False
+        intent = shot.smart_layers[0].artist_intent
+        return bool(
+            intent.points or intent.bounding_region is not None or intent.skeleton_guidance.joints
+        )
+
+    def _accepted_layer_ready(self) -> bool:
+        shot = self.controller.active_shot
+        if shot is None or not shot.smart_layers:
+            return False
+        return shot.smart_layers[0].object_identity.maturity_state in {
+            MaturityState.CONFIRMED,
+            MaturityState.VALIDATED,
+            MaturityState.PRODUCTION_READY,
+        }
+
+    def _render_output_ready(self) -> bool:
+        if self.render_version.count() > 0:
+            return True
+        shot = self.controller.active_shot
+        if shot is None or not shot.smart_layers:
+            return False
+        return bool(shot.smart_layers[0].renders)
+
+    def _refresh_workflow_enabled(self) -> None:
+        shot = self.controller.active_shot
+        has_media = (
+            shot is not None
+            and shot.media.source_path is not None
+            and shot.media.link_state == MediaLinkState.LINKED
+        )
+        busy = self.cancel_button.isVisible()
+        for button in self.click_tool_buttons.values():
+            button.setEnabled(has_media and not busy)
+        self.clear_guidance_button.setEnabled(has_media and not busy)
+        self.body_25_button.setEnabled(has_media and not busy)
+        self.generate_button.setEnabled(has_media and not busy and self._has_artist_guidance())
+        self.propagate_button.setEnabled(has_media and not busy and self._accepted_layer_ready())
+        renderable = False
+        if shot is not None and shot.smart_layers:
+            renderable = shot.smart_layers[0].object_identity.maturity_state in {
+                MaturityState.VALIDATED,
+                MaturityState.PRODUCTION_READY,
+            }
+        self.render_button.setEnabled(has_media and not busy and renderable)
+        self.export_button.setEnabled(has_media and not busy and self._render_output_ready())
+        self.accept_button.setVisible(True)
+        self.reject_button.setVisible(True)
+        self.refine_button.setVisible(True)
+        self.propagate_button.setVisible(True)
+        self.render_button.setVisible(True)
+        self.export_button.setVisible(True)
+
     def _show_review_controls(self, visible: bool) -> None:
-        self.accept_button.setVisible(visible)
-        self.reject_button.setVisible(visible)
-        self.refine_button.setVisible(visible)
+        self.accept_button.setVisible(True)
+        self.reject_button.setVisible(True)
+        self.refine_button.setVisible(True)
+        self.accept_button.setEnabled(visible)
+        self.reject_button.setEnabled(visible)
+        self.refine_button.setEnabled(visible)
 
     def _refine_hypothesis(self) -> None:
         self.viewer.set_mask_overlay(None)
         self._show_review_controls(False)
-        self.statusBar().showMessage(
-            "Use Include / Exclude to refine, then Generate Hypothesis."
-        )
+        self.statusBar().showMessage("Use Include / Exclude to refine, then Generate Hypothesis.")
         self._refresh_first_use_instruction()
         self._record_study_event(EVENT_REFINE_ROUND_STARTED)
 
     def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802
+        if not self._shutdown_controller_on_close:
+            super().closeEvent(event)
+            return
         # Cancel background processing and wait briefly. On timeout keep the
-        # window open so the worker can finish (no forced teardown this phase).
+        # window open but inert so its half-shutdown services cannot be reused.
         if not self.controller.shutdown(timeout_ms=5_000):
+            self._lock_closing_ui()
             self.statusBar().showMessage(
                 "A background job is still cancelling — try closing again in a moment.",
                 8_000,
@@ -2758,6 +3423,19 @@ class WorkspaceWindow(QMainWindow):
             event.ignore()
             return
         super().closeEvent(event)
+
+    def _lock_closing_ui(self) -> None:
+        central = self.centralWidget()
+        if central is not None:
+            central.setEnabled(False)
+        self.menuBar().setEnabled(False)
+        self.cancel_button.setEnabled(False)
+
+    def close_for_project_switch(self) -> None:
+        """Close this view without shutting down its shared controller."""
+        self._shutdown_controller_on_close = False
+        self.close()
+        self.deleteLater()
 
     def _update_guidance_summary(
         self,
@@ -2775,3 +3453,4 @@ class WorkspaceWindow(QMainWindow):
             f"{len(skeleton.joints)} joints/{len(skeleton.bones)} bones"
         )
         self._refresh_first_use_instruction()
+        self._refresh_workflow_enabled()

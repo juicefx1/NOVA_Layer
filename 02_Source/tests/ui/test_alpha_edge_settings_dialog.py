@@ -1,0 +1,118 @@
+import numpy as np
+from PySide6.QtWidgets import QDialog
+from test_workspace_selection_tools import _png_sequence, _workspace
+
+from nova_layer.app.alpha_extraction import recipe_options
+from nova_layer.app.video_extraction_service import FrameExtractionInput
+from nova_layer.domain.models import AlphaExtractionRecipe
+from nova_layer.ui.alpha_edge_settings_dialog import AlphaEdgeSettingsDialog
+
+
+def test_dialog_keeps_mode_and_builds_validated_recipe(qtbot):
+    original = AlphaExtractionRecipe(
+        mode="color_affinity", matting_unknown_radius=8,
+        matting_refinement_strength=0.75, matting_preserve_known_regions=True,
+    )
+    dialog = AlphaEdgeSettingsDialog(original)
+    qtbot.addWidget(dialog)
+    dialog.unknown_radius.setValue(20)
+    dialog.refinement_strength.setValue(0.35)
+    dialog.preserve_known.setChecked(False)
+
+    selected = dialog.selected_recipe()
+    assert selected.mode == "color_affinity"
+    assert selected.matting_unknown_radius == 20
+    assert selected.matting_refinement_strength == 0.35
+    assert not selected.matting_preserve_known_regions
+    assert original.matting_unknown_radius == 8
+
+
+def test_dialog_does_not_round_untouched_recipe_strength(qtbot):
+    original = AlphaExtractionRecipe(
+        mode="color_affinity", matting_refinement_strength=0.333333
+    )
+    dialog = AlphaEdgeSettingsDialog(original)
+    qtbot.addWidget(dialog)
+    assert dialog.refinement_strength.value() == 0.33
+    assert dialog.selected_recipe() == original
+
+
+def test_advanced_matte_edge_settings_save_and_reopen(tmp_path, qtbot, monkeypatch):
+    window = _workspace(tmp_path, qtbot)
+    controller = window.controller
+    try:
+        assert controller.import_media(_png_sequence(tmp_path))
+        assert controller.update_artist_guidance([], None)
+        combo = window.alpha_extraction_mode
+        combo.setCurrentIndex(combo.findData("color_affinity"))
+        window._sync_advanced_menu()
+        assert window._alpha_edge_settings_action.isEnabled()
+
+        def edit_and_accept(dialog):
+            dialog.unknown_radius.setValue(18)
+            dialog.refinement_strength.setValue(0.4)
+            dialog.preserve_known.setChecked(False)
+            return QDialog.DialogCode.Accepted
+
+        monkeypatch.setattr(AlphaEdgeSettingsDialog, "exec", edit_and_accept)
+        window._alpha_edge_settings_action.trigger()
+        assert controller.alpha_extraction_recipe.matting_unknown_radius == 18
+        assert controller.alpha_extraction_recipe.matting_refinement_strength == 0.4
+        assert not controller.alpha_extraction_recipe.matting_preserve_known_regions
+        assert "saved" in window.statusBar().currentMessage()
+
+        package_path = controller.package_path
+        assert controller.open_project(package_path)
+        assert controller.alpha_extraction_recipe.matting_unknown_radius == 18
+        assert controller.alpha_extraction_recipe.matting_refinement_strength == 0.4
+        assert not controller.alpha_extraction_recipe.matting_preserve_known_regions
+    finally:
+        assert controller.shutdown()
+
+
+def test_matte_edge_settings_cancel_and_mask_refine_guard(tmp_path, qtbot, monkeypatch):
+    window = _workspace(tmp_path, qtbot)
+    controller = window.controller
+    try:
+        window._sync_advanced_menu()
+        assert not window._alpha_edge_settings_action.isEnabled()
+        combo = window.alpha_extraction_mode
+        combo.setCurrentIndex(combo.findData("color_affinity"))
+        original = controller.alpha_extraction_recipe
+
+        def edit_and_cancel(dialog):
+            dialog.unknown_radius.setValue(33)
+            return QDialog.DialogCode.Rejected
+
+        monkeypatch.setattr(AlphaEdgeSettingsDialog, "exec", edit_and_cancel)
+        window._request_alpha_edge_settings()
+        assert controller.alpha_extraction_recipe == original
+    finally:
+        assert controller.shutdown()
+
+
+def test_ui_refinement_strength_reaches_extraction_engine(tmp_path, qtbot, monkeypatch):
+    window = _workspace(tmp_path, qtbot)
+    controller = window.controller
+    try:
+        combo = window.alpha_extraction_mode
+        combo.setCurrentIndex(combo.findData("color_affinity"))
+
+        def set_zero_strength(dialog):
+            dialog.refinement_strength.setValue(0.0)
+            return QDialog.DialogCode.Accepted
+
+        monkeypatch.setattr(AlphaEdgeSettingsDialog, "exec", set_zero_strength)
+        window._request_alpha_edge_settings()
+
+        rgb = np.full((40, 40, 3), 35, np.uint8)
+        rgb[9:31, 9:31] = 210
+        mask = np.zeros((40, 40), np.uint8)
+        mask[10:30, 10:30] = 255
+        result = controller._background_removal().extract_frame(
+            FrameExtractionInput(0, rgb, mask),
+            provider_options=recipe_options(controller.alpha_extraction_recipe),
+        )
+        np.testing.assert_array_equal(result.rgba[:, :, 3], mask)
+    finally:
+        assert controller.shutdown()

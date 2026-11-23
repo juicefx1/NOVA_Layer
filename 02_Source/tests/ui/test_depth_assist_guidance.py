@@ -110,6 +110,23 @@ def test_assist_flow_summary_clear_preserves_manual_no_auto_hypothesis(
     )
     assert window.viewer._depth_region_overlay is not None
 
+    # Reapply, then use the general guidance Clear action. Session provenance
+    # and the Depth Assist summary must follow the committed model edit.
+    with qtbot.waitSignal(window.controller.depth_guidance_applied, timeout=5000):
+        window.depth_assist_panel.assist_button.click()
+    assert window.controller.last_depth_guidance is not None
+    assert window.depth_assist_panel.clear_depth_guidance_button.isEnabled()
+
+    with qtbot.waitSignal(window.controller.depth_guidance_cleared, timeout=5000):
+        window.clear_guidance_button.click()
+    assert window.controller.last_depth_guidance is None
+    assert not window.controller.depth_guidance_point_keys
+    assert not window.controller.depth_bbox_owned
+    assert window.depth_assist_panel.guidance_positive_label.text() == "—"
+    assert window.depth_assist_panel.guidance_negative_label.text() == "—"
+    assert window.depth_assist_panel.guidance_bbox_label.text() == "—"
+    assert not window.depth_assist_panel.clear_depth_guidance_button.isEnabled()
+
 
 def test_tiny_region_summary_and_cliff_warning_no_rollback(qtbot: QtBot) -> None:
     from nova_layer.app.depth_guidance import (

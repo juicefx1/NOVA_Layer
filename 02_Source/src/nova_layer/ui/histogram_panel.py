@@ -8,7 +8,9 @@ from __future__ import annotations
 
 from enum import StrEnum
 
-from PySide6.QtCore import Qt, Signal
+import numpy as np
+from numpy.typing import NDArray
+from PySide6.QtCore import QRect, Qt, Signal
 from PySide6.QtGui import QColor, QPainter, QPaintEvent, QPen
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -112,8 +114,8 @@ class HistogramGraphWidget(QWidget):
     def _draw_channel(
         self,
         painter: QPainter,
-        plot,
-        bins,
+        plot: QRect,
+        bins: NDArray[np.int64],
         peak: int,
         color: QColor,
     ) -> None:
@@ -142,7 +144,12 @@ class HistogramGraphWidget(QWidget):
             )
             painter.drawLine(int(x0), int(y), int(x1), int(y))
 
-    def _draw_axis_labels(self, painter: QPainter, plot, histogram: FrameHistogram | None) -> None:
+    def _draw_axis_labels(
+        self,
+        painter: QPainter,
+        plot: QRect,
+        histogram: FrameHistogram | None,
+    ) -> None:
         painter.setPen(QColor("#8b93a7"))
         if histogram is not None and histogram.policy == ProcessingColorPolicy.SCENE.value:
             labels = ["0", "1", "2", "3", "4"]

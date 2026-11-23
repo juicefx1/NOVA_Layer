@@ -185,9 +185,7 @@ def test_refresh_does_not_change_cache_hits(
     with decoder._lock:
         decoder._prefetch_generation += 1
     decoder.get_preview_frame(path, 0, schedule_prefetch=False)
-    from PySide6.QtCore import QThreadPool
-
-    QThreadPool.globalInstance().waitForDone(2000)
+    decoder.thread_pool.waitForDone(2000)
 
     before = decoder.pipeline.raw_cache_stats
     dialog = ColorPipelineDiagnosticsDialog(project_controller)

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import TypedDict
+
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
@@ -38,6 +40,19 @@ def _selectable(label: QLabel) -> QLabel:
     label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
     label.setWordWrap(True)
     return label
+
+
+class _CacheLabelWidgets(TypedDict):
+    box: QGroupBox
+    entries: QLabel
+    bytes: QLabel
+    hits: QLabel
+    misses: QLabel
+    hit_rate: QLabel
+    evictions: QLabel
+    oversized_admissions: QLabel
+    oversized_rejections: QLabel
+    summary: QLabel
 
 
 class ColorPipelineDiagnosticsDialog(QDialog):
@@ -179,11 +194,11 @@ class ColorPipelineDiagnosticsDialog(QDialog):
             ]
         )
 
-    def _build_cache_group(self, title: str) -> dict[str, object]:
+    def _build_cache_group(self, title: str) -> _CacheLabelWidgets:
         form = QFormLayout()
         box = QGroupBox(title)
         box.setLayout(form)
-        labels = {
+        labels: _CacheLabelWidgets = {
             "box": box,
             "entries": self._add_row(form, "Entry Count / Max Entries"),
             "bytes": self._add_row(form, "Current MiB / Max MiB"),
@@ -279,24 +294,24 @@ class ColorPipelineDiagnosticsDialog(QDialog):
         self.fallback_warnings_label.setText(_text(snap.fallback_reason))
 
     @staticmethod
-    def _apply_cache(labels: dict[str, object], diag: CacheDiagnostics) -> None:
+    def _apply_cache(labels: _CacheLabelWidgets, diag: CacheDiagnostics) -> None:
         max_entries = "—" if diag.max_entries is None else str(diag.max_entries)
-        labels["entries"].setText(f"{diag.count} / {max_entries}")  # type: ignore[union-attr]
+        labels["entries"].setText(f"{diag.count} / {max_entries}")
         labels["bytes"].setText(
             f"{format_mib(diag.current_mib)} / {format_mib(diag.max_mib)} MiB"
-        )  # type: ignore[union-attr]
-        labels["hits"].setText(str(diag.hits))  # type: ignore[union-attr]
-        labels["misses"].setText(str(diag.misses))  # type: ignore[union-attr]
-        labels["hit_rate"].setText(format_hit_rate(diag.hit_rate))  # type: ignore[union-attr]
-        labels["evictions"].setText(str(diag.evictions))  # type: ignore[union-attr]
-        labels["oversized_admissions"].setText(str(diag.oversized_admissions))  # type: ignore[union-attr]
-        labels["oversized_rejections"].setText(str(diag.oversized_rejections))  # type: ignore[union-attr]
+        )
+        labels["hits"].setText(str(diag.hits))
+        labels["misses"].setText(str(diag.misses))
+        labels["hit_rate"].setText(format_hit_rate(diag.hit_rate))
+        labels["evictions"].setText(str(diag.evictions))
+        labels["oversized_admissions"].setText(str(diag.oversized_admissions))
+        labels["oversized_rejections"].setText(str(diag.oversized_rejections))
         labels["summary"].setText(
             f"{diag.count} entries · "
             f"{format_mib(diag.current_mib)} / {format_mib(diag.max_mib)} MiB · "
             f"hit {format_hit_rate(diag.hit_rate)} · "
             f"evictions {diag.evictions}"
-        )  # type: ignore[union-attr]
+        )
 
     def copy_text(self) -> str:
         snapshot = self._last_snapshot or self.controller.color_pipeline_diagnostics

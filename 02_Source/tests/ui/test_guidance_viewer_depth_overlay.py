@@ -80,9 +80,12 @@ def test_pick_mode_emits_seed_not_guidance(qtbot: QtBot) -> None:
     rect = viewer._display_rect
     assert not rect.isEmpty()
     point = QPoint(rect.center().x(), rect.center().y())
+    local_position = point.toPointF()
     event = QMouseEvent(
         QMouseEvent.Type.MouseButtonPress,
-        point.toPointF(),
+        local_position,
+        local_position,
+        viewer.mapToGlobal(point).toPointF(),
         Qt.MouseButton.LeftButton,
         Qt.MouseButton.LeftButton,
         Qt.KeyboardModifier.NoModifier,
@@ -103,9 +106,12 @@ def test_guidance_unchanged_when_pick_off(qtbot: QtBot) -> None:
     viewer._update_display_rect()
     rect = viewer._display_rect
     point = QPoint(rect.center().x(), rect.center().y())
+    local_position = point.toPointF()
     event = QMouseEvent(
         QMouseEvent.Type.MouseButtonPress,
-        point.toPointF(),
+        local_position,
+        local_position,
+        viewer.mapToGlobal(point).toPointF(),
         Qt.MouseButton.LeftButton,
         Qt.MouseButton.LeftButton,
         Qt.KeyboardModifier.NoModifier,
@@ -124,9 +130,13 @@ def test_outside_click_ignored_in_pick_mode(qtbot: QtBot) -> None:
     viewer.set_depth_pick_mode(True)
     seeds: list[tuple[int, int]] = []
     viewer.depth_seed_clicked.connect(lambda x, y: seeds.append((x, y)))
+    point = QPoint(1, 1)
+    local_position = point.toPointF()
     event = QMouseEvent(
         QMouseEvent.Type.MouseButtonPress,
-        QPoint(1, 1).toPointF(),
+        local_position,
+        local_position,
+        viewer.mapToGlobal(point).toPointF(),
         Qt.MouseButton.LeftButton,
         Qt.MouseButton.LeftButton,
         Qt.KeyboardModifier.NoModifier,

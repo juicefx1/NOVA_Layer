@@ -1,5 +1,6 @@
 from pathlib import Path
 
+import numpy as np
 from PySide6.QtCore import Qt
 
 from nova_layer.app.project_controller import ProjectController
@@ -36,3 +37,31 @@ def test_create_button_emits_request(qtbot: object) -> None:
     window.welcome.create_requested.disconnect(window._request_create_project)
     with qtbot.waitSignal(window.welcome.create_requested):  # type: ignore[attr-defined]
         qtbot.mouseClick(window.welcome.create_button, Qt.MouseButton.LeftButton)  # type: ignore[attr-defined]
+
+
+def test_project_switch_replaces_and_disconnects_previous_workspace(
+    qtbot: object,
+    tmp_path: Path,
+) -> None:
+    controller = ProjectController()
+    window = MainWindow(controller)
+    qtbot.addWidget(window)  # type: ignore[attr-defined]
+    window.show()
+    assert controller.create_project("First", tmp_path) is not None
+    first = window.workspace
+    assert first is not None
+
+    assert controller.create_project("Second", tmp_path) is not None
+    second = window.workspace
+    assert second is not None
+    assert second is not first
+    assert not first._shutdown_controller_on_close
+    assert not first.isVisible()
+
+    frame = np.full((8, 12, 3), 91, dtype=np.uint8)
+    controller.frame_ready.emit(0, frame)
+
+    assert first.viewer.original_frame is None
+    assert second.viewer.original_frame is not None
+    assert int(second.viewer.original_frame[0, 0, 0]) == 91
+    second.close()

@@ -65,7 +65,9 @@ def test_ocio_apply_falls_back_with_warning(
 ) -> None:
     warnings: list[tuple[str, str]] = []
 
-    def _fake_warning(parent: object, title: str, text: str, *args: object, **kwargs: object) -> int:
+    def _fake_warning(
+        parent: object, title: str, text: str, *args: object, **kwargs: object
+    ) -> int:
         del parent, args, kwargs
         warnings.append((title, text))
         return int(QMessageBox.StandardButton.Ok)

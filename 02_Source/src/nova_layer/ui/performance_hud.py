@@ -141,7 +141,8 @@ def format_performance_hud_lines(
                     f"S: {src.oversized_admissions}/{src.oversized_rejections}"
                 ),
                 HudLine(
-                    f"Transform: {diagnostics.transform_identity_display or diagnostics.transform_identity}"
+                    "Transform: "
+                    f"{diagnostics.transform_identity_display or diagnostics.transform_identity}"
                 ),
             ]
         )

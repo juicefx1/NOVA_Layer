@@ -9,7 +9,6 @@ from nova_layer.adapters.color.display_transform import (
     LegacyDisplayTransform,
     ViewerDisplayTransform,
 )
-from nova_layer.adapters.color.settings import ColorSettings
 from nova_layer.app.effective_color_settings import (
     COLOR_SETTINGS_PREFERENCE_KEY,
     apply_effective_color_settings,
