@@ -74,6 +74,7 @@ Implemented:
 - Monotonic render numbering that never reuses a deleted version
 - Render audit details with source Smart Layer version, storage, and live integrity status
 - Manifest-driven real-footage segmentation benchmark with IoU, boundary F1, precision, and recall
+- Sequence quality evaluation (`nova-sequence-quality`): per-frame IoU/boundary F1, soft-alpha SAD/MSE/gradient error and temporal dtSSD against a reference alpha sequence, with authorship-gated quality claims
 - Validated Master Frame export into an appendable benchmark dataset
 - Workspace benchmark-case export for fully validated Smart Layers
 - Real interactive-segmentation model evaluation on Apple Silicon MPS
@@ -124,6 +125,7 @@ Editable installation provides these official commands:
 - `nova-model-preflight`
 - `nova-video-benchmark`
 - `nova-real-benchmark`
+- `nova-sequence-quality`
 - `nova-dataset-export`
 - `nova-dataset-review`
 - `nova-review-assets`
