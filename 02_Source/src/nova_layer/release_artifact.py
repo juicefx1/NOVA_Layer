@@ -16,6 +16,7 @@ EXPECTED_COMMANDS = {
     "nova-model-preflight",
     "nova-video-benchmark",
     "nova-real-benchmark",
+    "nova-sequence-quality",
     "nova-dataset-export",
     "nova-dataset-review",
     "nova-review-assets",
@@ -35,6 +36,7 @@ EXPECTED_COMMANDS = {
     "nova-depth-pose-compare",
     "nova-depth-pose-smoke",
     "nova-export-render",
+    "nova-nuke-script",
     "nova-host-session",
 }
 

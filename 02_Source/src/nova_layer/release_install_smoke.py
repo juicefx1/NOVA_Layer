@@ -18,6 +18,7 @@ SMOKE_MODULES = (
     "nova_layer.model_evaluation",
     "nova_layer.sam2_video_benchmark",
     "nova_layer.real_footage_benchmark",
+    "nova_layer.sequence_quality",
     "nova_layer.benchmark_dataset",
     "nova_layer.benchmark_review",
     "nova_layer.benchmark_review_assets",
@@ -35,6 +36,7 @@ SMOKE_MODULES = (
     "nova_layer.depth_pose_comparison",
     "nova_layer.depth_pose_smoke",
     "nova_layer.export_render",
+    "nova_layer.host.nuke_plugin.nova_nuke",
     "nova_layer.host_session",
 )
 
