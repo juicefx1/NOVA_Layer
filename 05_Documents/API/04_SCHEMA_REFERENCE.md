@@ -111,6 +111,14 @@ Asset relative paths referenced by entities must satisfy `validate_relative_asse
 
 On load, every relative path collected from source/candidates/hypotheses/confirmed/extractions must exist as a file or load fails (`LOAD_FAILED` / missing asset).
 
+For every `SourceImage`, including inactive historical entries, save and load also
+verify `byte_size == len(raw_file_bytes)` and
+`content_fingerprint == sha256(raw_file_bytes).hexdigest()`. The same check runs
+before an interrupted `.backup` can be published as the canonical package. Mask,
+preview, and extraction entities do not carry equivalent size/digest metadata in
+Schema 2.0; their presence and no-follow path safety are checked, but full raw-byte
+fingerprint verification requires a future versioned schema contract.
+
 ## 4.2 Version gate
 
 ```text
@@ -404,7 +412,9 @@ Packaging / install APIs: see Plugin SDK Reference.
 | Load | `schema_version != "2.0"` | `UNSUPPORTED_SCHEMA` |
 | Load | Pydantic validation fails | `LOAD_FAILED` |
 | Load | Referenced asset file missing | `LOAD_FAILED` |
+| Load / recovery | Any `SourceImage` byte size or SHA-256 differs from metadata | `LOAD_FAILED` |
 | Load / save | Relative asset path invalid | `INVALID_ASSET_PATH` |
+| Save | Any `SourceImage` byte size or SHA-256 differs from the frozen asset snapshot | `SAVE_FAILED` |
 | Save | Atomic write failure | `SAVE_FAILED` |
 
 After a successful parse, `migrate_project_generation_history(project)` may **mutate the in-memory project** to back-fill empty `generation_records` from existing `candidate_sets`. It does **not** rewrite the on-disk file by itself.

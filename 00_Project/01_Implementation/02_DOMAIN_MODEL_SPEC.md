@@ -573,6 +573,12 @@ Active pointers on Project select the current entity of each kind.
 - Hypothesis and confirmed masks are stored under `assets/masks/`.
 - Optional intent-associated masks may be stored under `assets/intent/`.
 - Domain fields store relative paths only.
+- Every persisted `SourceImage`, active or historical, must be checked against its
+  raw-byte `byte_size` and lowercase SHA-256 `content_fingerprint` before save,
+  load publication, or backup recovery publication.
+- Schema `"2.0"` does not persist equivalent size/fingerprint metadata for masks,
+  previews, or extraction outputs. Adding authoritative integrity metadata for
+  those assets requires an explicit future schema version and migration policy.
 - Persisted hypothesis masks for this milestone are binary single-channel unsigned 8-bit images with background `0` and foreground `255`, matching source width and height.
 
 ### 13.4 Atomicity

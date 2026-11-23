@@ -2,7 +2,7 @@
 
 **Status:** Authoritative for NOVA Layer v1.0 RC  
 **Audience:** Developer, Maintainer, Architect  
-**Scope:** Logical architecture and ownership rules for the Object Workflow product surface.
+**Scope:** Implemented Object Workflow architecture, plus explicitly marked product direction.
 
 This is the **only** architecture reference document for NOVA Layer.
 
@@ -17,6 +17,20 @@ When implementing new features:
 3. Do not invent a second Domain, Schema, Workspace, or workflow stack.
 
 ---
+
+## Product context — accepted direction (ADR-008)
+
+NOVA Layer is an independently releasable Smart Layer authoring application and
+a module of the NOVA VFX AI/VFX orchestration suite. The standalone app and suite
+integration use shared application capabilities. Local authoring includes model
+selection, job management, artist review, save/reopen and export without requiring
+NOVA VFX. Suite integration adds cross-module coordination and data exchange.
+
+This is a target boundary, not a claim that a unified Core or suite gateway
+already exists. The current image Object Workflow and video Smart Layer stacks
+remain separate while reusable application operations are extracted incrementally.
+The next delivery slices and proposed exchange fields are recorded in
+[Standalone and NOVA VFX Plan](./20260928_STANDALONE_AND_VFX_PLAN.md).
 
 ## 1. Introduction
 
@@ -37,7 +51,11 @@ Architecture goals (verified intent of the design):
 - Support offline testing with deterministic in-process engines  
 - Allow additive plugins and in-process automation without forking Domain rules  
 
-**Out of product-architecture scope (Phase 1):** Smart Layer code under `nova_layer.domain` / related Phase 1 modules uses Schema **1.0** and remains a **separate** bounded context. Do not merge it into Object Workflow Schema **2.0**.
+**Separate implemented context:** Smart Layer code under `nova_layer.domain` /
+related Phase 1 modules currently uses Schema **1.2** (historically **1.0/1.1**).
+It remains separate from Object Workflow Schema **2.0**. Its video authoring
+capabilities are part of the standalone product direction in ADR-008; shared
+application boundaries and any future migration must be introduced explicitly.
 
 ---
 
@@ -374,6 +392,7 @@ Living ADR log: `07_ARCHITECTURE_DECISIONS.md`.
 | ADR-005 | Plugin SDK additive registration; isolated failure |
 | ADR-006 | Automation is transport-independent (in-process) |
 | ADR-007 | Coordinated shutdown across controller/service/plugins/runtime |
+| ADR-008 | Standalone Smart Layer product with shared Core for future NOVA VFX integration; staged implementation |
 
 New architecture-changing work requires a new ADR **and** an update to this document.
 

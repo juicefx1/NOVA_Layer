@@ -59,7 +59,7 @@ Implemented:
 - Propagation progress, cancellation, completion, and failure states
 - Commit-on-completion policy that discards partial automatic results
 - Missing and changed source-media detection on project open
-- Explicit media relink with fingerprint and Shot Range validation
+- Explicit media relink with fingerprint, source metadata and Shot Range validation
 - Pre-save recovery journal for every authoritative state update
 - Explicit Restore or Discard workflow after interrupted saves
 - Ordered project schema migration registry
@@ -73,7 +73,7 @@ Implemented:
 - Transactional render-version deletion with protected-version blocking
 - Monotonic render numbering that never reuses a deleted version
 - Render audit details with source Smart Layer version, storage, and live integrity status
-- Manifest-driven real-footage segmentation benchmark with IoU, precision, and recall
+- Manifest-driven real-footage segmentation benchmark with IoU, boundary F1, precision, and recall
 - Validated Master Frame export into an appendable benchmark dataset
 - Workspace benchmark-case export for fully validated Smart Layers
 - Real interactive-segmentation model evaluation on Apple Silicon MPS
@@ -114,7 +114,7 @@ After creating and activating a Python 3.12 virtual environment:
 
 ```bash
 python -m pip install -e '.[dev]'
-pytest
+python -m pytest
 ```
 
 Editable installation provides these official commands:
@@ -234,11 +234,77 @@ Headless host automation uses the Qt-free session API:
 
 ```bash
 nova-host-session MyProject.nova status
+nova-host-session MyProject.nova list-render-targets
+nova-host-session MyProject.nova render-preflight --shot-id SHOT_UUID --layer-id LAYER_UUID --verify-masks
+nova-host-session MyProject.nova preview-frame --shot-id SHOT_UUID --layer-id LAYER_UUID --frame 3 --output /path/to/new-preview.png
+nova-host-session MyProject.nova render-clip --shot-id SHOT_UUID --layer-id LAYER_UUID
+nova-host-session MyProject.nova render-clip --shot-id SHOT_UUID --layer-id LAYER_UUID --operation-id REQUEST_UUID --expected-revision PROJECT_REVISION
+nova-host-session MyProject.nova list-renders --shot-id SHOT_UUID --layer-id LAYER_UUID
+nova-host-session MyProject.nova export-snapshot --shot-id SHOT_UUID --layer-id LAYER_UUID --output /path/to/new-handoff.nova-layer-snapshot
+nova-host-session /path/to/new-handoff.nova-layer-snapshot inspect-snapshot
+nova-host-session /path/to/new-handoff.nova-layer-snapshot inspect-vfx-delivery --render-version 1
+nova-host-session MyProject.nova snapshot-import-preflight --input /path/to/returned.nova-layer-snapshot
+nova-host-session MyProject.nova import-snapshot --input /path/to/returned.nova-layer-snapshot
+nova-host-session MyProject.nova export-render --shot-id SHOT_UUID --layer-id LAYER_UUID --output ~/Exports --format png_sequence --version 1
 nova-host-session MyProject.nova export-render --output ~/Exports --format openexr_sequence --version 1
 ```
 
-`status` prints a JSON snapshot (`host_api_version` 1.1) for DCC adapters, including media link
+`status` prints a JSON snapshot (`host_api_version` 1.2) for DCC adapters, including media link
 state and production-ready eligibility blockers.
+
+`preview-frame` computes one validated frame and saves an RGBA PNG outside the active
+project package. The parent directory must exist and the output must be a new file;
+existing files and final symlinks are rejected. Publication requires filesystem
+hard-link support and never falls back to overwriting. JSON metadata is printed on
+success. Output is source RGB8 with straight alpha, not a display/OCIO/HDR render.
+It does not register a project render or save the manifest; normal session-opening
+lock/recovery behavior still applies. If durability fails after publication, the
+PNG is preserved and the command reports an error; inspect it before retrying.
+
+`render-clip` checks every referenced 8-bit grayscale PNG mask, renders the complete shot range and
+registers one versioned Smart Layer render in the project. It accepts explicit
+shot and layer UUIDs, including layers outside the desktop UI's first target.
+PNG frames contain source decoded RGB8 and straight alpha; the render sidecar
+records `source_rgb8`, not scene-linear or a viewer look. The CLI prints the
+new version and extraction provenance. `export-render` accepts the same IDs to
+export that target; omit both IDs for its legacy first-layer behavior.
+`list-renders` shows versions and typed extraction provenance for that target.
+`list-render-targets` returns the current `project_revision`; passing it as
+`--expected-revision` prevents a new render from using a changed project.
+Reuse the same `--operation-id` on retries: matching inputs return the existing
+verified render, while changed masks, recipe or target are rejected. The ID and
+input fingerprint are saved on the render. Omitting the ID creates a new version
+on each successful call. Existing renders from older projects have no operation
+ID; those remain readable.
+
+`export-snapshot` creates a separate version 1 `.nova-layer-snapshot` directory
+with the selected layer's editable typed model, shot/media metadata, referenced
+assets and SHA-256 hashes. Source footage stays external; the receiving Layer
+project must already have the matching shot and source metadata. `inspect-snapshot`
+checks format, model references, sizes and hashes without opening or changing a
+project. `snapshot-import-preflight` checks the base revision, identities,
+history, artist-review guardrails and asset collisions without writing. The
+returned layer must advance its version; `import-snapshot` copies only new
+verified assets and saves the layer revision, rolling back uncommitted copies
+if save fails before a recovery journal. A committed recovery journal is left
+for explicit recovery. Imports never approve changed frame results or promote
+maturity. A returned frame correction must also update its temporal mask source
+and remove that frame's stale extraction preview; the frame remains pending
+artist validation before rerender. NOVA VFX does not yet consume these bundles; its single-file `.nova`
+JSON is not a Layer project directory.
+`inspect-vfx-delivery` is a read-only integration descriptor for a verified
+snapshot render. It returns stable IDs, source fingerprint/timing, ordered
+bundle-relative RGBA and mask paths with SHA-256, effective extraction
+provenance, a manifest SHA-256 binding the snapshot metadata, and explicit
+`source_rgb8`/straight-alpha conventions. Unknown pixel
+aspect and orientation remain `null`; no scene-linear claim is made. NOVA VFX
+must verify the manifest and asset hashes when reading those paths and relink source footage
+explicitly. This command does not modify or import a NOVA VFX project.
+For long video clips, PyAV streams frames through one decoder. If a save stops
+after publishing a recovery journal, the CLI reports an error and preserves the
+render for the existing recovery workflow. This does not approve a layer or
+promote its maturity automatically. Python hosts can provide cancellation and
+per-frame progress callbacks to `HeadlessHostSession.render_clip()`.
 
 ```bash
 nova-host-session MyProject.nova validate-media
@@ -256,11 +322,31 @@ AI dependencies remain optional:
 python -m pip install -e '.[ai]'
 ```
 
+Depth (Depth Anything V2) and local MediaPipe pose share one OpenCV wheel:
+
+```bash
+python -m pip install -e '.[depth,pose]'
+```
+
+`mediapipe==0.10.35` depends on `opencv-contrib-python`. Both extras pin
+`opencv-contrib-python>=4.8,<5` so they do not also install `opencv-python-headless`
+(two `cv2` distributions). Torch and numpy pins are unchanged. Uninstall
+`opencv-python-headless` if it is already in the environment. Pose weights are the
+official lite `float16/1` `pose_landmarker_lite.task` file; put it at
+`~/.nova_layer/models/pose/pose_landmarker_lite.task` or set `NOVA_POSE_MODEL_PATH`.
+See `03_AI/07_MEDIAPIPE_POSE_ADAPTER.md`.
+
 Model weights are not part of the repository and must not be committed.
 
 The desktop app automatically selects the local SAM 2.1 checkpoint when MPS is available.
 Set `NOVA_AI_MODE=mock` to force deterministic development mode, or
-`NOVA_SAM2_CHECKPOINT=/absolute/path/model.pt` to use a different checkpoint.
+`NOVA_SAM2_CHECKPOINT=/absolute/path/sam2.1_hiera_large.pt` to use a different
+SAM 2.1 checkpoint. The image and video adapters choose the matching tiny,
+small, base-plus, or large model config from the official checkpoint filename.
+For a custom filename, also set `NOVA_SAM2_MODEL_CONFIG` to its matching installed
+SAM-2 config (for example `configs/sam2.1/sam2.1_hiera_l.yaml`). An unrecognized
+filename without this setting will not silently load as tiny. The checkpoint
+weights themselves are not downloaded or bundled by NOVA Layer.
 
 Generate the current machine's model-evaluation preflight report with:
 
@@ -305,11 +391,15 @@ python -m nova_layer.benchmark_review \
   human-closeup-01 \
   --status approved \
   --reviewer "Artist Name" \
+  --reference-authorship model_seeded_human_corrected \
   --notes "Hair and motion-blur edges checked at 200%."
 ```
 
-The quality benchmark accepts only `approved` annotations. `--allow-unreviewed` exists solely
-for dataset-pipeline development and must not be used for model-quality decisions.
+Every approval requires an explicit reference-authorship classification.
+`independent_human_authored` and `model_seeded_human_corrected` qualify for official quality
+measurement; `model_seeded_review_only` remains available in visual QA packages but cannot produce
+an official quality result. The quality benchmark also accepts only `approved` annotations; only
+the visual QA package loader may open candidate, legacy, or review-only references.
 
 Generate a visual QA package before recording review decisions:
 
@@ -319,12 +409,16 @@ python -m nova_layer.benchmark_review_assets \
   --output ../06_Test/datasets/representative_shots/review-v1
 ```
 
-Open the generated `index.html` to compare the decoded source frame, red Ground Truth overlay,
-and binary mask for every case. Output directories are immutable; use a new review directory for
+Open the generated `index.html` to compare the decoded source frame, red reference-candidate
+overlay, and binary candidate mask for every case. Approved cases are explicitly labeled as
+approved benchmark references. Output directories are immutable; use a new review directory for
 revised annotations.
 
-Approval records the Ground Truth PNG's SHA-256 digest. If that mask changes afterward, the
-benchmark refuses to load the case until a reviewer inspects and approves the revised annotation.
+Approval records the reference PNG's SHA-256 digest and declared authorship. A second canonical
+contract checksum binds the case ID, media locator and fingerprint, frame, mask locator and digest,
+normalized guidance, IoU threshold, annotation source, and authorship. Changing any bound input
+after review invalidates the approval. If the mask changes afterward, the benchmark refuses to load
+the case until a reviewer inspects and approves the revised annotation.
 The source-media fingerprint from the `.nova` project is locked into the same review record and
 checked again after media inspection, preventing replaced or re-encoded footage from silently
 using an annotation created for different pixels.
@@ -335,8 +429,48 @@ Review entries form a SHA-256 chain: each decision includes its own canonical re
 previous decision's hash. Any edit to an earlier status, reviewer, note, checksum, or linkage makes
 the complete annotation audit invalid before benchmark execution.
 
+Compare every SAM 2 candidate against qualified references without changing project state:
+
+```bash
+python -m nova_layer.sam2_reference_comparison \
+  ../06_Test/datasets/representative_shots/real_footage_manifest.json \
+  --checkpoint /absolute/path/sam2.1_hiera_tiny.pt \
+  --output-dir ../07_Build/sam2_reference_comparison \
+  --variant manifest \
+  --variant positive-only \
+  --variant points-only \
+  --variant box-only \
+  --device mps
+```
+
+This is a read-only diagnostic, not a benchmark gate or product-selection path. It preserves all
+candidates, compares the model-score selection with the reference-best post-hoc diagnostic oracle,
+records IoU regret and all-pairs mask agreement, and never commits the oracle or any mask to a
+`.nova` project. Before creating a run it validates the complete strict manifest, quality-qualified
+authorship and canonical contract, media fingerprint/frame/dimensions, binary `0/255` reference,
+prompt variants, checkpoint, and output location. Output is rejected anywhere inside a lexical or
+resolved `.nova` package. Each unique run snapshots the decoded source/reference artifacts and
+records their hashes together with manifest, checkpoint, mask, contract, and review hashes. A run
+starts with `INCOMPLETE.json`; only an atomically replaced `comparison.json` followed by marker
+removal denotes completion.
+
+The visual-review loader is deliberately more permissive so legacy candidates can be inspected,
+but its result cannot be passed into `run_benchmark()` as official quality evidence. This repository
+currently contains no approved, quality-qualified segmentation reference, so the diagnostic has no
+accuracy result and supports no accuracy claim yet.
+
+TODO: define an explicit append-only migration and re-approval workflow before reusing legacy
+approved segmentation histories. The current implementation does not upgrade those histories in
+place or imply that they satisfy the new contract.
+
+The benchmark reports boundary F1 using a configurable 0–10 pixel tolerance
+(default 2). An optional per-case `minimum_boundary_f1` can fail a case, and
+`minimum_mean_boundary_f1` adds a suite gate only when all cases measured a
+boundary score. Explicit per-case boundary settings are bound into new human
+review contracts; old approved IoU-only contracts keep their original hash.
 The manifest-level `gates` object defines promotion criteria across the full suite:
-`minimum_mean_iou`, `minimum_pass_rate`, and optional `maximum_mean_duration_seconds`.
+`minimum_mean_iou`, `minimum_pass_rate`, optional `minimum_mean_boundary_f1`,
+and optional `maximum_mean_duration_seconds`.
 The command exits successfully only when all configured gates pass, and records actual versus
 required values in both report formats.
 Every result also records adapter, adapter version, model identifier, and device. Real-model runs
@@ -352,7 +486,15 @@ python -m nova_layer.benchmark_comparison \
   --output ../06_Test/reports
 ```
 
-The default regression budget allows at most a 0.01 IoU drop and a 20% mean-latency increase.
+The default regression budget allows at most a 0.01 IoU drop, a 0.02 boundary-F1
+drop where the approved baseline measured it, and a 20% mean-latency increase.
+The comparison rejects missing baseline boundary measurements in a candidate.
+When the baseline records a reviewed reference contract, that contract must
+match for every shared case, including IoU-only cases; boundary comparisons
+also require the same pixel tolerance and metric version. This prevents changed
+references or looser metric settings from masquerading as model improvement.
+Older baselines without a reference contract remain usable as legacy IoU-only
+comparisons, but do not establish reference equivalence.
 Promotion is also blocked when a shared case regresses beyond budget, a baseline case disappears,
 or the candidate fails its own suite gates. Both budgets are configurable from the CLI.
 
@@ -379,7 +521,14 @@ python -m nova_layer.benchmark_baseline_activate \
   ../06_Test/model_registry --activate sam2-tiny-mps-v1
 ```
 
-Activation is refused unless every registered snapshot exists and matches its recorded SHA-256.
+Promotion and activation are refused unless every registered snapshot exists,
+matches its recorded SHA-256, stays under the baseline directory without a
+symlink, and the active entry belongs to registry history.
+Promotion publishes each immutable baseline without replacing an existing file,
+rechecks the copied report hash, and serializes registry writes through an
+exclusive lease. Failed pre-registry promotion removes only its own unchanged
+snapshot; uncertain post-publication durability preserves the registry and
+snapshot for audit. Baseline activation uses the same registry lease.
 Successful switches are appended to `activation_history`, preserving baseline rollback evidence.
 
 ## Architecture Rule
@@ -493,6 +642,12 @@ The factory must implement `SkeletonDetectionCapability`. NOVA validates skeleto
 provenance, semantic overlap with the artist prompt, confidence label references, and every model
 and depth confidence range before fusion. In `auto` mode loading failures safely use the Mock
 detector; `NOVA_AI_MODE=skeleton` makes a configured invalid detector fail startup clearly.
+
+When `mediapipe==0.10.35` and the official lite `pose_landmarker_lite.task` file are both present,
+`auto` selects the CPU MediaPipe adapter. `NOVA_SKELETON_DETECTOR` and
+`NOVA_DEPTH_POSE_BRIDGE_URL` still take precedence. `NOVA_AI_MODE=mock` stays mock.
+`NOVA_AI_MODE=skeleton` with no real provider fails instead of mock. See
+`03_AI/07_MEDIAPIPE_POSE_ADAPTER.md`.
 
 The NOVA-owned browser bridge contract lives at
 `03_AI/contracts/depth_pose_request_v1.schema.json` and
@@ -630,11 +785,11 @@ benchmark and temporal gates, self-compares the report for regression-path cover
 non-zero when any gate fails. It proves transport, metrics, and promotion plumbing rather than
 real-model accuracy.
 
-The exporter uses the Master Frame artist skeleton as the rough prompt. Ground truth must come
-from an artist-authored correction on that frame, or—if no correction exists—the latest accepted
-fusion proposal. Pending/rejected fusion and unreviewed automatic detections are never exported as
-truth. The candidate records project, Shot, Smart Layer, layer-version, source-media, and selection
-provenance.
+The exporter uses the Master Frame artist skeleton as the rough prompt. The reference candidate
+must come from an artist-authored correction on that frame, or—if no correction exists—the latest
+accepted fusion proposal. Pending/rejected fusion and unreviewed automatic detections are never
+exported as benchmark references. The candidate records project, Shot, Smart Layer, layer-version,
+source-media, and selection provenance.
 
 When an accepted Master Fusion is exported, its internally preserved pre-fusion artist skeleton is
 used as the rough prompt—not the current guidance that was replaced by the fused pose. This keeps
@@ -643,7 +798,7 @@ rough input and reviewed target distinct for meaningful accuracy measurement.
 The workspace exposes the same export as **Add Pose QA Case**. It appears only when the Master
 Frame has semantic artist guidance plus an artist correction or accepted fusion result. The button
 updates immediately after correction save/removal and fusion review, is disabled during background
-processing, and reports the selected ground-truth source in the status bar.
+processing, and reports the selected reference source in the status bar.
 
 Candidate annotations can be explored with `--allow-unreviewed`, but official benchmark runs
 require approval. After recording the imported media fingerprint and reviewing every semantic
@@ -654,16 +809,121 @@ nova-depth-pose-review-assets 06_Test/datasets/depth_pose_manifest.json \
   --output 06_Test/review/depth_pose_candidate
 ```
 
-Open the generated `index.html` and compare the source, yellow artist rough pose, cyan ground
-truth, combined overlay, and label coordinate table. Review output is staged and published
-atomically and refuses to overwrite an existing review directory. After visual inspection, lock
-the case with:
+Open the generated `index.html` and compare the source, yellow artist rough pose, cyan reference
+candidate, combined overlay, and label coordinate table. Approved cases are explicitly labeled as
+approved benchmark references. Review output is staged and published atomically and refuses to
+overwrite an existing review directory. After visual inspection, lock the case with:
 
 ```bash
 nova-depth-pose-review 06_Test/datasets/depth_pose_manifest.json standing-person-front \
   --status approved --reviewer "QA Artist" --notes "joint labels and positions verified"
 ```
 
-Approval atomically records the ground-truth skeleton SHA-256, media fingerprint, reviewer, time,
-notes, and a chained review checksum. A changed skeleton, changed source fingerprint, broken review
-history, or non-approved latest review blocks an official run before model inference.
+Approval atomically records the reference skeleton SHA-256 and enables official benchmark use,
+along with the media fingerprint, reviewer, time, notes, and a chained review checksum. Approval
+alone does not establish independent human authorship. A changed skeleton, changed source
+fingerprint, broken review history, or non-approved latest review blocks an official run before
+model inference.
+
+### VFX pass import and diffuse relighting preview (2026-11-21)
+
+In the Smart Layer workspace, open **Advanced → VFX Passes / Relight Preview…**.
+Create a layer first, choose the source frame number, then select matching **Base
+Color**, **Normal**, and **Alpha** PNG files exported from Beeble or another tool.
+The importer currently accepts 8-bit PNG only, matching source-media dimensions,
+sRGB Base Color and OpenGL-encoded RGB normals. Select grayscale alpha explicitly;
+an RGBA file's transparency channel is not treated as the separate alpha pass.
+All three passes must describe the same frame. They are copied into the project
+package and retained across save/reopen; historical sets remain selectable.
+
+Adjust azimuth, elevation, intensity and ambient fill for a local Lambert diffuse
+preview. Normals are decoded as data; Base Color is shaded in linear light and
+converted to sRGB for display. Export writes straight-alpha preview PNG, at up to
+960 pixels on the longest edge. The checkerboard is display-only.
+
+This initial feature has no Beeble API dependency, uploads or model inference.
+It does not implement a full PBR renderer, HDRI, specular/roughness, cast shadows,
+EXR pass import, sequence processing or production render promotion. Importing
+passes does not change the layer's approved matte or maturity. Beeble model/API
+integration and REA runtime analysis have not been performed in this increment.
+
+### AI Background — MiniMax H3 representative-frame prototype (2026-11-21)
+
+Open **Advanced → AI Background…** after creating a Background Removal preview.
+The source selector also lists saved render frames explicitly marked as preview
+color, non-scene-linear and unpremultiplied. Unknown/source/scene color renders
+are excluded. This is an sRGB display-preview workflow, not a scene-linear finish.
+
+1. Select the RGBA frame. Its full RGB, including the foreground subject, is the
+   reference sent to MiniMax; transparency is not a server-side edit mask.
+2. Enter a MiniMax API key in the password field (dialog lifetime only), or launch
+   NOVA with `MINIMAX_API_KEY` in its environment. Keys are not saved in projects.
+3. Describe the empty background and explicitly check the paid-upload consent.
+   Press **Generate background candidate**. No call occurs on opening the dialog.
+4. Compare **Original RGB**, **Generated background** and **Composite**. Original
+   foreground RGB/alpha are held separately and composited locally in linear light.
+5. **Save candidate to this layer** copies source RGBA, background and composite
+   into `ai_backgrounds/` in the project. Candidates reopen through the history
+   selector. They do not approve the matte, change maturity, or replace renders.
+
+The engine uses `POST https://api.minimax.io/v1/images/edits`, model
+`MiniMax-H3-Image`, one PNG result, `b64_json`, and a 1K-area generation canvas.
+The generated background is resampled to the source dimensions; this is not
+native-resolution detail. Source sides must be 128–8192 pixels, aspect ratio at
+most 3:1, and the encoded JSON request at most 64 MiB. H3 does not receive a mask;
+empty-plate generation is prompt-guided and must be inspected for remaining people.
+Partially transparent edges can retain old background contamination.
+
+Network work runs off the UI thread. The adapter refuses redirects, does not fetch
+server-returned URLs, and never automatically retries. MiniMax may complete and
+charge a request after a timeout/disconnection. **Discard pending result** drops
+the local result; it does not cancel remote generation or billing. A pending
+worker must finish before its dialog/app can close. Project state changes make
+the pending candidate ineligible for attachment.
+
+`BackgroundEngine` defines a replaceable backend interface. Only the MiniMax
+adapter is shipped in this prototype; ComfyUI, local H3 hosting, sequence processing
+and temporal consistency are not implemented. Tests inject an offline engine;
+their results are not evidence of real MiniMax output quality. No paid generation
+was made during implementation.
+
+Official request contract: <https://platform.minimax.io/docs/api-reference/image-generation-h3-edits>.
+
+#### Additional API adapters evaluated (2026-11-21)
+
+These are documentation-level integration candidates, not installed providers or
+quality-tested models. API credentials, region availability and paid inference
+are still required. Current `BackgroundEngine` takes one RGB reference plus text
+and returns one RGB image; masks, multiple references, layered output and video
+need explicit additional contracts rather than being silently flattened.
+
+| Provider | Useful NOVA workflow | Required extension |
+|---|---|---|
+| BFL FLUX Fill / Erase | Mask-directed background edits and clean-plate removal | Explicit edit mask with provider-specific polarity; persistent async task ID, polling and result download |
+| Qwen image editing via DashScope | Reference-guided background variations | Regional workspace endpoint, multi-image mapping and result download; inspected edit schema has no mask field |
+| Seedream via BytePlus / Volcengine | Background editing and experimental layer decomposition | Separate regional model IDs, RGBA/layer-stack import and placement metadata; generated decomposition is not approved original-pixel roto |
+| OpenAI GPT Image | Mask-guided image edits and generated transparent assets | Mask/reference inputs and output-alpha handling; masks are guidance, not a protected-pixel guarantee |
+| Runway Aleph | Short-shot video editing | Async video jobs, keyframes, durable outputs, frame/time alignment; ProRes alpha presence does not establish a matte |
+| Luma Ray video editing | Video restyling and environment modification | Video inputs, guide frames, strength controls, async jobs and temporal review |
+
+The original NOVA foreground/alpha should remain an independent source layer for
+all providers. A clean plate removes the subject using its foreground mask; a
+background-only edit uses the inverse region. Those are different operations.
+Do not substitute a provider's generated subject for the retained foreground.
+
+Official references:
+- BFL: <https://docs.bfl.ai/flux_tools/flux_erase> and <https://docs.bfl.ai/flux_2/flux2_image_editing>
+- Qwen: <https://www.alibabacloud.com/help/en/model-studio/qwen-image-edit-api>
+- Seedream: <https://ai.byteplus.com/ark/region:ap-southeast-1/docs/image-generation-api>
+- OpenAI: <https://platform.openai.com/docs/guides/image-generation>
+- Runway: <https://docs.dev.runwayml.com/guides/models/>
+- Luma: <https://docs.agents.lumalabs.ai/guides/videos/editing/>
+
+Verification for this increment: full suite **2105 passed, 27 skipped, 4 deselected**
+in 108.87 seconds (`07_Build/ai_background_20261121_tests.xml` relative to the repo
+root); the final AI Background subset also passed **13 tests**. Ruff and diff
+whitespace checks passed. The first full run exposed a lease-finalizer deadlock:
+GC could re-enter the package registry guard while it was held on the same thread.
+A subprocess regression reproduced the timeout, and changing that registry guard
+to a reentrant lock (including the post-fork reset) resolved it. The cited final
+suite completed without the earlier interrupt-related warning.

@@ -2,6 +2,7 @@
   "suite": "NOVA Layer Representative Real Footage",
   "gates": {
     "minimum_mean_iou": 0.85,
+    "minimum_mean_boundary_f1": null,
     "minimum_pass_rate": 0.9,
     "maximum_mean_duration_seconds": 20.0
   },
@@ -18,6 +19,7 @@
       ],
       "bounding_region": {"x": 0.25, "y": 0.08, "width": 0.5, "height": 0.86},
       "minimum_iou": 0.85,
+      "boundary_tolerance_pixels": 2,
       "annotation_status": "candidate"
     }
   ]

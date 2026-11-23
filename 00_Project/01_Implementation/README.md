@@ -79,6 +79,11 @@ An AI-generated result must never become artist-confirmed state without an expli
 
 ## 4. Implementation Priorities
 
+The current product alignment and next bounded implementation slice are in
+[Standalone and NOVA VFX Plan](./20260928_STANDALONE_AND_VFX_PLAN.md), governed by
+ADR-008. NOVA Layer must be independently useful before suite integration is a
+release dependency. Existing Domain and persistence contracts remain applicable.
+
 Development must follow this priority order:
 
 1. Correct system boundaries
@@ -289,4 +294,3 @@ Domain Model
 Engine Interfaces
       ↑
 Concrete AI Providers
-

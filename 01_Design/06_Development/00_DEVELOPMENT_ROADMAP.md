@@ -22,6 +22,16 @@ The roadmap focuses on validating the core production concept before expanding i
 
 # Vision
 
+Product alignment (2026-09-28, ADR-008): release NOVA Layer as an independent
+Smart Layer authoring tool, then connect the same Core and versioned assets to
+NOVA VFX. Define exchange contracts during standalone development; suite transport
+and external AI services are not prerequisites for local authoring.
+
+The next delivery sequence and acceptance criteria are maintained in
+[Standalone and NOVA VFX Plan](../../00_Project/01_Implementation/20260928_STANDALONE_AND_VFX_PLAN.md).
+That sequence takes precedence over historical phase ordering below; historical
+completion lists are not evidence of current production quality or suite support.
+
 NOVA Layer is designed to create a persistent production asset from a confirmed object in video.
 
 The system must allow an artist to define an intended subject on a selected frame, preserve that Object Identity across time, and generate production-quality extraction as a Smart Layer.

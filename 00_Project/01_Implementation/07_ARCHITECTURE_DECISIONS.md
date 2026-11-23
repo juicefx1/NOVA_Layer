@@ -2,8 +2,9 @@
 
 Status: Living document for NOVA Layer v1.0 RC.
 
-These ADRs record decisions already reflected in the codebase. They do not
-authorize Domain or Schema 2.0 changes.
+ADRs 001–007 record decisions reflected in the codebase. Later records explicitly
+distinguish accepted product direction from implemented behavior. A direction
+decision does not itself change a persisted schema.
 
 **Architecture narrative (what the system is):**  
 [`ARCHITECTURE.md`](./ARCHITECTURE.md) — the single authoritative architecture document.
@@ -96,3 +97,38 @@ plugins, caches, executor threads, temp workspaces, and GPU sessions.
 **Rationale:** Release readiness required no resource leaks across long sessions.
 
 **Consequences:** UI close paths must call controller shutdown.
+
+---
+
+## ADR-008 — Standalone Product and NOVA VFX Integration
+
+**Date:** 2026-09-28
+
+**Status:** Accepted product direction; staged implementation pending.
+
+**Decision:** NOVA Layer ships independently as a Smart Layer authoring tool and
+also integrates with NOVA VFX. A shared application Core supports both clients.
+The standalone composition root supplies local provider selection, execution,
+review, persistence and export. NOVA VFX supplies cross-module orchestration and
+may supply remote execution through replaceable adapters. Neither client owns a
+second implementation of object confirmation or Smart Layer mutation rules.
+
+**Rationale:** Standalone usefulness and suite integration are complementary.
+The persistent Smart Layer is the product asset in both modes. NOVA VFX account,
+agent and transport availability must not be prerequisites for local authoring.
+
+**Consequences:** Define versioned artifact and command boundaries now; implement
+suite transport after standalone authoring passes its release criteria. A local
+provider is still a provider, not a deterministic part of Domain. LLM assistance
+and generation providers return proposals through the same application checks.
+Provider selection is available locally and can also be coordinated by NOVA VFX.
+
+**Compatibility:** ADR-001 remains in force for existing packages. Keep Schema
+1.1 Smart Layer and Schema 2.0 Object Workflow loaders separate. Start by
+extracting reusable application operations from existing code, then define an
+explicit mapping or migration when needed. Do not rename a schema version to
+claim compatibility. ADR-006 still describes the implemented in-process API;
+remote transport and round-trip interchange remain future work.
+
+**Delivery contract:** See
+[Standalone and NOVA VFX Plan](./20260928_STANDALONE_AND_VFX_PLAN.md).

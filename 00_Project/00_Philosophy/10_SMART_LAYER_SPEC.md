@@ -18,6 +18,14 @@ Unlike traditional masking workflows, Smart Layer represents an intelligent obje
 
 Each Smart Layer maintains its own object identity, artist intent, and extraction state.
 
+Smart Layers are authored in the independently releasable NOVA Layer application
+and can later be exchanged with NOVA VFX. Identity, revisions, source timing,
+coordinate and color conventions, processing recipes and artist decisions must
+survive that exchange. Integration must preserve editable assets as well as
+rendered outputs. The initial contract and staged delivery are defined in
+[Standalone and NOVA VFX Plan](../01_Implementation/20260928_STANDALONE_AND_VFX_PLAN.md);
+this direction does not imply that round-trip interchange is implemented today.
+
 ---
 
 # Design Philosophy
@@ -159,4 +167,3 @@ A Smart Layer is an intelligent representation of an object.
 It is not merely a stored mask.
 
 It combines artist intent, object understanding, and precision extraction into a single editable production asset.
-

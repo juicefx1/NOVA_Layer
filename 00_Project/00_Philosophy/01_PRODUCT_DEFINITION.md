@@ -14,6 +14,20 @@ Author : Supernova Studios
 
 NOVA Layer is an object understanding and separation system designed for professional visual effects production.
 
+NOVA Layer is independently releasable as a complete desktop Smart Layer authoring
+tool. It also serves as a module of NOVA VFX, the broader AI/VFX orchestration
+product. Both modes use the same application capabilities and Smart Layer data
+contracts. Standalone operation must not require NOVA VFX or an external agent.
+
+Its primary product asset is the persistent, editable Smart Layer: confirmed
+object identity, artist intent, evidence, corrections, processing recipes and
+versioned outputs. Alpha, segmentation and tracking are supporting outputs.
+
+The standalone app owns its local workflow, provider selection, job management,
+review, persistence and export. NOVA VFX may coordinate those capabilities with
+other modules through an integration boundary. The delivery plan is recorded in
+[Standalone and NOVA VFX Plan](../01_Implementation/20260928_STANDALONE_AND_VFX_PLAN.md).
+
 Unlike conventional AI segmentation tools, NOVA Layer does not attempt to automatically determine artistic intent.
 
 Instead, it helps artists identify the intended object, confirms that understanding, and then performs high-precision object extraction.
@@ -137,4 +151,3 @@ The artist confirms.
 The system executes.
 
 Together they produce reliable, production-quality object separation.
-
