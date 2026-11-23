@@ -13,6 +13,10 @@ from nova_layer.adapters.capabilities.browser_depth_pose import (
 from nova_layer.adapters.capabilities.browser_depth_pose_http import (
     LocalDepthPoseHttpProvider,
 )
+from nova_layer.adapters.capabilities.mediapipe_pose import (
+    MediaPipePoseDetectionCapability,
+    mediapipe_pose_ready,
+)
 from nova_layer.adapters.capabilities.mock import (
     MockPropagationCapability,
     MockSegmentationCapability,
@@ -149,6 +153,21 @@ def select_skeleton_detection() -> SkeletonDetectionSelection:
             message=f"Local depth/pose browser bridge ready: {bridge_url}.",
             adapter_spec=bridge_url,
         )
+    if mediapipe_pose_ready():
+        model = MediaPipePoseDetectionCapability()
+        resolved = model.provenance.settings.get("model_path") or "local pose model"
+        return SkeletonDetectionSelection(
+            capability=ValidatedSkeletonDetectionCapability(model),
+            mode="mediapipe_pose",
+            message=f"MediaPipe Pose Landmarker ready (CPU): {resolved}.",
+            adapter_spec="nova_layer.adapters.capabilities.mediapipe_pose:create",
+        )
+    if requested_mode == "skeleton":
+        raise RuntimeError(
+            "Skeleton detection was explicitly requested but no real detector is available "
+            "(set NOVA_SKELETON_DETECTOR, NOVA_DEPTH_POSE_BRIDGE_URL, or install mediapipe "
+            "with a local pose_landmarker_lite.task)."
+        )
     return SkeletonDetectionSelection(
         capability=MockSkeletonDetectionCapability(),
         mode="mock",
@@ -206,6 +225,29 @@ def default_checkpoint() -> Path:
     )
 
 
+_SAM2_1_CONFIGS = {
+    "tiny": "configs/sam2.1/sam2.1_hiera_t.yaml",
+    "small": "configs/sam2.1/sam2.1_hiera_s.yaml",
+    "base_plus": "configs/sam2.1/sam2.1_hiera_b+.yaml",
+    "large": "configs/sam2.1/sam2.1_hiera_l.yaml",
+}
+
+
+def sam2_model_config_for_checkpoint(checkpoint: Path) -> str:
+    """Select the matching SAM 2.1 architecture, never silently load a large model as tiny."""
+    configured = os.environ.get("NOVA_SAM2_MODEL_CONFIG", "").strip()
+    if configured:
+        return configured
+    name = checkpoint.stem.lower()
+    for size, config in _SAM2_1_CONFIGS.items():
+        if name.endswith(f"sam2.1_hiera_{size}"):
+            return config
+    raise ValueError(
+        "Unrecognized SAM 2.1 checkpoint name; set NOVA_SAM2_MODEL_CONFIG "
+        "to the matching installed SAM-2 config."
+    )
+
+
 def select_interactive_segmentation() -> SegmentationSelection:
     requested_mode = os.environ.get("NOVA_AI_MODE", "auto").lower()
     if requested_mode == "mock":
@@ -216,6 +258,13 @@ def select_interactive_segmentation() -> SegmentationSelection:
         )
 
     checkpoint = default_checkpoint()
+    model_config = None
+    config_error = None
+    if checkpoint.is_file():
+        try:
+            model_config = sam2_model_config_for_checkpoint(checkpoint)
+        except ValueError as exc:
+            config_error = str(exc)
     try:
         torch = importlib.import_module("torch")
         mps_available = bool(torch.backends.mps.is_available())
@@ -224,11 +273,13 @@ def select_interactive_segmentation() -> SegmentationSelection:
         mps_available = False
         sam2_available = False
 
-    if checkpoint.is_file() and sam2_available and mps_available:
+    if checkpoint.is_file() and model_config and sam2_available and mps_available:
         return SegmentationSelection(
-            capability=Sam2ImageSegmentationCapability(checkpoint, device="mps"),
+            capability=Sam2ImageSegmentationCapability(
+                checkpoint, model_config=model_config, device="mps"
+            ),
             mode="sam2_mps",
-            message="SAM 2.1 Hiera Tiny ready on Apple MPS.",
+            message=f"SAM 2.1 ready on Apple MPS ({checkpoint.name}).",
             checkpoint=checkpoint,
         )
 
@@ -239,6 +290,8 @@ def select_interactive_segmentation() -> SegmentationSelection:
         missing.append("SAM-2 package")
     if not mps_available:
         missing.append("MPS access")
+    if config_error:
+        missing.append(config_error)
     reason = ", ".join(missing) or "runtime compatibility"
     if requested_mode == "sam2":
         raise RuntimeError(f"SAM 2 was explicitly requested but is not ready: {reason}.")
@@ -260,6 +313,13 @@ def select_temporal_propagation() -> PropagationSelection:
         )
 
     checkpoint = default_checkpoint()
+    model_config = None
+    config_error = None
+    if checkpoint.is_file():
+        try:
+            model_config = sam2_model_config_for_checkpoint(checkpoint)
+        except ValueError as exc:
+            config_error = str(exc)
     try:
         torch = importlib.import_module("torch")
         mps_available = bool(torch.backends.mps.is_available())
@@ -268,18 +328,27 @@ def select_temporal_propagation() -> PropagationSelection:
         mps_available = False
         sam2_available = False
 
-    if checkpoint.is_file() and sam2_available and mps_available:
+    if checkpoint.is_file() and model_config and sam2_available and mps_available:
         return PropagationSelection(
-            capability=Sam2VideoPropagationCapability(checkpoint, device="mps"),
+            capability=Sam2VideoPropagationCapability(
+                checkpoint, model_config=model_config, device="mps"
+            ),
             mode="sam2_video_mps",
-            message="SAM 2.1 bidirectional video propagation ready on Apple MPS.",
+            message=f"SAM 2.1 video propagation ready on Apple MPS ({checkpoint.name}).",
             checkpoint=checkpoint,
         )
     if requested_mode == "sam2":
-        raise RuntimeError("SAM 2 video propagation was explicitly requested but is not ready.")
+        reason = config_error or "SAM 2 / MPS runtime unavailable"
+        raise RuntimeError(
+            f"SAM 2 video propagation was explicitly requested but is not ready: {reason}."
+        )
     return PropagationSelection(
         capability=MockPropagationCapability(),
         mode="mock",
-        message="Mock propagation active because the SAM 2 MPS runtime is unavailable.",
+        message=(
+            f"Mock propagation active; {config_error}."
+            if config_error
+            else "Mock propagation active because the SAM 2 MPS runtime is unavailable."
+        ),
         checkpoint=checkpoint,
     )

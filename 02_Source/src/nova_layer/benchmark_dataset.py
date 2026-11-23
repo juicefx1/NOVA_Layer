@@ -11,8 +11,30 @@ from pathlib import Path
 from shutil import copy2
 from uuid import uuid4
 
-from nova_layer.adapters.persistence.json_store import JsonProjectStore
-from nova_layer.domain.models import MaturityState, ValidationState
+from nova_layer.adapters.persistence.external_write_lease import (
+    ExternalWriteLeaseError,
+    external_write_lease_scope,
+)
+from nova_layer.adapters.persistence.json_store import JsonProjectStore, ProjectStoreError
+from nova_layer.adapters.persistence.project_package_lease import (
+    ProjectPackageLease,
+    ProjectPackageLeaseError,
+    package_lease_scope,
+)
+from nova_layer.adapters.persistence.safe_paths import assert_path_outside_root
+from nova_layer.benchmark_reference import (
+    ReferenceAuthorship,
+    reference_contract_sha256,
+    validate_reference_authorship,
+)
+from nova_layer.domain.models import (
+    FrameResult,
+    MaturityState,
+    Project,
+    Shot,
+    SmartLayer,
+    ValidationState,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,12 +74,92 @@ def validate_review_history(history: object) -> tuple[dict[str, object], ...]:
     return tuple(validated)
 
 
+def validate_segmentation_review_history(history: object) -> tuple[dict[str, object], ...]:
+    validated = validate_review_history(history)
+    for index, record in enumerate(validated):
+        status = record.get("status")
+        if status not in {"approved", "rejected"}:
+            raise ValueError(f"Review history entry {index} has an invalid status.")
+        for field in ("reviewer", "reviewed_at", "ground_truth_sha256"):
+            value = record.get(field)
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError(f"Review history entry {index} has an invalid {field}.")
+        try:
+            reviewed_at = datetime.fromisoformat(str(record["reviewed_at"]))
+        except ValueError as exc:
+            raise ValueError(f"Review history entry {index} has an invalid reviewed_at.") from exc
+        if reviewed_at.tzinfo is None:
+            raise ValueError(f"Review history entry {index} has an invalid reviewed_at.")
+        if re.fullmatch(r"[0-9a-f]{64}", str(record["ground_truth_sha256"])) is None:
+            raise ValueError(f"Review history entry {index} has an invalid ground_truth_sha256.")
+        if not isinstance(record.get("notes"), str):
+            raise ValueError(f"Review history entry {index} has invalid notes.")
+        authorship = record.get("reference_authorship")
+        contract_sha256 = record.get("reference_contract_sha256")
+        if status == "approved":
+            fingerprint = record.get("source_media_fingerprint")
+            if not isinstance(fingerprint, str) or not fingerprint.strip():
+                raise ValueError(
+                    f"Review history entry {index} has an invalid source-media fingerprint."
+                )
+            try:
+                validate_reference_authorship(authorship)
+            except ValueError as exc:
+                raise ValueError(
+                    f"Review history entry {index} has invalid reference authorship."
+                ) from exc
+            if not isinstance(contract_sha256, str) or not re.fullmatch(
+                r"[0-9a-f]{64}", contract_sha256
+            ):
+                raise ValueError(
+                    f"Review history entry {index} has an invalid reference contract checksum."
+                )
+        else:
+            if authorship is not None:
+                try:
+                    validate_reference_authorship(authorship)
+                except ValueError as exc:
+                    raise ValueError(
+                        f"Review history entry {index} has invalid reference authorship."
+                    ) from exc
+            if contract_sha256 is not None and (
+                not isinstance(contract_sha256, str)
+                or re.fullmatch(r"[0-9a-f]{64}", contract_sha256) is None
+            ):
+                raise ValueError(
+                    f"Review history entry {index} has an invalid reference contract checksum."
+                )
+    return validated
+
+
 def export_validated_master_case(
     package_path: Path,
     output_directory: Path,
     case_id: str,
     *,
     minimum_iou: float = 0.85,
+    lease: ProjectPackageLease | None = None,
+) -> DatasetExport:
+    try:
+        with package_lease_scope(package_path, lease) as active_lease:
+            return _export_validated_master_case_locked(
+                package_path,
+                output_directory,
+                case_id,
+                minimum_iou=minimum_iou,
+                lease=active_lease,
+            )
+    except (ProjectPackageLeaseError, ExternalWriteLeaseError) as exc:
+        raise ProjectStoreError(str(exc)) from exc
+
+
+def _export_validated_master_case_locked(
+    package_path: Path,
+    output_directory: Path,
+    case_id: str,
+    *,
+    minimum_iou: float,
+    lease: ProjectPackageLease,
 ) -> DatasetExport:
     safe_case_id = re.sub(r"[^A-Za-z0-9_-]+", "-", case_id).strip("-")
     if not safe_case_id:
@@ -66,7 +168,12 @@ def export_validated_master_case(
         raise ValueError("Minimum IoU must be between 0 and 1.")
 
     package_path = package_path.resolve()
-    project = JsonProjectStore().load(package_path)
+    output_directory = assert_path_outside_root(
+        package_path,
+        output_directory,
+        label="Benchmark export destination",
+    )
+    project = JsonProjectStore().load(package_path, lease=lease)
     if not project.sequences or not project.sequences[0].shots:
         raise ValueError("Project does not contain a Shot.")
     shot = project.sequences[0].shots[0]
@@ -87,13 +194,43 @@ def export_validated_master_case(
     if not source_mask.is_file():
         raise ValueError(f"Accepted Master Frame mask is missing: {source_mask}")
 
-    output_directory = output_directory.resolve()
     masks_directory = output_directory / "ground_truth"
     manifest_path = output_directory / "real_footage_manifest.json"
     destination_mask = masks_directory / f"{safe_case_id}_{master.frame_number:06d}.png"
     if destination_mask.exists():
         raise ValueError(f"Dataset mask already exists: {destination_mask}")
 
+    output_directory.mkdir(parents=True, exist_ok=True)
+    with external_write_lease_scope(manifest_path):
+        return _commit_validated_master_case(
+            output_directory=output_directory,
+            manifest_path=manifest_path,
+            destination_mask=destination_mask,
+            safe_case_id=safe_case_id,
+            source_mask=source_mask,
+            source_media_path=Path(shot.media.source_path),
+            project=project,
+            shot=shot,
+            layer=layer,
+            master=master,
+            minimum_iou=minimum_iou,
+        )
+
+
+def _commit_validated_master_case(
+    *,
+    output_directory: Path,
+    manifest_path: Path,
+    destination_mask: Path,
+    safe_case_id: str,
+    source_mask: Path,
+    source_media_path: Path,
+    project: Project,
+    shot: Shot,
+    layer: SmartLayer,
+    master: FrameResult,
+    minimum_iou: float,
+) -> DatasetExport:
     if manifest_path.is_file():
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         if not isinstance(manifest, dict) or not isinstance(manifest.get("cases"), list):
@@ -111,7 +248,7 @@ def export_validated_master_case(
     intent = layer.artist_intent
     case = {
         "id": safe_case_id,
-        "media": str(Path(shot.media.source_path).resolve()),
+        "media": str(source_media_path.resolve()),
         "source_media_fingerprint": shot.media.fingerprint,
         "frame": master.frame_number,
         "ground_truth_mask": str(destination_mask.relative_to(output_directory)),
@@ -134,7 +271,7 @@ def export_validated_master_case(
         "source_layer_version": layer.version,
     }
     updated_manifest = {**manifest, "cases": [*cases, case]}
-    output_directory.mkdir(parents=True, exist_ok=True)
+    masks_directory = destination_mask.parent
     masks_directory.mkdir(parents=True, exist_ok=True)
     temporary_manifest = output_directory / f".{manifest_path.name}.{uuid4().hex}.tmp"
     temporary_mask = masks_directory / f".{destination_mask.name}.{uuid4().hex}.tmp"
@@ -161,13 +298,38 @@ def review_dataset_case(
     status: str,
     reviewer: str,
     notes: str = "",
+    reference_authorship: ReferenceAuthorship | None = None,
 ) -> None:
     if status not in {"approved", "rejected"}:
         raise ValueError("Review status must be approved or rejected.")
     reviewer = reviewer.strip()
     if not reviewer:
         raise ValueError("Reviewer is required for dataset QA decisions.")
+    if status == "approved" and reference_authorship is None:
+        raise ValueError("Reference authorship is required for approved dataset QA decisions.")
+    if reference_authorship is not None:
+        reference_authorship = validate_reference_authorship(reference_authorship)
     manifest_path = manifest_path.resolve()
+    with external_write_lease_scope(manifest_path):
+        _review_dataset_case_locked(
+            manifest_path,
+            case_id,
+            status=status,
+            reviewer=reviewer,
+            notes=notes,
+            reference_authorship=reference_authorship,
+        )
+
+
+def _review_dataset_case_locked(
+    manifest_path: Path,
+    case_id: str,
+    *,
+    status: str,
+    reviewer: str,
+    notes: str,
+    reference_authorship: ReferenceAuthorship | None,
+) -> None:
     payload = json.loads(manifest_path.read_text(encoding="utf-8"))
     if not isinstance(payload, dict) or not isinstance(payload.get("cases"), list):
         raise ValueError("Dataset manifest is invalid.")
@@ -187,11 +349,25 @@ def review_dataset_case(
         raise ValueError(f"Ground-truth mask is missing: {ground_truth_path}")
     with ground_truth_path.open("rb") as stream:
         ground_truth_sha256 = file_digest(stream, "sha256").hexdigest()
+    resolved_authorship = reference_authorship
+    if resolved_authorship is None and case.get("reference_authorship") is not None:
+        resolved_authorship = validate_reference_authorship(case.get("reference_authorship"))
+    if status == "approved" and resolved_authorship is None:
+        raise ValueError("Reference authorship is required for approved dataset QA decisions.")
+    contract_sha256 = (
+        reference_contract_sha256(
+            case,
+            ground_truth_sha256=ground_truth_sha256,
+            reference_authorship=resolved_authorship,
+        )
+        if resolved_authorship is not None
+        else None
+    )
     review_history = case.get("review_history", [])
     if not isinstance(review_history, list):
         raise ValueError(f"Dataset case has invalid review history: {case_id}")
     if review_history:
-        validated_history = validate_review_history(review_history)
+        validated_history = validate_segmentation_review_history(review_history)
         previous_review_sha256 = str(validated_history[-1]["review_sha256"])
     else:
         previous_review_sha256 = None
@@ -202,10 +378,14 @@ def review_dataset_case(
         "notes": notes.strip(),
         "ground_truth_sha256": ground_truth_sha256,
         "source_media_fingerprint": case.get("source_media_fingerprint"),
+        "reference_authorship": resolved_authorship,
+        "reference_contract_sha256": contract_sha256,
         "previous_review_sha256": previous_review_sha256,
     }
     review_record["review_sha256"] = review_record_sha256(review_record)
     case["annotation_status"] = status
+    case["reference_authorship"] = resolved_authorship
+    case["reference_contract_sha256"] = contract_sha256
     case["review"] = {key: value for key, value in review_record.items() if key != "status"}
     case["review_history"] = [*review_history, review_record]
     temporary = manifest_path.with_name(f".{manifest_path.name}.{uuid4().hex}.tmp")

@@ -62,7 +62,7 @@ class MockSegmentationCapability:
             mask_reference=f"masks/hypothesis_{frame_number:06d}.png",
             mask=mask,
             confidence=confidence,
-            provenance=self.provenance,
+            provenance=self.provenance.model_copy(deep=True),
         )
 
 
@@ -102,7 +102,7 @@ class MockPropagationCapability:
                     mask_reference=f"masks/frame_{frame:06d}.png",
                     mask=mask,
                     confidence=confidence,
-                    provenance=self.provenance,
+                    provenance=self.provenance.model_copy(deep=True),
                     is_validation_target=False,
                 )
             )
@@ -135,9 +135,12 @@ class MockSkeletonTrackingCapability:
             results.append(
                 SkeletonTrackingResult(
                     frame_number=frame.frame_number,
-                    skeleton=reference_skeleton.model_copy(update={"joints": joints}),
+                    skeleton=reference_skeleton.model_copy(
+                        update={"joints": joints},
+                        deep=True,
+                    ),
                     confidence=max(0.6, 0.98 - abs(frame.frame_number - master_frame) * 0.01),
-                    provenance=self.provenance,
+                    provenance=self.provenance.model_copy(deep=True),
                 )
             )
         return results
@@ -168,7 +171,7 @@ class MockSkeletonDetectionCapability:
             )
             for joint in artist_skeleton.joints
         ]
-        skeleton = artist_skeleton.model_copy(update={"joints": joints})
+        skeleton = artist_skeleton.model_copy(update={"joints": joints}, deep=True)
         labeled = [joint.label for joint in joints if joint.label is not None]
         return SkeletonDetectionResult(
             skeleton=skeleton,

@@ -15,6 +15,7 @@ import hashlib
 import os
 from pathlib import Path
 from time import perf_counter, sleep
+from typing import Any
 
 import numpy as np
 from PIL import Image
@@ -39,6 +40,7 @@ from nova_layer.app.depth_assist_telemetry import (
     EVENT_MANUAL_POSITIVE,
     EVENT_REFINE_ROUND_STARTED,
     EVENT_TOLERANCE_CHANGED,
+    DepthAssistStudySession,
     DepthAssistTelemetryRecorder,
     export_session_json,
 )
@@ -55,7 +57,8 @@ from nova_layer.app.depth_region import (
     extract_depth_region,
 )
 from nova_layer.domain.models import BoundingRegion, GuidancePoint
-from nova_layer.ports.depth import canonicalize_depth_inference
+from nova_layer.ports.capabilities import SegmentationResult
+from nova_layer.ports.depth import DepthAnalysisCapability, canonicalize_depth_inference
 
 
 def _load_rgb(path: Path) -> np.ndarray:
@@ -95,7 +98,7 @@ def _run_sam(
     image: np.ndarray,
     points: list[GuidancePoint],
     bbox: BoundingRegion | None,
-) -> tuple[object, float]:
+) -> tuple[SegmentationResult, float]:
     h, w = image.shape[:2]
     t0 = perf_counter()
     result = seg.predict(
@@ -118,7 +121,7 @@ def _manual_session(
     seed: tuple[int, int],
     seg: MockSegmentationCapability,
     out_dir: Path,
-) -> object:
+) -> DepthAssistStudySession:
     h, w = image.shape[:2]
     sx, sy = seed
     recorder = DepthAssistTelemetryRecorder()
@@ -189,10 +192,10 @@ def _depth_session(
     fingerprint: str,
     frame_number: int,
     image: np.ndarray,
-    adapter: object,
+    adapter: DepthAnalysisCapability,
     seg: MockSegmentationCapability,
     out_dir: Path,
-) -> tuple[object, dict]:
+) -> tuple[DepthAssistStudySession, dict[str, Any]]:
     h, w = image.shape[:2]
     recorder = DepthAssistTelemetryRecorder()
     recorder.set_enabled(True)
@@ -203,7 +206,7 @@ def _depth_session(
         backend_model_id=str(model_id),
         frame_number=frame_number,
     )
-    meta: dict = {
+    meta: dict[str, Any] = {
         "cliff_warning": False,
         "soft_guard": False,
         "tolerance_adjusts": 0,

@@ -22,7 +22,7 @@ class ValidatedSkeletonTrackingCapability:
 
     @property
     def provenance(self) -> CapabilityProvenance:
-        return self._capability.provenance
+        return self._capability.provenance.model_copy(deep=True)
 
     def track(
         self,
@@ -33,7 +33,7 @@ class ValidatedSkeletonTrackingCapability:
     ) -> list[SkeletonTrackingResult]:
         results = self._capability.track(
             master_frame=master_frame,
-            reference_skeleton=reference_skeleton,
+            reference_skeleton=reference_skeleton.model_copy(deep=True),
             frames=frames,
         )
         expected_frames = {frame.frame_number for frame in frames}
@@ -67,4 +67,12 @@ class ValidatedSkeletonTrackingCapability:
                 raise SkeletonAdapterContractError(
                     f"frame {result.frame_number} changed reference bone topology"
                 )
-        return results
+        return [
+            SkeletonTrackingResult(
+                frame_number=result.frame_number,
+                skeleton=result.skeleton.model_copy(deep=True),
+                confidence=result.confidence,
+                provenance=result.provenance.model_copy(deep=True),
+            )
+            for result in results
+        ]

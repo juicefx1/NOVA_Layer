@@ -68,6 +68,7 @@ class CandidateWorkflowTests(TestCase):
         self.service.create_artist_intent(_intent({"type": "positive_point", "x": 0.5, "y": 0.5}))
 
     def tearDown(self) -> None:
+        self.service.shutdown()
         self._tmp.cleanup()
 
     def test_generate_produces_multiple_candidates_without_selection(self) -> None:
@@ -123,18 +124,25 @@ class CandidateWorkflowTests(TestCase):
         hypothesis = self.service.select_candidate(cset.candidates[0].id)
         package = Path(self._tmp.name) / "cand.nova"
         self.service.save_project(package)
+        expected_candidate_id = hypothesis.candidate_id
+        self.service.shutdown()
         loaded = ObjectWorkflowService(
             store=JsonProjectStore(),
             inference=MockCoreInferenceEngine(),
         )
-        project = loaded.load_project(package)
-        self.assertEqual("2.0", project.schema_version)
-        self.assertGreaterEqual(len(project.candidate_sets), 1)
-        active = next(
-            item for item in project.candidate_sets if item.id == project.active_candidate_set_id
-        )
-        self.assertEqual(hypothesis.candidate_id, active.active_candidate_id)
-        self.assertEqual(3, len(active.candidates))
+        try:
+            project = loaded.load_project(package)
+            self.assertEqual("2.0", project.schema_version)
+            self.assertGreaterEqual(len(project.candidate_sets), 1)
+            active = next(
+                item
+                for item in project.candidate_sets
+                if item.id == project.active_candidate_set_id
+            )
+            self.assertEqual(expected_candidate_id, active.active_candidate_id)
+            self.assertEqual(3, len(active.candidates))
+        finally:
+            loaded.shutdown()
 
     def test_stale_async_generation_discarded(self) -> None:
         executor = MockOperationExecutor(step_delay_seconds=0.05)

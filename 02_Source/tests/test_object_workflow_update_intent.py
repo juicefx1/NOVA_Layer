@@ -53,6 +53,7 @@ class UpdateArtistIntentTests(TestCase):
         self.service.load_source(source)
 
     def tearDown(self) -> None:
+        self.service.shutdown()
         self._tmp.cleanup()
 
     def test_revision_history_and_active_switching(self) -> None:
@@ -146,17 +147,23 @@ class UpdateArtistIntentTests(TestCase):
         )
         package = Path(self._tmp.name) / "hist.nova"
         self.service.save_project(package)
+        expected_first_id = first.id
+        expected_active_intent_id = second.id
+        self.service.shutdown()
 
         restored_service = ObjectWorkflowService(
             store=JsonProjectStore(),
             inference=MockCoreInferenceEngine(),
         )
-        restored = restored_service.load_project(package)
-        self.assertEqual(2, len(restored.intents))
-        self.assertEqual(first.id, restored.intents[0].id)
-        self.assertEqual(second.id, restored.active_intent_id)
-        self.assertEqual(2, restored.intents[1].revision)
-        self.assertIsNone(restored.active_hypothesis_id)
-        self.assertIsNone(restored.active_candidate_set_id)
-        self.assertEqual(1, len(restored.hypotheses))
-        self.assertEqual(WorkflowState.INTENT_PROVIDED, restored.workflow_state)
+        try:
+            restored = restored_service.load_project(package)
+            self.assertEqual(2, len(restored.intents))
+            self.assertEqual(expected_first_id, restored.intents[0].id)
+            self.assertEqual(expected_active_intent_id, restored.active_intent_id)
+            self.assertEqual(2, restored.intents[1].revision)
+            self.assertIsNone(restored.active_hypothesis_id)
+            self.assertIsNone(restored.active_candidate_set_id)
+            self.assertEqual(1, len(restored.hypotheses))
+            self.assertEqual(WorkflowState.INTENT_PROVIDED, restored.workflow_state)
+        finally:
+            restored_service.shutdown()

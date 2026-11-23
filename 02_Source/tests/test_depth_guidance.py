@@ -92,6 +92,8 @@ def test_negative_four_sides_not_inside_region() -> None:
         region, image_width=40, image_height=40, include_negative_points=True
     )
     assert len(proposal.negative_points) == 4
+    assert proposal.bounding_region is not None
+    bbox = proposal.bounding_region
     for point in proposal.negative_points:
         assert point.polarity == "negative"
         px = int(round(point.x * 40 - 0.5))
@@ -99,6 +101,59 @@ def test_negative_four_sides_not_inside_region() -> None:
         px = max(0, min(39, px))
         py = max(0, min(39, py))
         assert not bool(mask[py, px])
+        assert not (
+            bbox.x <= point.x <= bbox.x + bbox.width and bbox.y <= point.y <= bbox.y + bbox.height
+        )
+
+
+def test_negative_uses_only_pixel_outside_padded_bbox_when_outset_does_not_fit() -> None:
+    mask = np.zeros((40, 40), dtype=bool)
+    mask[10:30, 2:40] = True
+    region = _region(mask, seed_x=20, seed_y=20)
+
+    proposal = build_depth_guidance_proposal(
+        region, image_width=40, image_height=40, include_negative_points=True
+    )
+
+    assert proposal.bounding_region is not None
+    bbox = proposal.bounding_region
+    assert len(proposal.negative_points) == 3  # right edge has no outside pixel
+    assert any(point.x == pytest.approx(0.5 / 40.0) for point in proposal.negative_points)
+    for point in proposal.negative_points:
+        assert not (
+            bbox.x <= point.x <= bbox.x + bbox.width and bbox.y <= point.y <= bbox.y + bbox.height
+        )
+
+
+def test_edge_touching_region_skips_impossible_sides_deterministically() -> None:
+    mask = np.zeros((100, 100), dtype=bool)
+    mask[0:10, 0:10] = True
+    region = _region(mask, seed_x=5, seed_y=5, coverage=0.01)
+
+    first = build_depth_guidance_proposal(region, image_width=100, image_height=100)
+    second = build_depth_guidance_proposal(region, image_width=100, image_height=100)
+
+    assert first.negative_points == second.negative_points
+    assert len(first.negative_points) == 2
+    assert first.bounding_region is not None
+    bbox = first.bounding_region
+    for point in first.negative_points:
+        assert not bool(mask[int(point.y * 100), int(point.x * 100)])
+        assert not (
+            bbox.x <= point.x <= bbox.x + bbox.width and bbox.y <= point.y <= bbox.y + bbox.height
+        )
+
+
+def test_full_frame_padded_bbox_has_no_geometrically_possible_negatives() -> None:
+    mask = np.ones((32, 32), dtype=bool)
+    region = _region(mask, seed_x=16, seed_y=16, coverage=1.0)
+
+    proposal = build_depth_guidance_proposal(region, image_width=32, image_height=32)
+
+    assert proposal.bounding_region == depth_bbox_to_bounding_region(
+        region, image_width=32, image_height=32
+    )
+    assert proposal.negative_points == ()
 
 
 def test_negative_softening_by_coverage_bands() -> None:
@@ -132,18 +187,20 @@ def test_negative_softening_by_coverage_bands() -> None:
 
 
 def test_reduced_negatives_prefer_roomier_opposite_pair_deterministically() -> None:
-    # Region near left edge → more room on the right; horizontal axis wins.
+    # The padded region touches the left edge, so the impossible left point is
+    # replaced by a valid secondary-axis point rather than clamped into bbox.
     mask = np.zeros((80, 80), dtype=bool)
-    mask[30:50, 2:12] = True  # coverage ~ 200/6400 ≈ 0.031 → wait need <0.02
-    # Force coverage into soft band without changing geometry claim.
+    mask[30:50, 2:12] = True
+    # Force coverage into the reduced-negative band without changing geometry.
     region = _region(mask, seed_x=5, seed_y=40, coverage=0.01)
     a = build_depth_guidance_proposal(region, image_width=80, image_height=80)
     b = build_depth_guidance_proposal(region, image_width=80, image_height=80)
     assert len(a.negative_points) == 2
     assert a.negative_points == b.negative_points
-    # Mid-y left/right pair should be selected (horizontal roomier / tie-break).
-    ys = [round(p.y, 6) for p in a.negative_points]
-    assert ys[0] == ys[1]
+    assert a.bounding_region is not None
+    bbox = a.bounding_region
+    assert a.negative_points[0].x > bbox.x + bbox.width
+    assert a.negative_points[1].y > bbox.y + bbox.height
 
 
 def test_merge_keeps_manual_negatives_when_depth_softens() -> None:

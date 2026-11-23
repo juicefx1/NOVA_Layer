@@ -14,10 +14,8 @@ from typing import Any
 import numpy as np
 
 from nova_layer.app.depth_assist_telemetry import (
-    DepthAssistSessionComparison,
     DepthAssistStudySession,
     compare_sessions,
-    session_to_json_dict,
     summarize_depth_assist_session,
 )
 
@@ -95,7 +93,10 @@ def load_exported_session(path: Path) -> DepthAssistStudySession:
     payload = json.loads(path.read_text(encoding="utf-8"))
     raw = payload.get("session", payload)
     events = tuple(
-        __import__("nova_layer.app.depth_assist_telemetry", fromlist=["DepthAssistInteractionEvent"])
+        __import__(
+            "nova_layer.app.depth_assist_telemetry",
+            fromlist=["DepthAssistInteractionEvent"],
+        )
         .DepthAssistInteractionEvent(**event)
         for event in raw.get("events", ())
     )
@@ -244,13 +245,14 @@ def write_d39_reports(
     lines.extend(
         [
             "",
-            f"## 2. Paired Session Count",
+            "## 2. Paired Session Count",
             "",
             f"**{len(pairs)}** Manual / Depth Assist pairs",
             "",
             "## 3–5. Pairwise results",
             "",
-            "| Case | Manual primary | Depth primary | Δ | Reduction % | Depth won | Manual FP | Depth FP |",
+            "| Case | Manual primary | Depth primary | Δ | Reduction % | "
+            "Depth won | Manual FP | Depth FP |",
             "|---|---:|---:|---:|---:|:---:|:---:|:---:|",
         ]
     )
@@ -275,16 +277,22 @@ def write_d39_reports(
             "",
             "## 12. Aggregate Metrics",
             "",
-            f"- Median interaction reduction: **{aggregate.get('median_interaction_reduction_pct')}%**",
+            "- Median interaction reduction: "
+            f"**{aggregate.get('median_interaction_reduction_pct')}%**",
             f"- Mean interaction reduction: **{aggregate.get('mean_interaction_reduction_pct')}%**",
-            f"- Depth Assist win rate: **{100.0 * (aggregate.get('depth_assist_win_rate') or 0):.0f}%** "
+            "- Depth Assist win rate: "
+            f"**{100.0 * (aggregate.get('depth_assist_win_rate') or 0):.0f}%** "
             f"({aggregate.get('cases_depth_won')}/{aggregate.get('n_pairs')})",
-            f"- Median refine-round Δ (Manual−Depth): **{aggregate.get('median_refine_round_delta')}**",
-            f"- Manual first-pass: **{100.0 * (aggregate.get('manual_first_pass_rate') or 0):.0f}%**",
+            "- Median refine-round Δ (Manual−Depth): "
+            f"**{aggregate.get('median_refine_round_delta')}**",
+            "- Manual first-pass: "
+            f"**{100.0 * (aggregate.get('manual_first_pass_rate') or 0):.0f}%**",
             f"- Depth first-pass: **{100.0 * (aggregate.get('depth_first_pass_rate') or 0):.0f}%**",
             f"- First-pass regression: **{aggregate.get('first_pass_regression_pp'):.1f} pp**",
-            f"- Median duration Δ (Manual−Depth): **{aggregate.get('median_duration_delta_seconds')} s**",
-            f"- Tolerance-adjust case frequency: **{100.0 * (aggregate.get('tolerance_adjust_case_frequency') or 0):.0f}%**",
+            "- Median duration Δ (Manual−Depth): "
+            f"**{aggregate.get('median_duration_delta_seconds')} s**",
+            "- Tolerance-adjust case frequency: "
+            f"**{100.0 * (aggregate.get('tolerance_adjust_case_frequency') or 0):.0f}%**",
             f"- Cliff-warning cases: **{aggregate.get('cliff_warning_cases')}**",
             f"- Soft-guard cases: **{aggregate.get('soft_guard_cases')}**",
             "",

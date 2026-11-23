@@ -14,6 +14,7 @@ from numpy.typing import NDArray
 from nova_layer.adapters.media.pyav_reader import PyAvMediaReader
 from nova_layer.adapters.persistence.mask_store import PngMaskStore
 from nova_layer.adapters.persistence.preview_store import PngPreviewStore
+from nova_layer.benchmark_reference import is_official_quality_authorship
 from nova_layer.ports.media import MediaReader
 from nova_layer.real_footage_benchmark import BenchmarkCase, load_manifest
 
@@ -34,7 +35,7 @@ def _mask_rgba(mask: NDArray[np.uint8]) -> NDArray[np.uint8]:
 
 def _overlay_rgba(frame: NDArray[np.uint8], mask: NDArray[np.uint8]) -> NDArray[np.uint8]:
     if mask.shape != frame.shape[:2]:
-        raise ValueError("Ground Truth mask dimensions do not match the source frame.")
+        raise ValueError("Reference mask dimensions do not match the source frame.")
     overlay = frame.astype(np.float32)
     selected = mask > 0
     overlay[selected] = overlay[selected] * 0.55 + np.array([255.0, 48.0, 96.0]) * 0.45
@@ -76,15 +77,25 @@ def generate_review_assets(
             store.save(staging, overlay_name, _overlay_rgba(frame, mask))
             store.save(staging, mask_name, _mask_rgba(mask))
             escaped_id = html.escape(case.case_id)
+            reference_label = (
+                "Approved benchmark reference"
+                if case.annotation_status == "approved"
+                and is_official_quality_authorship(case.reference_authorship)
+                else (
+                    "Review-only reference"
+                    if case.annotation_status == "approved"
+                    else "Reference candidate"
+                )
+            )
             rows.append(
                 f"<section><h2>{escaped_id} · Frame {case.frame_number}</h2>"
                 f"<p>Status: <strong>{html.escape(case.annotation_status)}</strong></p>"
                 '<div class="images"><figure>'
                 f'<img src="{frame_name}"><figcaption>Source frame</figcaption>'
                 "</figure><figure>"
-                f'<img src="{overlay_name}"><figcaption>Ground Truth overlay</figcaption>'
+                f'<img src="{overlay_name}"><figcaption>{reference_label} overlay</figcaption>'
                 "</figure><figure>"
-                f'<img src="{mask_name}"><figcaption>Ground Truth mask</figcaption>'
+                f'<img src="{mask_name}"><figcaption>{reference_label} mask</figcaption>'
                 "</figure></div></section>"
             )
         document = (
@@ -93,7 +104,11 @@ def generate_review_assets(
             "section{margin:0 0 48px;padding:24px;background:#1b2029;border-radius:12px}"
             ".images{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}"
             "img{width:100%;background:#080a0d}figcaption{margin-top:8px;color:#aeb8c5}</style>"
-            "</head><body><h1>NOVA Layer Ground Truth QA</h1>" + "".join(rows) + "</body></html>"
+            "</head><body><h1>NOVA Layer Benchmark Reference QA</h1>"
+            "<p>A reference candidate becomes an official benchmark reference only after QA "
+            "approval. Approval alone does not prove independent human authorship.</p>"
+            + "".join(rows)
+            + "</body></html>"
         )
         (staging / "index.html").write_text(document, encoding="utf-8")
         staging.replace(output_directory)
@@ -104,11 +119,14 @@ def generate_review_assets(
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Generate visual Ground Truth QA assets.")
+    parser = argparse.ArgumentParser(description="Generate visual benchmark reference QA assets.")
     parser.add_argument("manifest", type=Path)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    _, cases = load_manifest(args.manifest, allow_unreviewed=True)
+    _, cases = load_manifest(
+        args.manifest,
+        for_visual_review=True,
+    )
     print(generate_review_assets(cases, args.output))
     return 0
 

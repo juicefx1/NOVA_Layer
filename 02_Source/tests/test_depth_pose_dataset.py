@@ -4,7 +4,8 @@ from uuid import uuid4
 
 import pytest
 
-from nova_layer.adapters.persistence.json_store import JsonProjectStore
+from nova_layer.adapters.persistence.json_store import JsonProjectStore, ProjectStoreError
+from nova_layer.adapters.persistence.project_package_lease import ProjectPackageLease
 from nova_layer.depth_pose_dataset import export_case
 from nova_layer.domain.models import (
     ArtistIntent,
@@ -70,6 +71,40 @@ def test_export_uses_master_frame_artist_correction(tmp_path: Path) -> None:
     assert case["minimum_sampled_depth_coverage"] == 0.8
     assert payload["gates"]["maximum_mean_temporal_relative_depth_delta"] is None
     assert payload["gates"]["minimum_temporal_transition_coverage"] is None
+
+
+def test_export_rejects_busy_shared_manifest_then_recovers(tmp_path: Path) -> None:
+    media = tmp_path / "person.mov"
+    media.write_bytes(b"test-media")
+    package = tmp_path / "pose.nova"
+    JsonProjectStore().save(project_with_correction(media), package)
+    destination = tmp_path / "dataset"
+    destination.mkdir()
+    manifest_path = destination / "depth_pose_manifest.json"
+    blocker = ProjectPackageLease.acquire(manifest_path)
+
+    try:
+        with pytest.raises(ProjectStoreError, match="already being written"):
+            export_case(package, destination, "person")
+    finally:
+        assert blocker.release()
+
+    exported = export_case(package, destination, "person")
+    assert exported.manifest_path == manifest_path
+    assert json.loads(manifest_path.read_text(encoding="utf-8"))["cases"][0]["id"] == "person"
+
+
+def test_export_rejects_destination_inside_source_package(tmp_path: Path) -> None:
+    media = tmp_path / "person.mov"
+    media.write_bytes(b"test-media")
+    package = tmp_path / "pose.nova"
+    JsonProjectStore().save(project_with_correction(media), package)
+
+    destination = package / "dataset"
+    with pytest.raises(ValueError, match="outside the active project"):
+        export_case(package, destination, "person")
+
+    assert not destination.exists()
 
 
 def test_export_rejects_unreviewed_automatic_pose(tmp_path: Path) -> None:

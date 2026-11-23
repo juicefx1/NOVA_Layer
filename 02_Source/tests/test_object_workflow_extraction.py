@@ -74,6 +74,7 @@ class PrecisionExtractionTests(TestCase):
         self.service.confirm_hypothesis()
 
     def tearDown(self) -> None:
+        self.service.shutdown()
         self._tmp.cleanup()
 
     def test_extraction_requires_confirmed_object(self) -> None:
@@ -136,14 +137,17 @@ class PrecisionExtractionTests(TestCase):
         self.service.save_project(package)
         asset_on_disk = package / Path(extraction.relative_asset_path)
         self.assertTrue(asset_on_disk.is_file())
+        expected_extraction_id = extraction.id
+        expected_asset = self.service.get_asset_bytes(extraction.relative_asset_path)
+        self.service.shutdown()
 
         restored = _service()
-        project = restored.load_project(package)
-        self.assertEqual(WorkflowState.EXTRACTION_READY, project.workflow_state)
-        self.assertEqual(extraction.id, project.active_extraction_result_id)
-        self.assertEqual(1, len(project.extraction_results))
-        loaded = restored.get_asset_bytes(project.extraction_results[0].relative_asset_path)
-        self.assertEqual(
-            self.service.get_asset_bytes(extraction.relative_asset_path),
-            loaded,
-        )
+        try:
+            project = restored.load_project(package)
+            self.assertEqual(WorkflowState.EXTRACTION_READY, project.workflow_state)
+            self.assertEqual(expected_extraction_id, project.active_extraction_result_id)
+            self.assertEqual(1, len(project.extraction_results))
+            loaded = restored.get_asset_bytes(project.extraction_results[0].relative_asset_path)
+            self.assertEqual(expected_asset, loaded)
+        finally:
+            restored.shutdown()

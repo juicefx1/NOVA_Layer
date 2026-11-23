@@ -12,7 +12,11 @@ import numpy as np
 from numpy.typing import NDArray
 
 from nova_layer.domain.models import BoundingRegion, CapabilityProvenance, GuidancePoint
-from nova_layer.ports.capabilities import SegmentationResult
+from nova_layer.ports.capabilities import (
+    SegmentationCandidate,
+    SegmentationCandidateSet,
+    SegmentationResult,
+)
 
 
 class Sam2UnavailableError(RuntimeError):
@@ -41,11 +45,13 @@ class Sam2ImageSegmentationCapability:
         *,
         model_config: str = "configs/sam2.1/sam2.1_hiera_t.yaml",
         device: str = "mps",
+        apply_postprocessing: bool = True,
         predictor: _Sam2ImagePredictor | None = None,
     ) -> None:
         self.checkpoint = checkpoint
         self.model_config = model_config
         self.device = device
+        self.apply_postprocessing = bool(apply_postprocessing)
         self._predictor = predictor
         self._image_key: tuple[int, bytes] | None = None
         self._lock = RLock()
@@ -62,6 +68,7 @@ class Sam2ImageSegmentationCapability:
             adapter_version=adapter_version,
             model_identifier=Path(self.checkpoint).stem,
             device=self.device,
+            settings={"model_postprocessing": self.apply_postprocessing},
         )
 
     def _load_predictor(self) -> _Sam2ImagePredictor:
@@ -78,7 +85,7 @@ class Sam2ImageSegmentationCapability:
                 self.model_config,
                 str(self.checkpoint),
                 device=self.device,
-                apply_postprocessing=False,
+                apply_postprocessing=self.apply_postprocessing,
             )
             self._predictor = cast(_Sam2ImagePredictor, predictor_type(model))
         except Exception as exc:
@@ -96,6 +103,34 @@ class Sam2ImageSegmentationCapability:
         points: Sequence[GuidancePoint],
         bounding_region: BoundingRegion | None,
     ) -> SegmentationResult:
+        candidate_set = self.predict_candidates(
+            frame_number=frame_number,
+            image=image,
+            width=width,
+            height=height,
+            points=points,
+            bounding_region=bounding_region,
+        )
+        selected = candidate_set.score_selected_candidate
+        return SegmentationResult(
+            mask_reference=f"masks/hypothesis_{frame_number:06d}.png",
+            mask=selected.mask,
+            confidence=selected.confidence,
+            provenance=candidate_set.provenance,
+        )
+
+    def predict_candidates(
+        self,
+        *,
+        frame_number: int,
+        image: NDArray[np.uint8],
+        width: int,
+        height: int,
+        points: Sequence[GuidancePoint],
+        bounding_region: BoundingRegion | None,
+    ) -> SegmentationCandidateSet:
+        """Return every SAM 2 mask while retaining the legacy score selection."""
+
         if image.shape != (height, width, 3) or image.dtype != np.uint8:
             raise ValueError("SAM 2 requires an RGB uint8 frame matching the declared dimensions.")
         if not points and bounding_region is None:
@@ -129,20 +164,66 @@ class Sam2ImageSegmentationCapability:
             if not embedding_cache_hit:
                 predictor.set_image(image)
                 self._image_key = image_key
-            masks, scores, _ = predictor.predict(
+            prediction = predictor.predict(
                 point_coords=point_coords,
                 point_labels=point_labels,
                 box=box,
                 multimask_output=True,
             )
-        best_index = int(np.argmax(scores))
-        mask = np.asarray(masks[best_index], dtype=np.uint8) * 255
-        provenance = self.provenance.model_copy(
-            update={"settings": {"embedding_cache_hit": embedding_cache_hit}}
+        try:
+            raw_masks, raw_scores, _ = prediction
+        except (TypeError, ValueError) as exc:
+            raise ValueError(
+                "SAM 2 predictor must return a three-item (masks, scores, logits) result."
+            ) from exc
+
+        try:
+            masks = np.asarray(raw_masks)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("SAM 2 predictor returned invalid candidate masks.") from exc
+        try:
+            scores = np.asarray(raw_scores, dtype=np.float64)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("SAM 2 predictor returned non-numeric candidate scores.") from exc
+
+        if masks.ndim != 3:
+            raise ValueError("SAM 2 predictor masks must have shape (candidate, height, width).")
+        if masks.shape[0] == 0:
+            raise ValueError("SAM 2 predictor returned no candidate masks.")
+        if masks.shape[1:] != (height, width):
+            raise ValueError("SAM 2 predictor masks do not match the declared frame dimensions.")
+        if scores.ndim != 1:
+            raise ValueError("SAM 2 predictor scores must have shape (candidate,).")
+        if len(scores) != len(masks):
+            raise ValueError("SAM 2 predictor masks and scores length mismatch.")
+        if not np.all(np.isfinite(scores)):
+            raise ValueError("SAM 2 predictor scores must all be finite.")
+        try:
+            output_masks = np.asarray(masks, dtype=np.uint8) * 255
+        except (TypeError, ValueError) as exc:
+            raise ValueError("SAM 2 predictor returned non-numeric candidate masks.") from exc
+
+        score_selected_index = int(np.argmax(scores))
+        provenance = self.provenance
+        provenance = provenance.model_copy(
+            update={
+                "settings": {
+                    **provenance.settings,
+                    "embedding_cache_hit": embedding_cache_hit,
+                }
+            }
         )
-        return SegmentationResult(
-            mask_reference=f"masks/hypothesis_{frame_number:06d}.png",
-            mask=mask,
-            confidence=float(scores[best_index]),
+        candidates = tuple(
+            SegmentationCandidate(
+                runtime_index=index,
+                mask=mask,
+                confidence=float(scores[index]),
+            )
+            for index, mask in enumerate(output_masks)
+        )
+        return SegmentationCandidateSet(
+            candidates=candidates,
             provenance=provenance,
+            score_selected_index=score_selected_index,
+            score_selection_reason="highest_model_score",
         )

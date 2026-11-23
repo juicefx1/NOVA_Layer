@@ -33,7 +33,7 @@ from nova_layer.object_workflow.ports.precision_extraction import (
 )
 
 PROVIDER_ID = "local.matting"
-PROVIDER_VERSION = "1.1.0"
+PROVIDER_VERSION = "1.2.0"
 COLOR_AFFINITY_BACKEND_ID = "color_affinity"
 CancelChecker = Callable[[], bool]
 
@@ -52,7 +52,7 @@ class MattingBackend(Protocol):
         ...
 
 
-class ColorAffinityMattingBackend:
+class LegacyColorAffinityMattingBackend:
     """CPU classical colour-affinity matting (not neural, not binary blur).
 
     Unknown pixels receive continuous alpha from RGB distance to nearby
@@ -113,6 +113,19 @@ class ColorAffinityMattingBackend:
         soft[~valid] = 0.5
         alpha[unknown] = np.clip(soft[unknown], 0.0, 1.0)
         return alpha
+
+
+class ColorAffinityMattingBackend(LegacyColorAffinityMattingBackend):
+    """Linear-light mixture fit with noise-aware local regularization."""
+
+    algorithm_name = "statistical_color_matting_v2"
+
+    def estimate_alpha(self, *, source_rgb, trimap, should_cancel, depth=None):
+        from nova_layer.object_workflow.adapters.statistical_edge import refine_statistical_alpha
+        return refine_statistical_alpha(
+            source_rgb, trimap.as_array(), trimap.unknown_radius,
+            _local_colour_mean, _box_blur_2d, should_cancel, depth,
+        )
 
 
 class _Cancelled(Exception):
@@ -282,6 +295,8 @@ class LocalMattingExtractionEngine:
                     source_rgb=rgb,
                     trimap=trimap,
                     should_cancel=should_cancel,
+                    **({"depth": request.provider_options.get("depth_guidance")}
+                       if isinstance(backend, ColorAffinityMattingBackend) else {}),
                 )
             except (_Cancelled, MattingCancelled):
                 return _cancelled(request.request_id)
@@ -364,6 +379,8 @@ class LocalMattingExtractionEngine:
                 diagnostics={
                     **settings,
                     "algorithm": algorithm,
+                    "depth_guidance_used": isinstance(backend, ColorAffinityMattingBackend)
+                    and request.provider_options.get("depth_guidance") is not None,
                     "backend_id": backend_id,
                     "provider_id": PROVIDER_ID,
                     "runtime_backend": backend_meta.get("runtime", "cpu"),

@@ -61,4 +61,27 @@ def test_review_assets_include_images_labels_and_status(tmp_path: Path) -> None:
     assert "person/front" in content
     assert "left_shoulder" in content
     assert "candidate" in content
+    assert "Reference candidate · cyan" in content
+    assert "Reference candidate x,y" in content
+    assert "Ground truth" not in content
     assert (index.parent / "person-front_compare.png").is_file()
+
+
+def test_review_assets_label_only_approved_reference_as_ground_truth(tmp_path: Path) -> None:
+    case = DepthPoseBenchmarkCase(
+        case_id="approved-person",
+        media_path=tmp_path / "person.mov",
+        frame_number=0,
+        artist_skeleton=pose(),
+        ground_truth_skeleton=pose(),
+        annotation_status="approved",
+        source_media_fingerprint="review-media",
+    )
+
+    index = generate_review_assets(
+        (case,), tmp_path / "approved-review", media_reader=ReviewMediaReader()
+    )
+    content = index.read_text(encoding="utf-8")
+
+    assert "Approved benchmark reference · cyan" in content
+    assert "Approved benchmark reference x,y" in content

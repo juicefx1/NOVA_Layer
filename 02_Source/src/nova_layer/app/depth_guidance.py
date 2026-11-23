@@ -66,6 +66,53 @@ def guidance_point_key(point: GuidancePoint) -> tuple[float, float, str]:
     return _point_key(point)
 
 
+def extend_depth_guidance(
+    points: list[GuidancePoint],
+    bounding_region: BoundingRegion | None,
+    include: GuidancePoint,
+    *,
+    depth_keys: set[tuple[float, float, str]],
+    depth_bbox_owned: bool,
+) -> tuple[list[GuidancePoint], BoundingRegion | None]:
+    """Let an explicit Include extend beyond an automatically proposed region.
+
+    Depth negatives at an expanded edge describe the old coarse region, not an
+    artist exclusion. Drop only those obsolete automatic negatives. Preserve
+    manual bounds/exclusions and all existing positive guidance.
+    """
+    if bounding_region is None or not depth_bbox_owned:
+        return [*points, include], bounding_region
+    box = bounding_region
+    right, bottom = box.x + box.width, box.y + box.height
+    leftward, rightward = include.x < box.x, include.x > right
+    upward, downward = include.y < box.y, include.y > bottom
+    if not any((leftward, rightward, upward, downward)):
+        return [*points, include], box
+    padding = DEFAULT_BBOX_PADDING_FRACTION
+    # Generated negatives sit just outside the padded guidance box. Remove the
+    # automatic point at an edge that the artist explicitly expands through.
+    edge_band = 2 * padding
+    kept = [
+        point
+        for point in points
+        if not (
+            point.polarity == "negative"
+            and guidance_point_key(point) in depth_keys
+            and (
+                (leftward and point.x <= box.x + edge_band)
+                or (rightward and point.x >= right - edge_band)
+                or (upward and point.y <= box.y + edge_band)
+                or (downward and point.y >= bottom - edge_band)
+            )
+        )
+    ]
+    x = max(0.0, min(box.x, include.x - padding)) if leftward else box.x
+    y = max(0.0, min(box.y, include.y - padding)) if upward else box.y
+    right = min(1.0, include.x + padding) if rightward else right
+    bottom = min(1.0, include.y + padding) if downward else bottom
+    return [*kept, include], BoundingRegion(x=x, y=y, width=right - x, height=bottom - y)
+
+
 def _make_point(
     x: int,
     y: int,
@@ -74,9 +121,7 @@ def _make_point(
     image_width: int,
     image_height: int,
 ) -> GuidancePoint:
-    nx, ny = _pixel_to_normalized(
-        x, y, image_width=image_width, image_height=image_height
-    )
+    nx, ny = _pixel_to_normalized(x, y, image_width=image_width, image_height=image_height)
     return GuidancePoint(x=nx, y=ny, polarity=polarity)  # type: ignore[arg-type]
 
 
@@ -154,14 +199,16 @@ def _positive_pixels(
             if span >= MIN_SPREAD_AXIS_PX:
                 lo = coords[int(np.argmin(proj))]
                 hi = coords[int(np.argmax(proj))]
-                candidates.append((_clamp_int(lo[0], 0, width - 1), _clamp_int(lo[1], 0, height - 1)))
-                candidates.append((_clamp_int(hi[0], 0, width - 1), _clamp_int(hi[1], 0, height - 1)))
+                candidates.append(
+                    (_clamp_int(lo[0], 0, width - 1), _clamp_int(lo[1], 0, height - 1))
+                )
+                candidates.append(
+                    (_clamp_int(hi[0], 0, width - 1), _clamp_int(hi[1], 0, height - 1))
+                )
 
     # Keep only pixels that remain inside the region mask.
     filtered = [
-        (x, y)
-        for x, y in candidates
-        if 0 <= x < width and 0 <= y < height and bool(mask[y, x])
+        (x, y) for x, y in candidates if 0 <= x < width and 0 <= y < height and bool(mask[y, x])
     ]
     return _dedupe_pixel_points(filtered, min_distance=DEFAULT_DEDUPE_DISTANCE_PX)[
         :MAX_POSITIVE_POINTS
@@ -198,45 +245,58 @@ def _negative_pixels(
     *,
     height: int,
     width: int,
+    exclusion_box: tuple[int, int, int, int] | None,
     outset: int = DEFAULT_NEGATIVE_OUTSET_PX,
     max_count: int | None = None,
 ) -> list[tuple[int, int]]:
-    """Build depth negatives outside the region bbox.
+    """Build depth negatives outside the final padded guidance bbox.
 
     When ``max_count`` is 2, prefer the opposite pair on the axis with more
-    outside room (deterministic: horizontal wins ties). Never place on the mask.
+    outside room (deterministic: horizontal wins ties). A side touching the
+    image boundary has no valid negative. Never place inside ``exclusion_box``
+    or on the mask.
     """
-    box = region.bounding_box
-    if box is None:
+    if exclusion_box is None:
         return []
     limit = 4 if max_count is None else max(0, int(max_count))
     if limit <= 0:
         return []
 
-    x0, y0, x1, y1 = (int(v) for v in box)
+    x0, y0, x1, y1 = (int(v) for v in exclusion_box)
     mask = np.asarray(region.mask, dtype=bool)
     mid_x = (x0 + x1) // 2
     mid_y = (y0 + y1) // 2
 
-    left_slack = max(0, x0 - outset)
-    right_slack = max(0, (width - 1) - (x1 + outset))
-    top_slack = max(0, y0 - outset)
-    bottom_slack = max(0, (height - 1) - (y1 + outset))
+    # Use the requested outset where room permits, otherwise use the nearest
+    # still-outside pixel. Do not clamp a missing side into the padded box.
+    outset = max(1, int(outset))
+    left_slack = max(0, x0)
+    right_slack = max(0, (width - 1) - x1)
+    top_slack = max(0, y0)
+    bottom_slack = max(0, (height - 1) - y1)
+
+    left_x = x0 - min(outset, left_slack) if left_slack else -1
+    right_x = x1 + min(outset, right_slack) if right_slack else width
+    top_y = y0 - min(outset, top_slack) if top_slack else -1
+    bottom_y = y1 + min(outset, bottom_slack) if bottom_slack else height
 
     sides = (
-        _negative_candidate(side="left", x=x0 - outset, y=mid_y, slack=left_slack),
-        _negative_candidate(side="right", x=x1 + outset, y=mid_y, slack=right_slack),
-        _negative_candidate(side="top", x=mid_x, y=y0 - outset, slack=top_slack),
-        _negative_candidate(side="bottom", x=mid_x, y=y1 + outset, slack=bottom_slack),
+        _negative_candidate(side="left", x=left_x, y=mid_y, slack=left_slack),
+        _negative_candidate(side="right", x=right_x, y=mid_y, slack=right_slack),
+        _negative_candidate(side="top", x=mid_x, y=top_y, slack=top_slack),
+        _negative_candidate(side="bottom", x=mid_x, y=bottom_y, slack=bottom_slack),
     )
 
     def _valid_pixel(x: int, y: int) -> tuple[int, int] | None:
-        cx = _clamp_int(x, 0, width - 1)
-        cy = _clamp_int(y, 0, height - 1)
-        if bool(mask[cy, cx]):
+        if not (0 <= x < width and 0 <= y < height):
             return None
-        return (cx, cy)
+        if x0 <= x <= x1 and y0 <= y <= y1:
+            return None
+        if bool(mask[y, x]):
+            return None
+        return (x, y)
 
+    ordered: tuple[tuple[str, int, int, int], ...]
     if limit >= 4:
         ordered = sides
     else:
@@ -251,9 +311,7 @@ def _negative_pixels(
             secondary = (sides[0], sides[1])
         # Within each pair keep fixed L/R or T/B order, then fill from secondary
         # by descending slack / side name for determinism.
-        secondary_sorted = tuple(
-            sorted(secondary, key=lambda item: (-item[3], item[0]))
-        )
+        secondary_sorted = tuple(sorted(secondary, key=lambda item: (-item[3], item[0])))
         ordered = (*primary, *secondary_sorted)
 
     out: list[tuple[int, int]] = []
@@ -299,16 +357,16 @@ def _inclusive_box_to_bounding_region(
         return None
 
 
-def depth_bbox_to_bounding_region(
+def _padded_inclusive_box(
     region: DepthRegion,
     *,
     image_width: int,
     image_height: int,
-    bbox_padding_fraction: float = DEFAULT_BBOX_PADDING_FRACTION,
-) -> BoundingRegion | None:
-    """Convert inclusive DepthRegion.bounding_box → normalized BoundingRegion."""
+    bbox_padding_fraction: float,
+) -> tuple[int, int, int, int] | None:
+    """Return the clipped pixel box used by both bbox and negative guidance."""
     box = region.bounding_box
-    if box is None:
+    if box is None or image_width <= 0 or image_height <= 0:
         return None
     x0, y0, x1, y1 = (int(v) for v in box)
     pad_frac = float(np.clip(bbox_padding_fraction, 0.0, 0.25))
@@ -325,10 +383,31 @@ def depth_bbox_to_bounding_region(
     if tiny:
         pad_x = max(pad_x, 2)
         pad_y = max(pad_y, 2)
-    x0 = max(0, x0 - pad_x)
-    y0 = max(0, y0 - pad_y)
-    x1 = min(image_width - 1, x1 + pad_x)
-    y1 = min(image_height - 1, y1 + pad_y)
+    return (
+        max(0, x0 - pad_x),
+        max(0, y0 - pad_y),
+        min(image_width - 1, x1 + pad_x),
+        min(image_height - 1, y1 + pad_y),
+    )
+
+
+def depth_bbox_to_bounding_region(
+    region: DepthRegion,
+    *,
+    image_width: int,
+    image_height: int,
+    bbox_padding_fraction: float = DEFAULT_BBOX_PADDING_FRACTION,
+) -> BoundingRegion | None:
+    """Convert inclusive DepthRegion.bounding_box → normalized BoundingRegion."""
+    box = _padded_inclusive_box(
+        region,
+        image_width=image_width,
+        image_height=image_height,
+        bbox_padding_fraction=bbox_padding_fraction,
+    )
+    if box is None:
+        return None
+    x0, y0, x1, y1 = (int(v) for v in box)
     return _inclusive_box_to_bounding_region(
         x0,
         y0,
@@ -394,7 +473,7 @@ def build_depth_guidance_proposal(
         hh = min(height, image_height)
         ww = min(width, image_width)
         clipped[:hh, :ww] = mask[:hh, :ww]
-        from nova_layer.app.depth_region import freeze_bool_mask, bounding_box_from_mask
+        from nova_layer.app.depth_region import bounding_box_from_mask, freeze_bool_mask
 
         clipped_frozen = freeze_bool_mask(clipped)
         work_mask_region = DepthRegion(
@@ -406,16 +485,13 @@ def build_depth_guidance_proposal(
             mask=clipped_frozen,
             bounding_box=bounding_box_from_mask(clipped_frozen),
             pixel_count=int(np.count_nonzero(clipped_frozen)),
-            coverage=float(np.count_nonzero(clipped_frozen))
-            / float(image_width * image_height),
+            coverage=float(np.count_nonzero(clipped_frozen)) / float(image_width * image_height),
             warning=region.warning,
             effective_band=region.effective_band,
         )
         del work_h, work_w
 
-    positives_px = _positive_pixels(
-        work_mask_region, height=image_height, width=image_width
-    )
+    positives_px = _positive_pixels(work_mask_region, height=image_height, width=image_width)
     positives = tuple(
         _make_point(
             x,
@@ -427,6 +503,22 @@ def build_depth_guidance_proposal(
         for x, y in positives_px
     )
 
+    padded_box = _padded_inclusive_box(
+        work_mask_region,
+        image_width=image_width,
+        image_height=image_height,
+        bbox_padding_fraction=bbox_padding_fraction,
+    )
+    bbox = (
+        _inclusive_box_to_bounding_region(
+            *padded_box,
+            image_width=image_width,
+            image_height=image_height,
+        )
+        if padded_box is not None
+        else None
+    )
+
     negatives: tuple[GuidancePoint, ...] = ()
     negative_cap = max_depth_negatives_for_coverage(float(region.coverage))
     if include_negative_points and negative_cap > 0:
@@ -434,6 +526,7 @@ def build_depth_guidance_proposal(
             work_mask_region,
             height=image_height,
             width=image_width,
+            exclusion_box=padded_box,
             max_count=negative_cap,
         )
         negatives = tuple(
@@ -453,18 +546,14 @@ def build_depth_guidance_proposal(
     if include_negative_points and float(region.coverage) < NEGATIVE_FULL_MIN_COVERAGE:
         warnings.append(REDUCED_NEGATIVE_STATUS)
 
-    bbox = depth_bbox_to_bounding_region(
-        work_mask_region,
-        image_width=image_width,
-        image_height=image_height,
-        bbox_padding_fraction=bbox_padding_fraction,
-    )
     if work_mask_region.bounding_box is None:
         warnings.append("Depth Region has no bounding box.")
     elif bbox is None:
         warnings.append("Could not build a valid BoundingRegion from Depth Region.")
 
-    if region.coverage < TINY_COVERAGE or region.warning and "small" in (region.warning or "").lower():
+    if region.coverage < TINY_COVERAGE or (
+        region.warning and "small" in (region.warning or "").lower()
+    ):
         warnings.append("Depth Region is very small — Depth guidance may be weak.")
     if region.coverage > HUGE_COVERAGE:
         warnings.append("Depth Region covers most of the frame — review generated bbox.")

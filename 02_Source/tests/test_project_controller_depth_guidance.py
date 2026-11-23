@@ -5,7 +5,6 @@ from __future__ import annotations
 from pathlib import Path
 
 import numpy as np
-import pytest
 from PIL import Image
 
 from nova_layer.adapters.capabilities.fake_depth import FakeDepthAnalysisCapability
@@ -27,7 +26,9 @@ def _png_sequence(tmp_path: Path, frames: int = 5) -> Path:
     return seq
 
 
-def _ready_controller(tmp_path: Path, qtbot: object, *, segmentation: object | None = None) -> ProjectController:
+def _ready_controller(
+    tmp_path: Path, qtbot: object, *, segmentation: object | None = None
+) -> ProjectController:
     kwargs: dict[str, object] = {
         "media_reader": ImageSequenceReader(),
         "depth_analysis": FakeDepthAnalysisCapability(),

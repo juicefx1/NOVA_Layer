@@ -309,16 +309,26 @@ class RealPrecisionExtractionApplicationTests(TestCase):
         result = self.service.generate_extraction()
         package = Path(self._tmp.name) / "bound.nova"
         self.service.save_project(package)
+        expected_binding = (
+            result.confirmed_generation_id,
+            result.confirmed_candidate_id,
+            result.provider_id,
+            result.width,
+        )
+        self.service.shutdown()
         other = ObjectWorkflowService(
             store=JsonProjectStore(),
             inference=MockCoreInferenceEngine(),
             extraction=MockPrecisionExtractionEngine(),
         )
-        other.load_project(package)
-        loaded = other.get_active_extraction_result()
-        assert loaded is not None
-        self.assertEqual(result.confirmed_generation_id, loaded.confirmed_generation_id)
-        self.assertEqual(result.confirmed_candidate_id, loaded.confirmed_candidate_id)
-        self.assertEqual(result.provider_id, loaded.provider_id)
-        self.assertIsNotNone(loaded.settings)
-        self.assertEqual(result.width, loaded.width)
+        try:
+            other.load_project(package)
+            loaded = other.get_active_extraction_result()
+            assert loaded is not None
+            self.assertEqual(expected_binding[0], loaded.confirmed_generation_id)
+            self.assertEqual(expected_binding[1], loaded.confirmed_candidate_id)
+            self.assertEqual(expected_binding[2], loaded.provider_id)
+            self.assertIsNotNone(loaded.settings)
+            self.assertEqual(expected_binding[3], loaded.width)
+        finally:
+            other.shutdown()

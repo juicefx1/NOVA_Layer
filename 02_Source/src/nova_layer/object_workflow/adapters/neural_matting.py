@@ -8,7 +8,7 @@ import time
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from threading import RLock
-from typing import Any, Protocol
+from typing import Any, Protocol, cast
 
 import numpy as np
 from numpy.typing import NDArray
@@ -118,7 +118,9 @@ def resolve_matting_onnx_model(
     candidates: list[Path] = []
     env_path = env.get(ENV_MATTING_ONNX_MODEL, "").strip()
     if env_path:
-        candidates.append(Path(env_path).expanduser())
+        candidate = Path(env_path).expanduser()
+        # An explicitly selected environment model must not use unrelated weights.
+        return candidate.resolve() if candidate.is_file() else None
     candidates.extend(_bundled_model_candidates())
     candidates.extend(_application_model_candidates())
     for candidate in candidates:
@@ -181,7 +183,7 @@ def create_onnx_session(model_path: Path) -> OnnxInferenceSession:
         session = ort.InferenceSession(str(model_path), providers=providers)
     except Exception as exc:  # noqa: BLE001
         raise MattingBackendError("MODEL_INVALID", str(exc)) from exc
-    return session
+    return cast(OnnxInferenceSession, session)
 
 
 def _bundled_model_candidates() -> list[Path]:
@@ -294,6 +296,7 @@ class NeuralMattingBackend:
             labels,
             max_side=self._inference_max_side,
         )
+        work_rgb, work_labels, content_shape = _fit_session_input(work_rgb, work_labels, session)
         tensor, input_name = _build_rgb_trimap_tensor(work_rgb, work_labels, session)
         if should_cancel():
             raise MattingCancelled()
@@ -308,7 +311,8 @@ class NeuralMattingBackend:
         if not outputs:
             raise MattingBackendError("INFERENCE_FAILED", "ONNX session returned no outputs")
         alpha_small = _extract_alpha_map(outputs[0], work_rgb.shape[0], work_rgb.shape[1])
-        if scale != 1.0:
+        alpha_small = alpha_small[: content_shape[0], : content_shape[1]]
+        if alpha_small.shape != (height, width):
             alpha = _resize_alpha(alpha_small, height=height, width=width)
         else:
             alpha = alpha_small
@@ -326,7 +330,8 @@ class NeuralMattingBackend:
             "inference_resolution": [int(work_rgb.shape[1]), int(work_rgb.shape[0])],
             "source_resolution": [width, height],
             "inference_ms": round(elapsed_ms, 3),
-            "resized_for_inference": scale != 1.0,
+            "resized_for_inference": scale != 1.0 or content_shape != (height, width),
+            "content_resolution": [content_shape[1], content_shape[0]],
         }
         return np.clip(alpha.astype(np.float32), 0.0, 1.0)
 
@@ -366,6 +371,45 @@ def _downscale_for_inference(
     return resized_rgb, resized_labels, scale
 
 
+def _fit_session_input(
+    rgb: NDArray[np.uint8],
+    labels: NDArray[np.uint8],
+    session: OnnxInferenceSession,
+) -> tuple[NDArray[np.uint8], NDArray[np.uint8], tuple[int, int]]:
+    """Letterbox fixed NCHW models while preserving source aspect ratio.
+
+    Dynamic models retain the existing bounded-resolution path. Content starts
+    at the top left; padding is cropped from the inferred alpha before resizing.
+    """
+    from PIL import Image
+
+    inputs = list(session.get_inputs())
+    if len(inputs) != 1:
+        raise MattingBackendError("MODEL_INVALID", "Expected one RGB+trimap model input")
+    shape = list(getattr(inputs[0], "shape", []))
+    if len(shape) != 4:
+        raise MattingBackendError("MODEL_INVALID", "Expected a rank-4 NCHW model input")
+    source_h, source_w = labels.shape
+    fixed_h = shape[2] if isinstance(shape[2], int) and shape[2] > 0 else None
+    fixed_w = shape[3] if isinstance(shape[3], int) and shape[3] > 0 else None
+    if fixed_h is None and fixed_w is None:
+        return rgb, labels, (source_h, source_w)
+    target_h, target_w = fixed_h or source_h, fixed_w or source_w
+    factor = min(target_h / source_h, target_w / source_w, 1.0)
+    height, width = max(1, round(source_h * factor)), max(1, round(source_w * factor))
+    resized_rgb = np.asarray(
+        Image.fromarray(rgb).resize((width, height), Image.Resampling.BILINEAR)
+    )
+    resized_labels = np.asarray(
+        Image.fromarray(labels).resize((width, height), Image.Resampling.NEAREST)
+    )
+    padded_rgb = np.zeros((target_h, target_w, 3), dtype=np.uint8)
+    padded_labels = np.full((target_h, target_w), TRIMAP_BACKGROUND, dtype=np.uint8)
+    padded_rgb[:height, :width] = resized_rgb
+    padded_labels[:height, :width] = resized_labels
+    return padded_rgb, padded_labels, (height, width)
+
+
 def _build_rgb_trimap_tensor(
     rgb: NDArray[np.uint8],
     labels: NDArray[np.uint8],
@@ -380,6 +424,8 @@ def _build_rgb_trimap_tensor(
     channels = 4
     if len(shape) >= 2 and isinstance(shape[1], int):
         channels = int(shape[1])
+    if channels not in (3, 4):
+        raise MattingBackendError("MODEL_INVALID", "Expected 3 or 4 input channels")
     height, width, _ = rgb.shape
     rgb_f = rgb.astype(np.float32) / 255.0
     trimap = np.zeros((height, width), dtype=np.float32)
@@ -408,6 +454,8 @@ def _extract_alpha_map(
         array = array[..., 0]
     if array.ndim == 3 and array.shape[0] in {1, 3, 4}:
         array = array[0]
+    if array.ndim != 2 or not array.size or not np.isfinite(array).all():
+        raise MattingBackendError("INFERENCE_FAILED", "Model alpha must be a finite 2D map")
     if array.shape != (height, width):
         array = _resize_alpha(array, height=height, width=width)
     if float(array.max()) > 1.5:
@@ -421,8 +469,10 @@ def _resize_alpha(
     height: int,
     width: int,
 ) -> NDArray[np.float32]:
-    src_h, src_w = alpha.shape[-2], alpha.shape[-1]
-    flat = np.asarray(alpha, dtype=np.float32).reshape(src_h, src_w)
-    ys = (np.linspace(0, src_h - 1, height)).astype(np.int32)
-    xs = (np.linspace(0, src_w - 1, width)).astype(np.int32)
-    return flat[ys][:, xs].astype(np.float32)
+    from PIL import Image
+
+    array = np.asarray(alpha, dtype=np.float32)
+    return np.asarray(
+        Image.fromarray(array).resize((width, height), Image.Resampling.BILINEAR),
+        dtype=np.float32,
+    ).copy()

@@ -404,6 +404,7 @@ class ControllerRegistryTests(TestCase):
             service.confirm_hypothesis()
             package = Path(tmp) / "p.nova"
             service.save_project(package)
+            service.shutdown()
             empty_registry = CoreInferenceProviderRegistry()
             empty_registry.register(
                 _descriptor(
@@ -421,6 +422,9 @@ class ControllerRegistryTests(TestCase):
                 inference=MockCoreInferenceEngine(),
                 extraction=MockPrecisionExtractionEngine(),
             )
-            project = loaded.load_project(package)
-            self.assertEqual(WorkflowState.OBJECT_CONFIRMED, project.workflow_state)
-            self.assertEqual(OperationStatus.SUCCEEDED, project.operations[-1].status)
+            try:
+                project = loaded.load_project(package)
+                self.assertEqual(WorkflowState.OBJECT_CONFIRMED, project.workflow_state)
+                self.assertEqual(OperationStatus.SUCCEEDED, project.operations[-1].status)
+            finally:
+                loaded.shutdown()

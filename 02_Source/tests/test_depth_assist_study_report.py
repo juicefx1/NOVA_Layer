@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
-from nova_layer.app.depth_assist_study_report import STUDY_CASES, aggregate_pairs, decide_d4, pair_result
+from nova_layer.app.depth_assist_study_report import (
+    STUDY_CASES,
+    aggregate_pairs,
+    decide_d4,
+    pair_result,
+)
 from nova_layer.app.depth_assist_telemetry import (
     EVENT_DEPTH_ASSIST_APPLIED,
     EVENT_GENERATE_HYPOTHESIS,

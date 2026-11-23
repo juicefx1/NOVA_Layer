@@ -3,6 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
+from unittest.mock import patch
 from uuid import uuid4
 
 import numpy as np
@@ -55,6 +56,15 @@ def _dummy_onnx(path: Path) -> Path:
 
 
 class NeuralMattingAvailabilityTests(TestCase):
+    def setUp(self) -> None:
+        for name in ("_application_model_candidates", "_bundled_model_candidates"):
+            patcher = patch(
+                "nova_layer.object_workflow.adapters.neural_matting." + name,
+                return_value=[],
+            )
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
     def test_probe_missing_dependency_or_model(self) -> None:
         status, message = probe_neural_matting_availability(
             model_path=None,
@@ -87,6 +97,18 @@ class NeuralMattingAvailabilityTests(TestCase):
             )
             self.assertEqual("unavailable", status)
             self.assertIn("MODEL_INVALID", message)
+
+    def test_missing_env_model_does_not_fall_back_to_installed_weights(self) -> None:
+        with TemporaryDirectory() as tmp:
+            installed = _dummy_onnx(Path(tmp) / "installed.onnx")
+            with patch(
+                "nova_layer.object_workflow.adapters.neural_matting._application_model_candidates",
+                return_value=[installed],
+            ):
+                resolved = resolve_matting_onnx_model(
+                    environ={"NOVA_MATTING_ONNX_MODEL": str(Path(tmp) / "missing.onnx")}
+                )
+                self.assertIsNone(resolved)
 
     def test_resolve_order_prefers_explicit(self) -> None:
         with TemporaryDirectory() as tmp:
@@ -182,9 +204,10 @@ class FakeSessionNeuralBackendTests(TestCase):
                 )
 
     def test_model_missing_raises(self) -> None:
-        backend = NeuralMattingBackend(model_path=None, environ={})
-        with self.assertRaises(MattingBackendError) as ctx:
-            backend.ensure_session()
+        with TemporaryDirectory() as tmp:
+            backend = NeuralMattingBackend(model_path=Path(tmp) / "missing.onnx", environ={})
+            with self.assertRaises(MattingBackendError) as ctx:
+                backend.ensure_session()
         self.assertEqual("MODEL_MISSING", ctx.exception.code)
 
     def test_fingerprint_stable(self) -> None:

@@ -65,6 +65,7 @@ class GenerationHistoryTests(TestCase):
         self.service.create_artist_intent(_intent({"type": "positive_point", "x": 0.5, "y": 0.5}))
 
     def tearDown(self) -> None:
+        self.service.shutdown()
         self._tmp.cleanup()
 
     def test_successful_generate_appends_generation_record(self) -> None:
@@ -164,15 +165,21 @@ class GenerationHistoryTests(TestCase):
         self.service.select_candidate(cset.candidates[0].id)
         package = Path(self._tmp.name) / "proj.nova"
         self.service.save_project(package)
+        expected_history_count = len(self.service.get_generation_history())
+        expected_active_generation_id = self.service.project.active_generation_id
+        self.service.shutdown()
         other = ObjectWorkflowService(
             store=JsonProjectStore(),
             inference=MockCoreInferenceEngine(),
             extraction=MockPrecisionExtractionEngine(),
             executor=MockOperationExecutor(step_delay_seconds=0.0),
         )
-        other.load_project(package)
-        self.assertEqual(1, len(other.get_generation_history()))
-        self.assertIsNotNone(other.project.active_generation_id)
+        try:
+            other.load_project(package)
+            self.assertEqual(expected_history_count, len(other.get_generation_history()))
+            self.assertEqual(expected_active_generation_id, other.project.active_generation_id)
+        finally:
+            other.shutdown()
 
     def test_migration_from_legacy_project_without_generation_records(self) -> None:
         cset = self.service.generate_candidates()
@@ -184,6 +191,7 @@ class GenerationHistoryTests(TestCase):
             candidate_set.generation_id = None
         package = Path(self._tmp.name) / "legacy.nova"
         self.service.save_project(package)
+        self.service.shutdown()
         loaded, _assets = JsonProjectStore().load(package)
         self.assertEqual(1, len(ordered_generations(loaded)))
         self.assertIsNotNone(loaded.active_generation_id)

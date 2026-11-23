@@ -5,7 +5,6 @@ from __future__ import annotations
 from pathlib import Path
 
 import numpy as np
-import pytest
 from PIL import Image
 
 from nova_layer.adapters.capabilities.fake_depth import FakeDepthAnalysisCapability

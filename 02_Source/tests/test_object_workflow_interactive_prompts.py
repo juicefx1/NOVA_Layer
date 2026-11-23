@@ -377,15 +377,21 @@ class PersistenceNegativePointTests(TestCase):
             service.create_artist_intent(_intent(*signals))
             package = Path(tmp) / "proj.nova"
             service.save_project(package)
+            service.shutdown()
 
             loaded = ObjectWorkflowService(
                 store=JsonProjectStore(),
                 inference=MockCoreInferenceEngine(),
             )
-            project = loaded.load_project(package)
-            self.assertEqual("2.0", project.schema_version)
-            intent = next(item for item in project.intents if item.id == project.active_intent_id)
-            self.assertEqual(signals, intent.instruction.payload.signals)
+            try:
+                project = loaded.load_project(package)
+                self.assertEqual("2.0", project.schema_version)
+                intent = next(
+                    item for item in project.intents if item.id == project.active_intent_id
+                )
+                self.assertEqual(signals, intent.instruction.payload.signals)
+            finally:
+                loaded.shutdown()
 
     def test_existing_schema_without_negative_loads(self) -> None:
         with TemporaryDirectory() as tmp:
@@ -400,13 +406,19 @@ class PersistenceNegativePointTests(TestCase):
             service.create_artist_intent(_intent({"type": "positive_point", "x": 0.5, "y": 0.5}))
             package = Path(tmp) / "legacy.nova"
             service.save_project(package)
+            service.shutdown()
             loaded = ObjectWorkflowService(
                 store=JsonProjectStore(),
                 inference=MockCoreInferenceEngine(),
             )
-            project = loaded.load_project(package)
-            intent = next(item for item in project.intents if item.id == project.active_intent_id)
-            self.assertEqual(
-                [{"type": "positive_point", "x": 0.5, "y": 0.5}],
-                intent.instruction.payload.signals,
-            )
+            try:
+                project = loaded.load_project(package)
+                intent = next(
+                    item for item in project.intents if item.id == project.active_intent_id
+                )
+                self.assertEqual(
+                    [{"type": "positive_point", "x": 0.5, "y": 0.5}],
+                    intent.instruction.payload.signals,
+                )
+            finally:
+                loaded.shutdown()

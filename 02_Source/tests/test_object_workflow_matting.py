@@ -384,16 +384,22 @@ class MattingRegistryAndApplicationTests(TestCase):
         self.assertEqual(4, result.settings.matting_unknown_radius)
         package = Path(tmp.name) / "matting.nova"
         service.save_project(package)
+        expected_provider_id = result.provider_id
+        expected_candidate_id = result.confirmed_candidate_id
+        service.shutdown()
         other = ObjectWorkflowService(
             store=JsonProjectStore(),
             inference=MockCoreInferenceEngine(),
             extraction=MockPrecisionExtractionEngine(),
         )
-        other.load_project(package)
-        loaded = other.get_active_extraction_result()
-        assert loaded is not None
-        self.assertEqual(MATTING_PROVIDER_ID, loaded.provider_id)
-        self.assertEqual(result.confirmed_candidate_id, loaded.confirmed_candidate_id)
+        try:
+            other.load_project(package)
+            loaded = other.get_active_extraction_result()
+            assert loaded is not None
+            self.assertEqual(expected_provider_id, loaded.provider_id)
+            self.assertEqual(expected_candidate_id, loaded.confirmed_candidate_id)
+        finally:
+            other.shutdown()
 
     def test_settings_defaults_and_validation(self) -> None:
         settings = ExtractionSettings()

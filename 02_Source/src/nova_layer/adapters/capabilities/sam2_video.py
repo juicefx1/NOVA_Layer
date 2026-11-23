@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import importlib
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -59,11 +59,13 @@ class Sam2VideoPropagationCapability:
         *,
         model_config: str = "configs/sam2.1/sam2.1_hiera_t.yaml",
         device: str = "mps",
+        apply_postprocessing: bool = True,
         predictor: _Sam2VideoPredictor | None = None,
     ) -> None:
         self.checkpoint = checkpoint
         self.model_config = model_config
         self.device = device
+        self.apply_postprocessing = bool(apply_postprocessing)
         self._predictor = predictor
 
     @property
@@ -78,7 +80,11 @@ class Sam2VideoPropagationCapability:
             adapter_version=adapter_version,
             model_identifier=self.checkpoint.stem,
             device=self.device,
-            settings={"video_frames_cpu_offload": True, "state_cpu_offload": True},
+            settings={
+                "video_frames_cpu_offload": True,
+                "state_cpu_offload": True,
+                "model_postprocessing": self.apply_postprocessing,
+            },
         )
 
     def _load_predictor(self) -> _Sam2VideoPredictor:
@@ -92,7 +98,7 @@ class Sam2VideoPropagationCapability:
                 self.model_config,
                 str(self.checkpoint),
                 device=self.device,
-                apply_postprocessing=False,
+                apply_postprocessing=self.apply_postprocessing,
                 vos_optimized=False,
             )
             self._predictor = cast(_Sam2VideoPredictor, predictor)
@@ -110,6 +116,25 @@ class Sam2VideoPropagationCapability:
         reference_mask_data: NDArray[np.uint8],
         frames: Sequence[VideoFrame],
     ) -> list[PropagationResult]:
+        return self.propagate_with_corrections(
+            master_frame=master_frame,
+            target_frames=target_frames,
+            reference_mask=reference_mask,
+            reference_mask_data=reference_mask_data,
+            frames=frames,
+            correction_masks={},
+        )
+
+    def propagate_with_corrections(
+        self,
+        *,
+        master_frame: int,
+        target_frames: Sequence[int],
+        reference_mask: str,
+        reference_mask_data: NDArray[np.uint8],
+        frames: Sequence[VideoFrame],
+        correction_masks: Mapping[int, NDArray[np.uint8]],
+    ) -> list[PropagationResult]:
         del reference_mask
         ordered = sorted(frames, key=lambda item: item.frame_number)
         frame_numbers = [item.frame_number for item in ordered]
@@ -126,6 +151,10 @@ class Sam2VideoPropagationCapability:
             raise ValueError("The confirmed master mask must match the video frame dimensions.")
         if any(item.image.shape != (height, width, 3) for item in ordered):
             raise ValueError("All video frames must have identical RGB dimensions.")
+        if master_frame in correction_masks or not set(correction_masks).issubset(frame_numbers):
+            raise ValueError("Correction keyframes must be non-master frames in the Shot Range.")
+        if any(mask.shape != (height, width) for mask in correction_masks.values()):
+            raise ValueError("Every correction mask must match the video frame dimensions.")
 
         predictor = self._load_predictor()
         with TemporaryDirectory(prefix="nova_sam2_frames_") as directory:
@@ -144,6 +173,13 @@ class Sam2VideoPropagationCapability:
             predictor.add_new_mask(
                 state, master_index, 1, np.asarray(reference_mask_data > 0, dtype=np.bool_)
             )
+            for frame_number in sorted(correction_masks):
+                predictor.add_new_mask(
+                    state,
+                    frame_numbers.index(frame_number),
+                    1,
+                    np.asarray(correction_masks[frame_number] > 0, dtype=np.bool_),
+                )
             index_to_frame = dict(enumerate(frame_numbers))
             collected: dict[int, PropagationResult] = {}
             self._collect_direction(
@@ -203,6 +239,7 @@ class Sam2VideoPropagationCapability:
                         "logit_certainty": confidence.logit_certainty,
                         "master_area_consistency": confidence.master_area_consistency,
                         "transition_area_consistency": confidence.transition_area_consistency,
+                        "transition_mask_iou": confidence.transition_mask_iou,
                     }
                 }
             )

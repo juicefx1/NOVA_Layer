@@ -45,3 +45,52 @@ def test_preflight_report_is_machine_readable(tmp_path: Path) -> None:
     assert payload["gates"][1]["status"] == "ready"
     assert payload["candidates"][0]["decision"] == "primary"
     assert "SAM 3.1" in markdown_path.read_text(encoding="utf-8")
+
+
+def test_detected_checkpoint_updates_weight_gate_and_report(tmp_path: Path) -> None:
+    checkpoint = tmp_path / "sam2.1_hiera_tiny.pt"
+    checkpoint.write_bytes(b"weights")
+    probe = RuntimeProbe(
+        system="Darwin",
+        release="test",
+        machine="arm64",
+        python="3.12.0",
+        torch_installed=True,
+        torch_version="2.7.0",
+        mps_available=True,
+        mps_smoke_passed=True,
+        mps_smoke_message="MPS matrix operation completed",
+        sam_checkpoint_path=str(checkpoint),
+        sam_checkpoint_present=True,
+        sam_model_identifier="SAM 2.1 Hiera Tiny",
+    )
+
+    gates = {item["gate"]: item for item in evaluation_gates(probe)}
+    assert gates["weights"]["status"] == "ready"
+    assert str(checkpoint) in gates["weights"]["evidence"]
+
+    json_path, markdown_path = write_report(tmp_path / "report", probe)
+    payload = json.loads(json_path.read_text(encoding="utf-8"))
+    assert payload["recommendation"] == "SAM 2.1 Hiera Small"
+    assert payload["detected_local_baseline"] == "SAM 2.1 Hiera Tiny"
+    assert "Detected local baseline: **SAM 2.1 Hiera Tiny**" in markdown_path.read_text(
+        encoding="utf-8"
+    )
+
+
+def test_explicit_missing_checkpoint_blocks_weight_gate() -> None:
+    probe = RuntimeProbe(
+        system="Darwin",
+        release="test",
+        machine="arm64",
+        python="3.12.0",
+        torch_installed=True,
+        torch_version="2.7.0",
+        mps_available=True,
+        mps_smoke_passed=True,
+        mps_smoke_message="MPS matrix operation completed",
+        sam_checkpoint_path="/missing/sam.pt",
+        sam_checkpoint_present=False,
+    )
+    gates = {item["gate"]: item for item in evaluation_gates(probe)}
+    assert gates["weights"]["status"] == "blocked"

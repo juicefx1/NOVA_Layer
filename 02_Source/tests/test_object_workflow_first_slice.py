@@ -30,7 +30,10 @@ from nova_layer.object_workflow.ports.core_inference import (
     CoreInferenceRequest,
     CoreInferenceSuccess,
 )
-from nova_layer.object_workflow.ports.project_store import ProjectStoreError
+from nova_layer.object_workflow.ports.project_store import (
+    ProjectStoreError,
+    ProjectStoreSession,
+)
 
 
 def _png_bytes(width: int, height: int, fill: int = 128) -> bytes:
@@ -149,7 +152,14 @@ def _intent(
 
 
 class FailingSaveStore(JsonProjectStore):
-    def save(self, project: Project, package_path: Path, assets: dict[str, bytes]) -> None:
+    def save(
+        self,
+        project: Project,
+        package_path: Path,
+        assets: dict[str, bytes],
+        *,
+        session: ProjectStoreSession | None = None,
+    ) -> None:
         raise ProjectStoreError("SAVE_FAILED", "forced save failure")
 
 
@@ -342,19 +352,23 @@ class PersistenceTests(TestCase):
             package = Path(tmp) / "proj.nova"
             good.save_project(package)
             manifest_before = (package / "manifest.json").read_text(encoding="utf-8")
+            good.shutdown()
 
             bad = ObjectWorkflowService(
                 store=FailingSaveStore(),
                 inference=MockCoreInferenceEngine(),
             )
-            bad.create_project("other")
-            bad.load_source(src)
-            with self.assertRaises(ApplicationError):
-                bad.save_project(package)
-            self.assertEqual(
-                manifest_before,
-                (package / "manifest.json").read_text(encoding="utf-8"),
-            )
+            try:
+                bad.create_project("other")
+                bad.load_source(src)
+                with self.assertRaises(ApplicationError):
+                    bad.save_project(package)
+                self.assertEqual(
+                    manifest_before,
+                    (package / "manifest.json").read_text(encoding="utf-8"),
+                )
+            finally:
+                bad.shutdown()
 
     def test_load_failure_preserves_in_memory_project(self) -> None:
         service = _service()
@@ -385,30 +399,46 @@ class PersistenceTests(TestCase):
             confirmed = service.confirm_hypothesis()
             package = Path(tmp) / "proj.nova"
             service.save_project(package)
+            expected_source_id = source.id
+            expected_intent_id = intent.id
+            expected_hypothesis_id = hypothesis.id
+            expected_confirmed_id = confirmed.id
+            expected_source_fingerprint = source.content_fingerprint
+            expected_source_size = (source.width, source.height)
+            expected_mask_path = hypothesis.mask_relative_path
+            service.shutdown()
 
             restored = _service()
-            restored.load_project(package)
-            summary = restored.get_project_summary()
-            self.assertEqual(WorkflowState.OBJECT_CONFIRMED.value, summary["workflow_state"])
-            self.assertEqual(str(source.id), summary["active_source_image_id"])
-            self.assertEqual(str(intent.id), summary["active_intent_id"])
-            self.assertEqual(str(hypothesis.id), summary["active_hypothesis_id"])
-            active = restored.get_active_confirmed_object()
-            assert active is not None
-            self.assertEqual(confirmed.id, active.id)
-            self.assertEqual(hypothesis.id, active.hypothesis_id)
-            confirmation_ids = {item.id for item in restored.project.confirmations}
-            self.assertIn(active.confirmation_id, confirmation_ids)
-            self.assertEqual(
-                source.content_fingerprint,
-                restored.project.source_images[0].content_fingerprint,
-            )
-            width, height, data = read_binary_mask_png(
-                package / Path(hypothesis.mask_relative_path)
-            )
-            self.assertEqual(source.width, width)
-            self.assertEqual(source.height, height)
-            BinaryMask.from_pixels(width, height, data)
+            try:
+                restored.load_project(package)
+                summary = restored.get_project_summary()
+                self.assertEqual(
+                    WorkflowState.OBJECT_CONFIRMED.value,
+                    summary["workflow_state"],
+                )
+                self.assertEqual(str(expected_source_id), summary["active_source_image_id"])
+                self.assertEqual(str(expected_intent_id), summary["active_intent_id"])
+                self.assertEqual(
+                    str(expected_hypothesis_id),
+                    summary["active_hypothesis_id"],
+                )
+                active = restored.get_active_confirmed_object()
+                assert active is not None
+                self.assertEqual(expected_confirmed_id, active.id)
+                self.assertEqual(expected_hypothesis_id, active.hypothesis_id)
+                confirmation_ids = {item.id for item in restored.project.confirmations}
+                self.assertIn(active.confirmation_id, confirmation_ids)
+                self.assertEqual(
+                    expected_source_fingerprint,
+                    restored.project.source_images[0].content_fingerprint,
+                )
+                width, height, data = read_binary_mask_png(
+                    package / Path(expected_mask_path)
+                )
+                self.assertEqual(expected_source_size, (width, height))
+                BinaryMask.from_pixels(width, height, data)
+            finally:
+                restored.shutdown()
 
 
 class FirstSliceEndToEndTests(TestCase):
@@ -465,15 +495,20 @@ class FirstSliceEndToEndTests(TestCase):
 
             package = Path(tmp) / "slice.nova"
             service.save_project(package)
+            expected_workflow_state = service.project.workflow_state
+            service.shutdown()
             other = _service()
-            other.load_project(package)
-            self.assertEqual(
-                WorkflowState.OBJECT_CONFIRMED,
-                other.project.workflow_state,
-            )
-            self.assertIsNotNone(other.get_active_confirmed_object())
-            for op in other.list_operations():
-                self.assertNotEqual(OperationStatus.RUNNING, op.status)
+            try:
+                other.load_project(package)
+                self.assertEqual(
+                    expected_workflow_state,
+                    other.project.workflow_state,
+                )
+                self.assertIsNotNone(other.get_active_confirmed_object())
+                for op in other.list_operations():
+                    self.assertNotEqual(OperationStatus.RUNNING, op.status)
+            finally:
+                other.shutdown()
 
 
 def _write_temp_mask(tmp: str, blob: bytes) -> Path:

@@ -76,3 +76,51 @@ def test_validated_detector_rejects_non_finite_sampled_depth() -> None:
             image=np.zeros((8, 8, 3), dtype=np.uint8),
             artist_skeleton=artist,
         )
+
+
+def test_validated_detector_isolates_input_and_returned_result() -> None:
+    artist = SkeletonGuidance(
+        joints=[SkeletonJoint(x=0.4, y=0.3, label="left_shoulder")]
+    )
+
+    class MutatingDetector:
+        provenance = CapabilityProvenance(
+            capability="skeleton_detection",
+            adapter="mutating",
+            adapter_version="1.0",
+        )
+
+        def __init__(self) -> None:
+            self.result: SkeletonDetectionResult | None = None
+
+        def detect(
+            self,
+            *,
+            artist_skeleton: SkeletonGuidance,
+            **_: object,
+        ) -> SkeletonDetectionResult:
+            artist_skeleton.joints[0].x = 0.2
+            self.result = SkeletonDetectionResult(
+                skeleton=artist_skeleton,
+                joint_confidences={"left_shoulder": 0.9},
+                depth_confidences={"left_shoulder": 0.8},
+                joint_depths={"left_shoulder": 0.4},
+                provenance=self.provenance,
+            )
+            return self.result
+
+    inner = MutatingDetector()
+    detector = ValidatedSkeletonDetectionCapability(inner)
+    result = detector.detect(
+        frame_number=0,
+        image=np.zeros((8, 8, 3), dtype=np.uint8),
+        artist_skeleton=artist,
+    )
+
+    assert artist.joints[0].x == 0.4
+    assert result.skeleton.joints[0].x == 0.2
+    assert inner.result is not None
+    inner.result.joint_confidences["left_shoulder"] = 0.1
+    inner.result.skeleton.joints[0].x = 0.9
+    assert result.joint_confidences["left_shoulder"] == 0.9
+    assert result.skeleton.joints[0].x == 0.2

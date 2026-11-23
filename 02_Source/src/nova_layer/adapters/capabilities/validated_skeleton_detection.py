@@ -22,7 +22,7 @@ class ValidatedSkeletonDetectionCapability:
 
     @property
     def provenance(self) -> CapabilityProvenance:
-        return self._capability.provenance
+        return self._capability.provenance.model_copy(deep=True)
 
     def detect(
         self,
@@ -34,7 +34,7 @@ class ValidatedSkeletonDetectionCapability:
         result = self._capability.detect(
             frame_number=frame_number,
             image=image,
-            artist_skeleton=artist_skeleton,
+            artist_skeleton=artist_skeleton.model_copy(deep=True),
         )
         if result.provenance.capability != "skeleton_detection":
             raise SkeletonDetectionContractError(
@@ -71,4 +71,15 @@ class ValidatedSkeletonDetectionCapability:
             )
         if any(not isfinite(float(value)) for value in result.joint_depths.values()):
             raise SkeletonDetectionContractError("sampled depth values must be finite")
-        return result
+        return SkeletonDetectionResult(
+            skeleton=result.skeleton.model_copy(deep=True),
+            joint_confidences=dict(result.joint_confidences),
+            depth_confidences=dict(result.depth_confidences),
+            provenance=result.provenance.model_copy(deep=True),
+            joint_depths=dict(result.joint_depths),
+        )
+
+    def close(self) -> None:
+        closer = getattr(self._capability, "close", None)
+        if callable(closer):
+            closer()

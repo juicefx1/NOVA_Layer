@@ -227,6 +227,7 @@ class Sam2AdapterFakeRuntimeTests(TestCase):
         self.assertEqual(6, result.mask.width)  # type: ignore[union-attr]
         self.assertEqual(4, result.mask.height)  # type: ignore[union-attr]
         self.assertTrue(set(result.mask.data).issubset({0, 255}))  # type: ignore[union-attr]
+        self.assertTrue(result.provider_metadata["model_postprocessing"])  # type: ignore[union-attr]
 
     def test_cancel_before_inference(self) -> None:
         runtime = FakeSam2Runtime(
@@ -264,9 +265,7 @@ class Sam2AdapterFakeRuntimeTests(TestCase):
         masks = np.ones((1, 4, 6), dtype=np.float32)
         runtime = CancellingRuntime(masks=masks, scores=np.asarray([0.8], dtype=np.float32))
         engine = Sam2CoreInferenceEngine(checkpoint=self.source, runtime=runtime)
-        result = engine.generate_hypothesis(
-            self._request(should_cancel=lambda: armed["cancel"])
-        )
+        result = engine.generate_hypothesis(self._request(should_cancel=lambda: armed["cancel"]))
         self.assertEqual("CANCELLED", result.error_code)  # type: ignore[union-attr]
         self.assertEqual(1, runtime.predict_calls)
 
@@ -297,9 +296,7 @@ class RealProviderWorkflowTests(TestCase):
     def test_failure_preserves_workflow_and_duplicate_guard(self) -> None:
         failing = Sam2CoreInferenceEngine(
             checkpoint=Path(self._tmp.name) / "missing.pt",
-            runtime=FakeSam2Runtime(
-                load_error=Sam2ProviderError("MODEL_NOT_AVAILABLE", "missing")
-            ),
+            runtime=FakeSam2Runtime(load_error=Sam2ProviderError("MODEL_NOT_AVAILABLE", "missing")),
         )
         service = ObjectWorkflowService(
             store=JsonProjectStore(),
@@ -371,14 +368,20 @@ class RealProviderWorkflowTests(TestCase):
         self.service.confirm_hypothesis()
         package = Path(self._tmp.name) / "proj.nova"
         self.service.save_project(package)
+        self.service.shutdown()
 
         loaded = ObjectWorkflowService(
             store=JsonProjectStore(),
             inference=MockCoreInferenceEngine(),
             extraction=MockPrecisionExtractionEngine(),
         )
-        project = loaded.load_project(package)
-        self.assertEqual(WorkflowState.OBJECT_CONFIRMED, project.workflow_state)
-        self.assertIsNotNone(project.active_confirmed_object_id)
-        hyp = next(item for item in project.hypotheses if item.id == project.active_hypothesis_id)
-        self.assertEqual("sam2.1_hiera_tiny", hyp.provider_id)
+        try:
+            project = loaded.load_project(package)
+            self.assertEqual(WorkflowState.OBJECT_CONFIRMED, project.workflow_state)
+            self.assertIsNotNone(project.active_confirmed_object_id)
+            hyp = next(
+                item for item in project.hypotheses if item.id == project.active_hypothesis_id
+            )
+            self.assertEqual("sam2.1_hiera_tiny", hyp.provider_id)
+        finally:
+            loaded.shutdown()

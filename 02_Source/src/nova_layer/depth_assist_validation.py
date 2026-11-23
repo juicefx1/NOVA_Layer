@@ -21,9 +21,9 @@ from PIL import Image
 
 from nova_layer.adapters.capabilities.depth_anything_v2 import DepthAnythingV2SmallAdapter
 from nova_layer.adapters.capabilities.mock import MockSegmentationCapability
+from nova_layer.app.depth_backend import create_depth_anything_v2_small_adapter
 from nova_layer.app.depth_guidance import build_depth_guidance_proposal
 from nova_layer.app.depth_region import extract_depth_region
-from nova_layer.app.depth_backend import create_depth_anything_v2_small_adapter
 from nova_layer.domain.models import BoundingRegion, GuidancePoint
 from nova_layer.ports.depth import DepthFrame, canonicalize_depth_inference
 
@@ -108,7 +108,9 @@ def auto_seed(depth: NDArray[np.float32], valid: NDArray[np.bool_]) -> tuple[int
     return int(x), int(y)
 
 
-def score_region_quality(region_mask: NDArray[np.bool_], depth: NDArray[np.float32]) -> tuple[int, int, int]:
+def score_region_quality(
+    region_mask: NDArray[np.bool_], depth: NDArray[np.float32]
+) -> tuple[int, int, int]:
     """Heuristic 1–5 scores: purity, completeness, contamination(worse=higher)."""
     h, w = region_mask.shape
     coverage = float(np.count_nonzero(region_mask)) / float(h * w)
@@ -131,7 +133,12 @@ def score_region_quality(region_mask: NDArray[np.bool_], depth: NDArray[np.float
                         if dx == 0 and dy == 0:
                             continue
                         nx, ny = cx + dx, cy + dy
-                        if 0 <= nx < w and 0 <= ny < h and region_mask[ny, nx] and not visited[ny, nx]:
+                        if (
+                            0 <= nx < w
+                            and 0 <= ny < h
+                            and region_mask[ny, nx]
+                            and not visited[ny, nx]
+                        ):
                             visited[ny, nx] = True
                             q.append((nx, ny))
 
@@ -400,7 +407,7 @@ def stability_check(
 ) -> dict[str, Any]:
     image = load_rgb(case.media_path)
     h, w = image.shape[:2]
-    results = {}
+    results: dict[str, Any] = {}
     for device in ("mps", "cpu"):
         try:
             adapter = DepthAnythingV2SmallAdapter(weights, device=device)
@@ -413,7 +420,12 @@ def stability_check(
             }
         except Exception as exc:  # noqa: BLE001
             results[device] = {"error": str(exc)}
-    if "mps" in results and "cpu" in results and "error" not in results["mps"] and "error" not in results["cpu"]:
+    if (
+        "mps" in results
+        and "cpu" in results
+        and "error" not in results["mps"]
+        and "error" not in results["cpu"]
+    ):
         # rebuild for correlation / region overlap
         a_mps = DepthAnythingV2SmallAdapter(weights, device="mps")
         a_cpu = DepthAnythingV2SmallAdapter(weights, device="cpu")
@@ -446,8 +458,12 @@ def stability_check(
                 expected_width=w,
             )
 
-        r_m = extract_depth_region(to_frame(d_mps, "mps"), seed_x=seed[0], seed_y=seed[1], tolerance=0.08)
-        r_c = extract_depth_region(to_frame(d_cpu, "cpu"), seed_x=seed[0], seed_y=seed[1], tolerance=0.08)
+        r_m = extract_depth_region(
+            to_frame(d_mps, "mps"), seed_x=seed[0], seed_y=seed[1], tolerance=0.08
+        )
+        r_c = extract_depth_region(
+            to_frame(d_cpu, "cpu"), seed_x=seed[0], seed_y=seed[1], tolerance=0.08
+        )
         inter = np.count_nonzero(r_m.mask & r_c.mask)
         union = np.count_nonzero(r_m.mask | r_c.mask)
         results["correlation"] = corr
@@ -462,7 +478,9 @@ def stability_check(
     return results
 
 
-def viewer_transform_independence(case: ValidationCase, adapter: DepthAnythingV2SmallAdapter) -> dict[str, Any]:
+def viewer_transform_independence(
+    case: ValidationCase, adapter: DepthAnythingV2SmallAdapter
+) -> dict[str, Any]:
     """DepthFrame/region unchanged conceptually when only display transform would change.
 
     This harness compares two SOURCE inferences (SOURCE must be identical) and notes
@@ -487,14 +505,39 @@ def viewer_transform_independence(case: ValidationCase, adapter: DepthAnythingV2
 def default_cases(frame_dir: Path) -> list[ValidationCase]:
     specs = [
         ("case01_person_fg", "1_single_person_fg", "Person-like plate frame", "real"),
-        ("case02_person_chair_proxy", "2_person_chair_same_depth", "Frame proxy for person+furniture depth merge risk", "real_proxy"),
-        ("case03_prop_object", "3_foreground_prop", "QA fixture mid frame prop/object", "fixture_proxy"),
-        ("case04_overlap_proxy", "4_overlapping_subjects", "Later frame; may include overlap", "real_proxy"),
+        (
+            "case02_person_chair_proxy",
+            "2_person_chair_same_depth",
+            "Frame proxy for person+furniture depth merge risk",
+            "real_proxy",
+        ),
+        (
+            "case03_prop_object",
+            "3_foreground_prop",
+            "QA fixture mid frame prop/object",
+            "fixture_proxy",
+        ),
+        (
+            "case04_overlap_proxy",
+            "4_overlapping_subjects",
+            "Later frame; may include overlap",
+            "real_proxy",
+        ),
         ("case05_limbs_proxy", "5_hair_limbs_thin", "Thin-structure risk frame", "real_proxy"),
-        ("case06_reflective_proxy", "6_reflective", "UI screenshot/reflective proxy", "fixture_proxy"),
+        (
+            "case06_reflective_proxy",
+            "6_reflective",
+            "UI screenshot/reflective proxy",
+            "fixture_proxy",
+        ),
         ("case07_low_contrast_proxy", "7_low_contrast", "Lower-key frame proxy", "real_proxy"),
         ("case08_depth_scene_proxy", "8_wide_deep_scene", "VFX plate deeper staging proxy", "real"),
-        ("case09_shallow_dof_proxy", "9_shallow_dof", "Plate edge frame as DOF/soft proxy", "real_proxy"),
+        (
+            "case09_shallow_dof_proxy",
+            "9_shallow_dof",
+            "Plate edge frame as DOF/soft proxy",
+            "real_proxy",
+        ),
         ("case10_vfx_plate", "10_vfx_greenscreen_like", "Publish plate footage", "real"),
     ]
     cases: list[ValidationCase] = []
@@ -524,12 +567,17 @@ def write_markdown(report: dict[str, Any], path: Path) -> None:
         "",
         "## Interaction table",
         "",
-        "| Case | Manual | Depth Assist | Δ | Manual refine | Depth refine | Purity | First-pass Depth | Depth ms | Notes |",
+        "| Case | Manual | Depth Assist | Δ | Manual refine | Depth refine | "
+        "Purity | First-pass Depth | Depth ms | Notes |",
         "|---|---:|---:|---:|---:|---:|---:|:---:|---:|---|",
     ]
     for row in report["cases"]:
         lines.append(
-            "| {case_id} | {manual_interactions} | {depth_assist_interactions} | {delta_interactions} | {manual_refine_rounds} | {depth_refine_rounds} | {purity_score} | {fp} | {depth_latency_ms:.0f} | {notes} |".format(
+            (
+                "| {case_id} | {manual_interactions} | {depth_assist_interactions} | "
+                "{delta_interactions} | {manual_refine_rounds} | {depth_refine_rounds} | "
+                "{purity_score} | {fp} | {depth_latency_ms:.0f} | {notes} |"
+            ).format(
                 fp="Y" if row["first_pass_accept_depth"] else "N",
                 **row,
             )
@@ -539,11 +587,14 @@ def write_markdown(report: dict[str, Any], path: Path) -> None:
             "",
             "## Summary",
             "",
-            f"- Median interaction reduction: {report['summary']['median_interaction_reduction_pct']:.1f}%",
-            f"- Mean interaction reduction: {report['summary']['mean_interaction_reduction_pct']:.1f}%",
+            "- Median interaction reduction: "
+            f"{report['summary']['median_interaction_reduction_pct']:.1f}%",
+            "- Mean interaction reduction: "
+            f"{report['summary']['mean_interaction_reduction_pct']:.1f}%",
             f"- Depth first-pass accept rate: {report['summary']['depth_first_pass_rate']:.0%}",
             f"- Manual first-pass accept rate: {report['summary']['manual_first_pass_rate']:.0%}",
-            f"- Cases with Depth Assist fewer interactions: {report['summary']['cases_depth_fewer']}/{report['summary']['n_cases']}",
+            "- Cases with Depth Assist fewer interactions: "
+            f"{report['summary']['cases_depth_fewer']}/{report['summary']['n_cases']}",
             "",
             "## Go / No-Go",
             "",
@@ -620,7 +671,9 @@ def main(argv: list[str] | None = None) -> int:
     for m in metrics:
         if m.manual_interactions > 0:
             reductions.append(
-                100.0 * (m.manual_interactions - m.depth_assist_interactions) / m.manual_interactions
+                100.0
+                * (m.manual_interactions - m.depth_assist_interactions)
+                / m.manual_interactions
             )
     depth_fp = sum(1 for m in metrics if m.first_pass_accept_depth) / max(1, len(metrics))
     manual_fp = sum(1 for m in metrics if m.first_pass_accept_manual) / max(1, len(metrics))
@@ -634,7 +687,7 @@ def main(argv: list[str] | None = None) -> int:
         and depth_fp + 1e-9 >= manual_fp - 0.05
         and fewer >= int(0.6 * len(metrics))
     )
-    d4_go = assist_go  # still recommend D3.6 fixes first if not green
+    # D4 remains conditional on the same GO gate as Depth Assist (D3.6 first).
 
     report = {
         "generated_at": datetime.now(UTC).isoformat(),
@@ -666,9 +719,18 @@ def main(argv: list[str] | None = None) -> int:
             },
         },
         "limitations": [
-            "Several cases are real-footage frame proxies mapped to scenario labels without dedicated GT mattes.",
-            "Accept/reject uses MockSegmentation + coverage/confidence heuristics — not artist IoU.",
-            "Interaction counts for Manual are synthesized typical click budgets, not logged UI telemetry.",
+            (
+                "Several cases are real-footage frame proxies mapped to "
+                "scenario labels without dedicated GT mattes."
+            ),
+            (
+                "Accept/reject uses MockSegmentation + coverage/confidence "
+                "heuristics — not artist IoU."
+            ),
+            (
+                "Interaction counts for Manual are synthesized typical click "
+                "budgets, not logged UI telemetry."
+            ),
         ],
     }
 

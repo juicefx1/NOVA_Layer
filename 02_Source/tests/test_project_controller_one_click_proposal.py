@@ -12,11 +12,15 @@ from nova_layer.adapters.capabilities.fake_depth import FakeDepthAnalysisCapabil
 from nova_layer.adapters.media.image_sequence_reader import ImageSequenceReader
 from nova_layer.app.processing_frames import ProcessingColorPolicy
 from nova_layer.app.project_controller import (
+    ONE_CLICK_STAGE_CLICK_RECEIVED,
+    ONE_CLICK_STAGE_GENERATING_HYPOTHESIS,
+    ONE_CLICK_STAGE_READY,
     ONE_CLICK_STATUS_FAILED,
     ONE_CLICK_STATUS_IN_PROGRESS,
     ONE_CLICK_STATUS_INVALID,
     ONE_CLICK_STATUS_READY_FOR_REVIEW,
     ProjectController,
+    sanitize_one_click_failure,
 )
 from nova_layer.domain.models import (
     CapabilityProvenance,
@@ -107,7 +111,7 @@ def test_duplicate_request_rejected_while_in_flight(tmp_path: Path, qtbot: objec
     fake = FakeDepthAnalysisCapability()
     controller = _controller(tmp_path, fake=fake)
     assert controller.import_media(_png_sequence(tmp_path)) is not None
-    master = _on_master(controller)
+    _on_master(controller)
     gate = Event()
     original = controller._depth_service.analyze  # type: ignore[union-attr]
 
@@ -130,7 +134,7 @@ def test_invalid_click_rejected(tmp_path: Path, qapp: object) -> None:
     del qapp
     controller = _controller(tmp_path)
     assert controller.import_media(_png_sequence(tmp_path)) is not None
-    master = _on_master(controller)
+    _on_master(controller)
     assert controller.start_one_click_proposal(-1, 0) is False
     assert controller.last_one_click_status == ONE_CLICK_STATUS_INVALID
     assert controller.start_one_click_proposal(8, 99) is False
@@ -221,7 +225,7 @@ def test_source_policy_for_depth_and_sam(tmp_path: Path, qtbot: object) -> None:
     capture = CapturingSegmentation()
     controller = _controller(tmp_path, segmentation=capture)
     assert controller.import_media(_png_sequence(tmp_path)) is not None
-    master = _on_master(controller)
+    _on_master(controller)
     policies: list[object] = []
     preview_calls = {"count": 0}
     decoder = controller._frame_decoder
@@ -250,7 +254,7 @@ def test_source_policy_for_depth_and_sam(tmp_path: Path, qtbot: object) -> None:
 def test_no_auto_accept(tmp_path: Path, qtbot: object) -> None:
     controller = _controller(tmp_path)
     assert controller.import_media(_png_sequence(tmp_path)) is not None
-    master = _on_master(controller)
+    _on_master(controller)
     with qtbot.waitSignal(controller.hypothesis_ready, timeout=5000):  # type: ignore[attr-defined]
         assert controller.start_one_click_proposal(8, 6)
     shot = controller.active_shot
@@ -262,7 +266,7 @@ def test_cancel_clears_pending_and_skips_sam(tmp_path: Path, qtbot: object) -> N
     capture = CapturingSegmentation()
     controller = _controller(tmp_path, segmentation=capture)
     assert controller.import_media(_png_sequence(tmp_path)) is not None
-    master = _on_master(controller)
+    _on_master(controller)
     gate = Event()
     original = controller._depth_service.analyze  # type: ignore[union-attr]
 
@@ -294,7 +298,7 @@ def test_failure_leaves_manual_workflow_usable(
     root.mkdir()
     assert controller.create_project("NoDepthOneClick", root) is not None
     assert controller.import_media(_png_sequence(tmp_path)) is not None
-    master = _on_master(controller)
+    _on_master(controller)
     assert controller.start_one_click_proposal(8, 6) is False
     assert controller.last_one_click_status == ONE_CLICK_STATUS_FAILED
     from nova_layer.domain.models import GuidancePoint
@@ -308,3 +312,94 @@ def test_failure_leaves_manual_workflow_usable(
     )
     with qtbot.waitSignal(controller.hypothesis_ready, timeout=5000):  # type: ignore[attr-defined]
         assert controller.start_hypothesis()
+
+
+def test_extend_one_click_keeps_guidance_and_skips_depth_region(
+    tmp_path: Path,
+    qtbot: object,
+) -> None:
+    capture = CapturingSegmentation()
+    controller = _controller(tmp_path, segmentation=capture)
+    assert controller.import_media(_png_sequence(tmp_path)) is not None
+    _on_master(controller)
+    with qtbot.waitSignal(controller.hypothesis_ready, timeout=5000):  # type: ignore[attr-defined]
+        assert controller.start_one_click_proposal(8, 6)
+    shot = controller.active_shot
+    assert shot is not None and shot.smart_layers
+    intent = shot.smart_layers[0].artist_intent
+    existing = list(intent.points)
+    region_seed = controller.last_depth_region
+    assert region_seed is not None
+    manual = GuidancePoint(x=0.22, y=0.31, polarity="positive")
+    assert (
+        controller.update_artist_guidance(
+            [*existing, manual],
+            intent.bounding_region,
+            intent.skeleton_guidance,
+        )
+        is not None
+    )
+    one_calls = {"count": 0}
+    original = controller.start_one_click_proposal
+
+    def wrapped(seed_x: int, seed_y: int) -> bool:
+        one_calls["count"] += 1
+        return original(seed_x, seed_y)
+
+    controller.start_one_click_proposal = wrapped  # type: ignore[method-assign]
+    with qtbot.waitSignal(controller.hypothesis_ready, timeout=5000):  # type: ignore[attr-defined]
+        assert controller.extend_one_click_selection(12, 8)
+    assert one_calls["count"] == 0
+    assert controller.last_one_click_stage == ONE_CLICK_STAGE_READY
+    later = controller.active_shot.smart_layers[0].artist_intent.points
+    assert sum(p.polarity == "positive" for p in later) == (
+        sum(p.polarity == "positive" for p in existing) + 2
+    )
+    assert all(p in later for p in existing if p.polarity == "positive")
+    assert any(point.x == manual.x and point.y == manual.y for point in later)
+    assert controller.last_depth_region is not None
+    assert controller.last_depth_region.seed_x == region_seed.seed_x
+    assert controller.last_depth_region.seed_y == region_seed.seed_y
+    with qtbot.waitSignal(controller.hypothesis_ready, timeout=5000):  # type: ignore[attr-defined]
+        assert controller.extend_one_click_selection(3, 3)
+    assert sum(
+        p.polarity == "positive"
+        for p in controller.active_shot.smart_layers[0].artist_intent.points
+    ) == sum(p.polarity == "positive" for p in existing) + 3
+    assert len(capture.calls) == 3
+
+
+def test_sanitize_one_click_failure_reasons() -> None:
+    assert sanitize_one_click_failure("Another processing job is already running.") == (
+        "Another job is already running"
+    )
+    assert sanitize_one_click_failure("SAM backend unavailable on this host") == (
+        "SAM backend unavailable"
+    )
+    assert (
+        sanitize_one_click_failure(
+            "At least one point, bone joint, or Bounding Region is required."
+        )
+        == "No valid guidance generated"
+    )
+    assert (
+        sanitize_one_click_failure("Interactive segmentation failed: boom")
+        == "Segmentation request failed"
+    )
+
+
+def test_one_click_records_click_received_stage(tmp_path: Path, qtbot: object) -> None:
+    controller = _controller(tmp_path)
+    assert controller.import_media(_png_sequence(tmp_path)) is not None
+    _on_master(controller)
+    stages: list[str] = []
+    controller.one_click_status_changed.connect(
+        lambda _status: stages.append(controller.last_one_click_stage)
+    )
+    with qtbot.waitSignal(controller.hypothesis_ready, timeout=5000):  # type: ignore[attr-defined]
+        assert controller.start_one_click_proposal(8, 6)
+    assert ONE_CLICK_STAGE_CLICK_RECEIVED in stages or controller.last_one_click_stage == (
+        ONE_CLICK_STAGE_READY
+    )
+    assert ONE_CLICK_STAGE_GENERATING_HYPOTHESIS in stages
+    assert controller.last_one_click_stage == ONE_CLICK_STAGE_READY

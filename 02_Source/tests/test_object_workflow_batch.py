@@ -130,6 +130,71 @@ class WorkspaceManagerTests(TestCase):
 
 
 class BatchManagerTests(TestCase):
+    def test_batch_does_not_create_export_directory_inside_active_package(self) -> None:
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            images = _write_images(root, 1)
+            service = _service()
+            service.create_project("protected")
+            package = root / "protected.nova"
+            service.save_project(package)
+            destination = package / "missing-exports"
+            manager = BatchManager(service)
+            job = manager.create_job(
+                images,
+                _intent(),
+                export_directory=destination,
+                confirmation_mode="automatic",
+                enable_automatic_confirmation=True,
+            )
+
+            finished = manager.run(job)
+
+            self.assertEqual("failed", finished.status)
+            self.assertEqual("failed", finished.queue[0].status)
+            self.assertEqual(
+                "DESTINATION_INSIDE_PROJECT",
+                finished.queue[0].error_code,
+            )
+            self.assertFalse(destination.exists())
+
+    def test_batch_rechecks_package_that_becomes_active_after_job_creation(self) -> None:
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            images = _write_images(root, 1)
+            service = _service()
+            service.create_project("package-a")
+            package_a = root / "package-a.nova"
+            service.save_project(package_a)
+
+            package_b_service = _service()
+            package_b_service.create_project("package-b")
+            package_b = root / "package-b.nova"
+            package_b_service.save_project(package_b)
+            destination = package_b / "missing-exports"
+
+            manager = BatchManager(service)
+            job = manager.create_job(
+                images,
+                _intent(),
+                export_directory=destination,
+                confirmation_mode="automatic",
+                enable_automatic_confirmation=True,
+            )
+            self.assertEqual(str(package_a.resolve()), job.protected_package_path)
+
+            package_b_service.shutdown()
+            service.load_project(package_b)
+            finished = manager.run(job)
+
+            self.assertEqual("failed", finished.status)
+            self.assertEqual("failed", finished.queue[0].status)
+            self.assertEqual(
+                "DESTINATION_INSIDE_PROJECT",
+                finished.queue[0].error_code,
+            )
+            self.assertFalse(destination.exists())
+
     def test_interactive_default_never_auto_confirms(self) -> None:
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -259,6 +324,38 @@ class BatchManagerTests(TestCase):
             self.assertTrue(all(item.status == "completed" for item in restored.queue))
             self.assertEqual("automatic", restored.confirmation_mode)
             self.assertTrue(restored.enable_automatic_confirmation)
+
+    def test_workspace_restore_repersists_original_protected_package(self) -> None:
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            images = _write_images(root, 1)
+            workspace_path = root / "workspace.json"
+            workspace = WorkspaceManager(workspace_path)
+            service = _service()
+            service.create_project("protected")
+            package = root / "protected.nova"
+            service.save_project(package)
+            manager = BatchManager(service, workspace=workspace)
+            original = manager.create_job(
+                images,
+                _intent(),
+                export_directory=root / "exports",
+                confirmation_mode="automatic",
+                enable_automatic_confirmation=True,
+            )
+            expected = str(package.resolve())
+            self.assertEqual(expected, original.protected_package_path)
+
+            restored_manager = BatchManager(_service(), workspace=workspace)
+            restored = restored_manager.restore_queue_from_workspace()
+
+            assert restored is not None
+            self.assertEqual(expected, restored.protected_package_path)
+            persisted = json.loads(workspace_path.read_text(encoding="utf-8"))
+            self.assertEqual(
+                expected,
+                persisted["batch_queue_metadata"]["protected_package_path"],
+            )
 
     def test_empty_batch_rejected(self) -> None:
         manager = BatchManager(_service())

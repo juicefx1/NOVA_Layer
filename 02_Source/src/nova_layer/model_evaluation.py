@@ -4,6 +4,7 @@ import argparse
 import importlib
 import importlib.util
 import json
+import os
 import platform
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
@@ -72,6 +73,9 @@ class RuntimeProbe:
     mps_available: bool | None
     mps_smoke_passed: bool | None
     mps_smoke_message: str
+    sam_checkpoint_path: str | None = None
+    sam_checkpoint_present: bool | None = None
+    sam_model_identifier: str | None = None
 
 
 def _package_version(package: str) -> str | None:
@@ -79,6 +83,23 @@ def _package_version(package: str) -> str | None:
         return version(package)
     except PackageNotFoundError:
         return None
+
+
+def _configured_sam_checkpoint() -> Path:
+    configured = os.environ.get("NOVA_SAM2_CHECKPOINT", "").strip()
+    if configured:
+        return Path(configured).expanduser()
+    project_root = Path(__file__).resolve().parents[3]
+    return project_root / "03_AI" / "models" / "sam2.1_hiera_tiny.pt"
+
+
+def _sam_identifier(path: Path) -> str:
+    name = path.name.lower()
+    if "tiny" in name:
+        return "SAM 2.1 Hiera Tiny"
+    if "small" in name:
+        return "SAM 2.1 Hiera Small"
+    return f"SAM 2 checkpoint ({path.name})"
 
 
 def probe_runtime() -> RuntimeProbe:
@@ -103,6 +124,8 @@ def probe_runtime() -> RuntimeProbe:
         else:
             mps_smoke_passed = False
             mps_smoke_message = "MPS is built but unavailable in this process"
+    checkpoint = _configured_sam_checkpoint()
+    checkpoint_present = checkpoint.is_file()
     return RuntimeProbe(
         system=platform.system(),
         release=platform.release(),
@@ -113,10 +136,27 @@ def probe_runtime() -> RuntimeProbe:
         mps_available=mps_available,
         mps_smoke_passed=mps_smoke_passed,
         mps_smoke_message=mps_smoke_message,
+        sam_checkpoint_path=str(checkpoint.resolve()) if checkpoint_present else str(checkpoint),
+        sam_checkpoint_present=checkpoint_present,
+        sam_model_identifier=_sam_identifier(checkpoint) if checkpoint_present else None,
     )
 
 
 def evaluation_gates(probe: RuntimeProbe) -> tuple[dict[str, str], ...]:
+    if probe.sam_checkpoint_present is True:
+        weights_status = "ready"
+        weights_evidence = (
+            f"{probe.sam_model_identifier or 'SAM checkpoint'} available at "
+            f"{probe.sam_checkpoint_path}"
+        )
+    elif probe.sam_checkpoint_present is False:
+        weights_status = "blocked"
+        weights_evidence = f"SAM checkpoint missing at {probe.sam_checkpoint_path}"
+    else:
+        # Keeps reports created from older/manually constructed probes honest:
+        # absence of probe data is not proof that a checkpoint is missing.
+        weights_status = "pending"
+        weights_evidence = "Model checkpoint availability was not probed"
     return (
         {
             "gate": "runtime",
@@ -138,8 +178,8 @@ def evaluation_gates(probe: RuntimeProbe) -> tuple[dict[str, str], ...]:
         },
         {
             "gate": "weights",
-            "status": "pending",
-            "evidence": "Model weights are intentionally external to the repository",
+            "status": weights_status,
+            "evidence": weights_evidence,
         },
         {
             "gate": "quality",
@@ -153,10 +193,13 @@ def write_report(output_dir: Path, probe: RuntimeProbe | None = None) -> tuple[P
     runtime = probe or probe_runtime()
     generated_at = datetime.now(UTC).isoformat()
     gates = evaluation_gates(runtime)
+    recommendation = "SAM 2.1 Hiera Small"
+    detected_local_baseline = runtime.sam_model_identifier
     payload = {
         "suite": "NOVA Layer Model Evaluation Preflight",
         "generated_at": generated_at,
-        "recommendation": "SAM 2.1 Hiera Small",
+        "recommendation": recommendation,
+        "detected_local_baseline": detected_local_baseline,
         "runtime": asdict(runtime),
         "gates": list(gates),
         "candidates": [asdict(candidate) for candidate in CANDIDATES],
@@ -171,7 +214,12 @@ def write_report(output_dir: Path, probe: RuntimeProbe | None = None) -> tuple[P
         "",
         f"Generated: {generated_at}",
         "",
-        "Recommendation: **SAM 2.1 Hiera Small** as the Phase 1 baseline.",
+        "Recommendation: **SAM 2.1 Hiera Small** as the Phase 1 benchmark target.",
+        (
+            f"Detected local baseline: **{detected_local_baseline}**."
+            if detected_local_baseline is not None
+            else "Detected local baseline: **not available**."
+        ),
         "",
         "## Runtime",
         "",
@@ -180,6 +228,7 @@ def write_report(output_dir: Path, probe: RuntimeProbe | None = None) -> tuple[P
         f"- PyTorch: {runtime.torch_version or 'not installed'}",
         f"- MPS available: {runtime.mps_available}",
         f"- MPS smoke test: {runtime.mps_smoke_message}",
+        f"- SAM checkpoint: {runtime.sam_checkpoint_path or 'not probed'}",
         "",
         "## Gates",
         "",

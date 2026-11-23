@@ -196,7 +196,11 @@ class DepthAssistTelemetryRecorder:
 
     @property
     def is_recording(self) -> bool:
-        return self._enabled and self._active is not None and self._active.finished_at_monotonic is None
+        return (
+            self._enabled
+            and self._active is not None
+            and self._active.finished_at_monotonic is None
+        )
 
     @property
     def current_session(self) -> DepthAssistStudySession | None:
@@ -227,7 +231,7 @@ class DepthAssistTelemetryRecorder:
         started = monotonic()
         self._active = _MutableSession(
             session_id=new_session_id(),
-            workflow=workflow,  # type: ignore[arg-type]
+            workflow=workflow,
             media_fingerprint=media_fingerprint,
             started_at_monotonic=started,
             backend_model_id=backend_model_id,
@@ -235,7 +239,7 @@ class DepthAssistTelemetryRecorder:
         self.record_event(
             EVENT_STUDY_STARTED,
             frame_number=frame_number,
-            workflow=workflow,  # type: ignore[arg-type]
+            workflow=workflow,
             backend_model_id=backend_model_id,
         )
         return self.current_session

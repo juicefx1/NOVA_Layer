@@ -50,6 +50,8 @@ class Sam2ImageRuntime(Protocol):
 
     def ensure_loaded(self) -> None: ...
 
+    def shutdown(self) -> None: ...
+
     def predict(
         self,
         *,
@@ -72,10 +74,12 @@ class TorchSam2ImageRuntime:
         *,
         device: str,
         model_config: str = "configs/sam2.1/sam2.1_hiera_t.yaml",
+        apply_postprocessing: bool = True,
     ) -> None:
         self.checkpoint = checkpoint
         self.requested_device = device
         self.model_config = model_config
+        self.apply_postprocessing = bool(apply_postprocessing)
         self._device = device
         self._predictor: Any | None = None
         self._last_image_fingerprint: str | None = None
@@ -115,10 +119,7 @@ class TorchSam2ImageRuntime:
             predictor = self._load_locked()
             try:
                 # Skip costly set_image when the same source fingerprint is reused.
-                if (
-                    image_fingerprint is None
-                    or image_fingerprint != self._last_image_fingerprint
-                ):
+                if image_fingerprint is None or image_fingerprint != self._last_image_fingerprint:
                     predictor.set_image(image_rgb)
                     self._last_image_fingerprint = image_fingerprint
                 masks, scores, _ = predictor.predict(
@@ -160,7 +161,7 @@ class TorchSam2ImageRuntime:
                 self.model_config,
                 str(self.checkpoint),
                 device=device,
-                apply_postprocessing=False,
+                apply_postprocessing=self.apply_postprocessing,
             )
             self._predictor = predictor_module.SAM2ImagePredictor(model)
         except Sam2ProviderError:
@@ -207,13 +208,19 @@ class Sam2CoreInferenceEngine:
         checkpoint: Path,
         device: str = "auto",
         mask_threshold: float = 0.5,
+        apply_postprocessing: bool = True,
         runtime: Sam2ImageRuntime | None = None,
     ) -> None:
         if not 0.0 <= mask_threshold <= 1.0:
             raise ValueError("mask_threshold must be in [0, 1]")
         self.checkpoint = Path(checkpoint)
         self.mask_threshold = mask_threshold
-        self._runtime = runtime or TorchSam2ImageRuntime(self.checkpoint, device=device)
+        self.apply_postprocessing = bool(apply_postprocessing)
+        self._runtime = runtime or TorchSam2ImageRuntime(
+            self.checkpoint,
+            device=device,
+            apply_postprocessing=self.apply_postprocessing,
+        )
         self._lock = RLock()
 
     @property
@@ -308,6 +315,7 @@ class Sam2CoreInferenceEngine:
                     "device": self.device,
                     "checkpoint": str(self.checkpoint),
                     "mask_threshold": self.mask_threshold,
+                    "model_postprocessing": self.apply_postprocessing,
                     "candidate_count": len(binary_masks),
                     "colour_space": "RGB8",
                     "resize": "nearest_to_source_if_needed",
@@ -359,9 +367,7 @@ def convert_all_sam_masks_to_binary_masks(
         unique = set(np.unique(binary).tolist())
         if not unique.issubset({0, 255}):
             raise Sam2ProviderError("INVALID_PROVIDER_OUTPUT", "mask values must be 0 or 255")
-        binary_masks.append(
-            BinaryMask.from_pixels(source_width, source_height, binary.tobytes())
-        )
+        binary_masks.append(BinaryMask.from_pixels(source_width, source_height, binary.tobytes()))
         confidences.append(float(np.clip(float(scores[index]), 0.0, 1.0)))
     return tuple(binary_masks), tuple(confidences)
 

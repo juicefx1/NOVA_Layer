@@ -116,13 +116,18 @@ def generate_review_assets(
             }
             for name, image in images.items():
                 store.save(staging, f"{safe_id}_{name}.png", image)
+            reference_label = (
+                "Approved benchmark reference"
+                if case.annotation_status == "approved"
+                else "Reference candidate"
+            )
             figures = "".join(
                 f'<figure><img src="{safe_id}_{name}.png">'
                 f"<figcaption>{caption}</figcaption></figure>"
                 for name, caption in (
                     ("source", "Source frame"),
                     ("artist", "Artist rough · yellow"),
-                    ("truth", "Ground truth · cyan"),
+                    ("truth", f"{reference_label} · cyan"),
                     ("compare", "Comparison"),
                 )
             )
@@ -130,7 +135,7 @@ def generate_review_assets(
                 f"<section><h2>{html.escape(case.case_id)} · Frame {case.frame_number}</h2>"
                 f"<p>Status: <strong>{html.escape(case.annotation_status)}</strong></p>"
                 f'<div class="images">{figures}</div><table><thead><tr><th>Label</th>'
-                f"<th>Artist x,y</th><th>Ground truth x,y</th></tr></thead>"
+                f"<th>Artist x,y</th><th>{reference_label} x,y</th></tr></thead>"
                 f"<tbody>{_joint_rows(case)}</tbody></table></section>"
             )
         document = (
@@ -141,8 +146,11 @@ def generate_review_assets(
             "img{width:100%;background:#080a0d}figcaption{color:#aeb8c5;margin-top:8px}"
             "table{border-collapse:collapse;width:100%;margin-top:20px}th,td{text-align:left;"
             "padding:8px;border-bottom:1px solid #343b47}</style></head><body>"
-            '<h1>NOVA Depth/Pose Ground Truth QA</h1><p><span style="color:#ffd640">Yellow</span> '
-            'is artist intent; <span style="color:#40e8ff">cyan</span> is reviewed truth.</p>'
+            "<h1>NOVA Depth/Pose Benchmark Reference QA</h1>"
+            '<p><span style="color:#ffd640">Yellow</span> is artist intent; '
+            '<span style="color:#40e8ff">cyan</span> is the current reference. A reference '
+            "candidate becomes an official benchmark reference only after QA approval. Approval "
+            "alone does not prove independent human authorship.</p>"
             + "".join(sections)
             + "</body></html>"
         )

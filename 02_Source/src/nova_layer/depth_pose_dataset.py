@@ -8,7 +8,17 @@ from dataclasses import dataclass
 from pathlib import Path
 from uuid import uuid4
 
-from nova_layer.adapters.persistence.json_store import JsonProjectStore
+from nova_layer.adapters.persistence.external_write_lease import (
+    ExternalWriteLeaseError,
+    external_write_lease_scope,
+)
+from nova_layer.adapters.persistence.json_store import JsonProjectStore, ProjectStoreError
+from nova_layer.adapters.persistence.project_package_lease import (
+    ProjectPackageLease,
+    ProjectPackageLeaseError,
+    package_lease_scope,
+)
+from nova_layer.adapters.persistence.safe_paths import assert_path_outside_root
 from nova_layer.domain.models import SkeletonGuidance
 
 
@@ -21,8 +31,10 @@ class DepthPoseDatasetExport:
 
 def _candidate_skeletons(
     package_path: Path,
+    *,
+    lease: ProjectPackageLease | None = None,
 ) -> tuple[SkeletonGuidance, SkeletonGuidance, str, dict[str, object]]:
-    project = JsonProjectStore().load(package_path)
+    project = JsonProjectStore().load(package_path, lease=lease)
     if not project.sequences or not project.sequences[0].shots:
         raise ValueError("Project does not contain a Shot.")
     shot = project.sequences[0].shots[0]
@@ -69,14 +81,67 @@ def _candidate_skeletons(
     return artist, ground_truth, source, metadata
 
 
-def export_case(package_path: Path, output_directory: Path, case_id: str) -> DepthPoseDatasetExport:
+def export_case(
+    package_path: Path,
+    output_directory: Path,
+    case_id: str,
+    *,
+    lease: ProjectPackageLease | None = None,
+) -> DepthPoseDatasetExport:
+    try:
+        with package_lease_scope(package_path, lease) as active_lease:
+            return _export_case_locked(
+                package_path,
+                output_directory,
+                case_id,
+                lease=active_lease,
+            )
+    except (ProjectPackageLeaseError, ExternalWriteLeaseError) as exc:
+        raise ProjectStoreError(str(exc)) from exc
+
+
+def _export_case_locked(
+    package_path: Path,
+    output_directory: Path,
+    case_id: str,
+    *,
+    lease: ProjectPackageLease,
+) -> DepthPoseDatasetExport:
     safe_id = re.sub(r"[^A-Za-z0-9_-]+", "-", case_id).strip("-")
     if not safe_id:
         raise ValueError("Case ID must contain at least one letter or number.")
     package_path = package_path.resolve()
-    artist, ground_truth, source, metadata = _candidate_skeletons(package_path)
-    output_directory = output_directory.resolve()
+    output_directory = assert_path_outside_root(
+        package_path,
+        output_directory,
+        label="Depth/Pose export destination",
+    )
+    artist, ground_truth, source, metadata = _candidate_skeletons(
+        package_path,
+        lease=lease,
+    )
     manifest_path = output_directory / "depth_pose_manifest.json"
+    output_directory.mkdir(parents=True, exist_ok=True)
+    with external_write_lease_scope(manifest_path):
+        return _commit_case(
+            manifest_path=manifest_path,
+            safe_id=safe_id,
+            artist=artist,
+            ground_truth=ground_truth,
+            source=source,
+            metadata=metadata,
+        )
+
+
+def _commit_case(
+    *,
+    manifest_path: Path,
+    safe_id: str,
+    artist: SkeletonGuidance,
+    ground_truth: SkeletonGuidance,
+    source: str,
+    metadata: dict[str, object],
+) -> DepthPoseDatasetExport:
     if manifest_path.is_file():
         payload = json.loads(manifest_path.read_text(encoding="utf-8"))
         if not isinstance(payload, dict) or not isinstance(payload.get("cases"), list):
@@ -111,8 +176,7 @@ def export_case(package_path: Path, output_directory: Path, case_id: str) -> Dep
         "review_history": [],
     }
     updated = {**payload, "cases": [*cases, case]}
-    output_directory.mkdir(parents=True, exist_ok=True)
-    temporary = output_directory / f".{manifest_path.name}.{uuid4().hex}.tmp"
+    temporary = manifest_path.parent / f".{manifest_path.name}.{uuid4().hex}.tmp"
     try:
         temporary.write_text(
             json.dumps(updated, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"

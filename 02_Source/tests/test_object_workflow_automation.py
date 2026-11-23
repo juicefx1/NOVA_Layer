@@ -126,7 +126,7 @@ class AutomationCommandDispatchTests(TestCase):
                 {"package_path": str(package)},
             )
             self.assertTrue(saved.ok)
-            self.assertEqual(str(package), workspace.active_project())
+            self.assertEqual(str(package.resolve()), workspace.active_project())
 
             closed = automation.execute(session.session_id, "close_project", {})
             self.assertTrue(closed.ok)
@@ -138,7 +138,7 @@ class AutomationCommandDispatchTests(TestCase):
                 {"package_path": str(package)},
             )
             self.assertTrue(opened.ok)
-            self.assertEqual(str(package), workspace.active_project())
+            self.assertEqual(str(package.resolve()), workspace.active_project())
 
             self.assertIn("OperationStarted", events)
             self.assertIn("OperationCompleted", events)
@@ -172,6 +172,61 @@ class AutomationEventOrderingTests(TestCase):
             self.assertTrue(result.ok)
             self.assertEqual(["OperationStarted", "OperationCompleted"], ordered[:2])
             automation.shutdown()
+
+
+class AutomationWorkflowSerializationTests(TestCase):
+    def test_builtin_commands_do_not_overlap_on_shared_workflow(self) -> None:
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            workspace = WorkspaceManager(root / "ws.json")
+            workspace.load()
+            automation = AutomationService(
+                _service(),
+                workspace=workspace,
+                max_workers=2,
+            )
+            session = automation.create_session()
+            first_started = threading.Event()
+            second_started = threading.Event()
+            release_first = threading.Event()
+            calls = {"count": 0}
+            calls_lock = threading.Lock()
+
+            def controlled_handler(_session, _params):  # type: ignore[no-untyped-def]
+                with calls_lock:
+                    index = calls["count"]
+                    calls["count"] += 1
+                if index == 0:
+                    first_started.set()
+                    release_first.wait(timeout=5.0)
+                else:
+                    second_started.set()
+                return {"index": index}
+
+            automation.command_registry.register_builtin(
+                "load_image",
+                controlled_handler,
+            )
+            try:
+                first = automation.submit(session.session_id, "load_image", {})
+                self.assertTrue(first_started.wait(timeout=5.0))
+                second = automation.submit(session.session_id, "load_image", {})
+
+                self.assertFalse(second_started.wait(timeout=0.1))
+                queued = automation.query(second.operation_id)
+                assert queued is not None
+                self.assertEqual("queued", queued.status)
+                release_first.set()
+
+                first_result = automation.wait(first.operation_id, timeout_seconds=5.0)
+                second_result = automation.wait(second.operation_id, timeout_seconds=5.0)
+                self.assertTrue(first_result.ok)
+                self.assertTrue(second_result.ok)
+                self.assertEqual(0, first_result.payload["index"])
+                self.assertEqual(1, second_result.payload["index"])
+            finally:
+                release_first.set()
+                automation.shutdown()
 
 
 class AutomationBatchTests(TestCase):
@@ -214,6 +269,63 @@ class AutomationBatchTests(TestCase):
             self.assertEqual(2, result.payload["statistics"]["completed"])
             self.assertGreaterEqual(events.count("BatchChanged"), 2)
             automation.shutdown()
+
+    def test_interactive_batch_accepts_serialized_selection_and_confirmation(self) -> None:
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            image = root / "interactive.png"
+            image.write_bytes(_png_bytes())
+            workspace = WorkspaceManager(root / "ws.json")
+            workspace.load()
+            workflow = _service()
+            batch = BatchManager(workflow, workspace=workspace)
+            automation = AutomationService(
+                workflow,
+                workspace=workspace,
+                batch_manager=batch,
+                max_workers=2,
+            )
+            session = automation.create_session()
+            operation = automation.submit(
+                session.session_id,
+                "batch_execute",
+                {
+                    "image_paths": [str(image)],
+                    "intent": _intent(),
+                    "confirmation_mode": "interactive",
+                },
+            )
+            try:
+                deadline = time.monotonic() + 5.0
+                while time.monotonic() < deadline and not batch.is_awaiting_confirmation:
+                    time.sleep(0.01)
+                self.assertTrue(batch.is_awaiting_confirmation)
+
+                candidate_set = workflow.get_active_candidate_set()
+                assert candidate_set is not None
+                candidate_id = str(candidate_set.candidates[0].id)
+                selected = automation.execute(
+                    session.session_id,
+                    "select_candidate",
+                    {"candidate_id": candidate_id},
+                    timeout_seconds=5.0,
+                )
+                self.assertTrue(selected.ok, selected.error_message)
+                confirmed = automation.execute(
+                    session.session_id,
+                    "confirm_candidate",
+                    {},
+                    timeout_seconds=5.0,
+                )
+                self.assertTrue(confirmed.ok, confirmed.error_message)
+
+                result = automation.wait(operation.operation_id, timeout_seconds=5.0)
+                self.assertTrue(result.ok, result.error_message)
+                self.assertEqual("completed", result.payload["status"])
+                self.assertEqual(1, result.payload["statistics"]["completed"])
+            finally:
+                automation.cancel(operation.operation_id)
+                automation.shutdown()
 
 
 class AutomationWorkspaceTests(TestCase):

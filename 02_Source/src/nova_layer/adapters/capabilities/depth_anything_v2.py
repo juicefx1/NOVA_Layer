@@ -187,7 +187,7 @@ def build_dav2_small_model() -> DepthTorchModule:
         DepthAnythingV2,
     )
 
-    model = DepthAnythingV2(
+    model = DepthAnythingV2(  # type: ignore[no-untyped-call]
         encoder=DAV2_SMALL_ENCODER,
         features=DAV2_SMALL_FEATURES,
         out_channels=list(DAV2_SMALL_OUT_CHANNELS),

@@ -17,7 +17,7 @@ from nova_layer.adapters.color.display_transform import (
 )
 from nova_layer.adapters.color.exposure_transform import ExposureTransform
 from nova_layer.adapters.media.image_sequence_reader import ImageSequenceReader
-from nova_layer.app.project_controller import ProjectController
+from nova_layer.app.project_controller import ProjectController, ProjectSaveOutcome
 from nova_layer.domain.models import (
     ArtistIntent,
     BoundingRegion,
@@ -40,7 +40,9 @@ def _png_sequence(tmp_path: Path, frames: int = 5) -> Path:
     return seq
 
 
-def _controller(tmp_path: Path, fake: FakeDepthAnalysisCapability | None = None) -> ProjectController:
+def _controller(
+    tmp_path: Path, fake: FakeDepthAnalysisCapability | None = None
+) -> ProjectController:
     capability = fake if fake is not None else FakeDepthAnalysisCapability()
     reader = ImageSequenceReader()
     controller = ProjectController(
@@ -216,6 +218,113 @@ def test_media_change_clears_cache_display_keeps(
     assert controller.depth_cache_stats is not None
     assert controller.depth_cache_stats.count == 0
     assert fake.call_count == before
+
+
+def _seed_depth_guidance(
+    controller: ProjectController,
+    qtbot: object,
+) -> tuple[DepthFrame, object, object]:
+    shot = controller.active_shot
+    assert shot is not None
+    master_frame = int(shot.master_frame)
+    assert controller.request_frame(master_frame)
+    with qtbot.waitSignal(controller.depth_analysis_ready, timeout=5000):  # type: ignore[attr-defined]
+        assert controller.start_depth_analysis(master_frame)
+    depth_frame = controller.last_depth_frame
+    assert depth_frame is not None
+    depth_region = controller.select_depth_region(x=8, y=6, tolerance=0.2)
+    assert depth_region is not None
+    assert controller.apply_depth_region_as_guidance()
+    proposal = controller.last_depth_guidance
+    assert proposal is not None
+    assert controller.depth_guidance_point_keys
+    assert controller.depth_bbox_owned
+    stats = controller.depth_cache_stats
+    assert stats is not None and stats.count == 1
+    return depth_frame, depth_region, proposal
+
+
+def test_master_change_clears_depth_session_once_but_range_change_preserves_it(
+    tmp_path: Path,
+    qtbot: object,
+) -> None:
+    controller = _controller(tmp_path)
+    assert controller.import_media(_png_sequence(tmp_path)) is not None
+    shot = controller.active_shot
+    assert shot is not None
+    depth_frame, depth_region, proposal = _seed_depth_guidance(controller, qtbot)
+    owned_keys = controller.depth_guidance_point_keys
+    intent_before = shot.smart_layers[0].artist_intent.model_copy(deep=True)
+    guidance_cleared: list[bool] = []
+    region_cleared: list[bool] = []
+    controller.depth_guidance_cleared.connect(lambda: guidance_cleared.append(True))
+    controller.depth_region_cleared.connect(lambda: region_cleared.append(True))
+
+    # A range edit remains bound to the same master frame, so its Depth session
+    # and cache provenance remain valid.
+    assert controller.update_shot_selection(1, 3, shot.master_frame)
+    assert controller.last_depth_frame is depth_frame
+    assert controller.last_depth_region is depth_region
+    assert controller.last_depth_guidance is proposal
+    assert controller.depth_guidance_point_keys == owned_keys
+    assert controller.depth_bbox_owned
+    stats = controller.depth_cache_stats
+    assert stats is not None and stats.count == 1
+    assert guidance_cleared == []
+    assert region_cleared == []
+
+    # A committed master edit invalidates every session-only value derived from
+    # the old frame, while the persisted Artist Guidance is retained as manual.
+    assert controller.update_shot_selection(1, 3, 1)
+    assert controller.last_depth_frame is None
+    assert controller.last_depth_region is None
+    assert controller.last_depth_guidance is None
+    assert not controller.depth_guidance_point_keys
+    assert not controller.depth_bbox_owned
+    stats = controller.depth_cache_stats
+    assert stats is not None and stats.count == 0
+    assert guidance_cleared == [True]
+    assert region_cleared == [True]
+    updated = controller.active_shot
+    assert updated is not None
+    assert updated.smart_layers[0].artist_intent.points == intent_before.points
+    assert updated.smart_layers[0].artist_intent.bounding_region == intent_before.bounding_region
+
+
+def test_failed_master_change_keeps_depth_session(
+    tmp_path: Path,
+    qtbot: object,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    controller = _controller(tmp_path)
+    assert controller.import_media(_png_sequence(tmp_path)) is not None
+    shot = controller.active_shot
+    assert shot is not None
+    depth_frame, depth_region, proposal = _seed_depth_guidance(controller, qtbot)
+    owned_keys = controller.depth_guidance_point_keys
+    cache_count = controller.depth_cache_stats.count  # type: ignore[union-attr]
+    guidance_cleared: list[bool] = []
+    controller.depth_guidance_cleared.connect(lambda: guidance_cleared.append(True))
+    monkeypatch.setattr(
+        controller,
+        "_save_current",
+        lambda **_kwargs: ProjectSaveOutcome(
+            False,
+            error_message="simulated save failure",
+        ),
+    )
+
+    assert not controller.update_shot_selection(0, 4, 1)
+    assert controller.active_shot is not None
+    assert controller.active_shot.master_frame == shot.master_frame
+    assert controller.last_depth_frame is depth_frame
+    assert controller.last_depth_region is depth_region
+    assert controller.last_depth_guidance is proposal
+    assert controller.depth_guidance_point_keys == owned_keys
+    assert controller.depth_bbox_owned
+    stats = controller.depth_cache_stats
+    assert stats is not None and stats.count == cache_count
+    assert guidance_cleared == []
 
 
 def test_shutdown_cancels_depth(

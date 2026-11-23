@@ -320,20 +320,23 @@ class ExtractionWorkflowTests(TestCase):
         service.wait_operation(first)
         package = Path(self._tmp.name) / "proj.nova"
         service.save_project(package)
+        service.shutdown()
         loaded = ObjectWorkflowService(
             store=JsonProjectStore(),
             inference=MockCoreInferenceEngine(),
             extraction=MockPrecisionExtractionEngine(),
         )
-        project = loaded.load_project(package)
-        self.assertEqual(WorkflowState.EXTRACTION_READY, project.workflow_state)
-        extraction = next(
-            item
-            for item in project.extraction_results
-            if item.id == project.active_extraction_result_id
-        )
-        self.assertEqual(LOCAL_PROVIDER_ID, extraction.provider_id)
-        executor.shutdown(wait=True)
+        try:
+            project = loaded.load_project(package)
+            self.assertEqual(WorkflowState.EXTRACTION_READY, project.workflow_state)
+            extraction = next(
+                item
+                for item in project.extraction_results
+                if item.id == project.active_extraction_result_id
+            )
+            self.assertEqual(LOCAL_PROVIDER_ID, extraction.provider_id)
+        finally:
+            loaded.shutdown()
 
 
 class ExtractionControllerTests(TestCase):
