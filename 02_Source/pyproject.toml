@@ -38,6 +38,7 @@ nova-depth-pose-export = "nova_layer.depth_pose_dataset:main"
 nova-depth-pose-compare = "nova_layer.depth_pose_comparison:main"
 nova-depth-pose-smoke = "nova_layer.depth_pose_smoke:main"
 nova-export-render = "nova_layer.export_render:main"
+nova-nuke-script = "nova_layer.host.nuke_plugin.nova_nuke:main"
 nova-host-session = "nova_layer.host_session:main"
 
 [project.optional-dependencies]
@@ -148,6 +149,8 @@ line-length = 100
 # Depth-Anything-V2 / DINOv2 copies under adapters/capabilities/_vendor are
 # upstream Apache-2.0 source. Do not restyle them as first-party NOVA code.
 extend-exclude = ["src/nova_layer/adapters/capabilities/_vendor"]
+# The Nuke plug-in runs inside Nuke's own interpreter (Python 3.7+).
+per-file-target-version = { "src/nova_layer/host/nuke_plugin/*.py" = "py37" }
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
@@ -157,6 +160,12 @@ python_version = "3.12"
 strict = true
 files = ["src/nova_layer"]
 exclude = ["src/nova_layer/adapters/capabilities/_vendor/"]
+
+[[tool.mypy.overrides]]
+# Standard-library-only Nuke plug-in; Nuke's API has no type stubs.
+module = ["nova_layer.host.nuke_plugin.*", "nuke"]
+ignore_errors = true
+ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
 module = ["Imath", "OpenEXR", "OpenImageIO", "PyOpenColorIO"]

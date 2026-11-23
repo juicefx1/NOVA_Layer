@@ -94,11 +94,12 @@ Implemented:
 - Deterministic Depth/Pose smoke suite without real footage
 - Production Smart Layer export as PNG sequence, OpenEXR half-float RGBA, and RGBA QuickTime
 - Headless host-session foundation (`nova-host-session`) for future DCC adapters
+- Nuke import plug-in and `nova-nuke-script`: Read → Premult → Merge-over-plate node trees from verified Smart Layer exports, with provenance knobs
 - Production-ready maturity promotion after validated frames and Smart Layer renders
 
 Not yet implemented:
 
-- Full host DCC plug-ins (Nuke / After Effects / Resolve UI panels)
+- Full host DCC plug-ins (After Effects / Resolve panels; Nuke has import only, no round-trip)
 
 In progress:
 
@@ -145,6 +146,7 @@ Editable installation provides these official commands:
 - `nova-depth-pose-compare`
 - `nova-depth-pose-smoke`
 - `nova-export-render`
+- `nova-nuke-script`
 - `nova-host-session`
 
 The Hatch metadata explicitly permits the pinned SAM-2 Git reference in the optional AI group,

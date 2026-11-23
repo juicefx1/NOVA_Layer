@@ -61,11 +61,14 @@ class NukeHostAdapter(HostAdapter):
                 {"label": "Relink Source Media…", "command": "relink"},
                 {"label": "Promote Production Ready", "command": "promote_production_ready"},
                 {"label": "Export Smart Layer Render…", "command": "export_render"},
+                {"label": "Import Smart Layer Export…", "command": "import_export"},
             ],
             "note": (
-                "Wire each action to nuke.getFilename / nuke.message inside a Nuke-side "
-                "bootstrap that constructs NukeHostAdapter()."
+                "Import runs inside Nuke from nova_layer/host/nuke_plugin (add it to "
+                "NUKE_PATH); project actions use a Nuke-side bootstrap that constructs "
+                "NukeHostAdapter()."
             ),
+            "plugin_directory": "nova_layer/host/nuke_plugin",
             "error_type": HostSessionError.__name__,
         }
 
