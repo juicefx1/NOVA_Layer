@@ -2,6 +2,9 @@
 03_AI/models/*.pt
 03_AI/models/*.pth
 03_AI/models/*.safetensors
+03_AI/models/**/*.onnx
+03_AI/models/**/*.part
+03_AI/models/**/*.log
 
 # Python development artifacts
 02_Source/.venv/
