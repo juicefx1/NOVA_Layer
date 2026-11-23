@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import json
 from pathlib import Path
+from uuid import UUID
 
 from nova_layer.adapters.media.image_sequence_reader import (
     ImageSequenceReader,
@@ -11,12 +12,15 @@ from nova_layer.adapters.media.image_sequence_reader import (
 )
 from nova_layer.adapters.media.media_reader_factory import MediaReaderFactory
 from nova_layer.adapters.persistence.json_store import JsonProjectStore
-from nova_layer.adapters.persistence.mask_store import PngMaskStore
+from nova_layer.adapters.persistence.project_package_lease import (
+    ProjectPackageLease,
+    ProjectPackageLeaseError,
+    package_lease_scope,
+)
 from nova_layer.adapters.persistence.safe_paths import (
     UnsafePackagePathError,
     resolve_within_root,
 )
-from nova_layer.app.frame_decode_service import FrameDecodeService
 from nova_layer.export.smart_layer import (
     FORMAT_LABELS,
     ExportFormat,
@@ -32,17 +36,62 @@ def export_render_from_project(
     version: int | None = None,
     format: ExportFormat = ExportFormat.PNG_SEQUENCE,
     layer_index: int = 0,
+    shot_id: UUID | None = None,
+    layer_id: UUID | None = None,
+    lease: ProjectPackageLease | None = None,
+) -> Path:
+    try:
+        with package_lease_scope(package_path, lease) as active_lease:
+            return _export_render_from_project_locked(
+                package_path,
+                destination_directory,
+                version=version,
+                format=format,
+                layer_index=layer_index,
+                shot_id=shot_id,
+                layer_id=layer_id,
+                lease=active_lease,
+            )
+    except ProjectPackageLeaseError as exc:
+        raise SmartLayerExportError(str(exc)) from exc
+
+
+def _export_render_from_project_locked(
+    package_path: Path,
+    destination_directory: Path,
+    *,
+    version: int | None,
+    format: ExportFormat,
+    layer_index: int,
+    shot_id: UUID | None,
+    layer_id: UUID | None,
+    lease: ProjectPackageLease,
 ) -> Path:
     store = JsonProjectStore()
-    project = store.load(package_path)
-    if not project.sequences or not project.sequences[0].shots:
-        raise SmartLayerExportError("Project does not contain a Shot.")
-    shot = project.sequences[0].shots[0]
-    if not shot.smart_layers:
-        raise SmartLayerExportError("Project does not contain a Smart Layer.")
-    if layer_index < 0 or layer_index >= len(shot.smart_layers):
-        raise SmartLayerExportError(f"Smart Layer index is out of range: {layer_index}")
-    layer = shot.smart_layers[layer_index]
+    project = store.load(package_path, lease=lease)
+    if (shot_id is None) != (layer_id is None):
+        raise SmartLayerExportError("Provide both shot_id and layer_id for targeted export.")
+    if shot_id is not None and layer_id is not None:
+        shots = [
+            shot for sequence in project.sequences for shot in sequence.shots
+            if shot.id == shot_id
+        ]
+        if len(shots) != 1:
+            raise SmartLayerExportError("Requested shot is missing or ambiguous.")
+        shot = shots[0]
+        layers = [layer for layer in shot.smart_layers if layer.id == layer_id]
+        if len(layers) != 1:
+            raise SmartLayerExportError("Requested Smart Layer is missing or ambiguous.")
+        layer = layers[0]
+    else:
+        if not project.sequences or not project.sequences[0].shots:
+            raise SmartLayerExportError("Project does not contain a Shot.")
+        shot = project.sequences[0].shots[0]
+        if not shot.smart_layers:
+            raise SmartLayerExportError("Project does not contain a Smart Layer.")
+        if layer_index < 0 or layer_index >= len(shot.smart_layers):
+            raise SmartLayerExportError(f"Smart Layer index is out of range: {layer_index}")
+        layer = shot.smart_layers[layer_index]
     if not layer.renders:
         raise SmartLayerExportError("Smart Layer has no render versions to export.")
     render = (
@@ -80,6 +129,9 @@ def export_render_from_project(
     )
     scene_kwargs: dict[str, object] = {}
     if format is ExportFormat.SCENE_OPENEXR_SEQUENCE:
+        from nova_layer.adapters.persistence.mask_store import PngMaskStore
+        from nova_layer.app.frame_decode_service import FrameDecodeService
+
         if shot.media.source_path is None:
             raise SmartLayerExportError(
                 "True Scene export requires an EXR image sequence and OpenImageIO."
@@ -145,6 +197,8 @@ def main() -> int:
         help="Production export format",
     )
     parser.add_argument("--layer-index", type=int, default=0)
+    parser.add_argument("--shot-id", type=UUID)
+    parser.add_argument("--layer-id", type=UUID)
     args = parser.parse_args()
     export_format = ExportFormat(args.format)
     path = export_render_from_project(
@@ -153,6 +207,8 @@ def main() -> int:
         version=args.version,
         format=export_format,
         layer_index=args.layer_index,
+        shot_id=args.shot_id,
+        layer_id=args.layer_id,
     )
     manifest = json.loads((path / "manifest.json").read_text(encoding="utf-8"))
     print(path)

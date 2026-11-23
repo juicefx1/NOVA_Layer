@@ -502,7 +502,8 @@ def test_unresolved_source_errors(
     # Override interpretation to None path: set display with empty becomes strip?
     # WorkingTransformIdentity interpretation from transform - " " stays as input_color_space.
     # resolve_working_source with tag None and interpretation " " -> normalize to None.
-    # session stores input_color_space as " " from diagnostics - _normalize in resolve strips to None.
+    # session stores input_color_space as " " from diagnostics;
+    # _normalize in resolve strips to None.
     with pytest.raises(MediaReadError, match="unresolved"):
         pipeline.read_frame(seq, 0)
 

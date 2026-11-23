@@ -90,8 +90,8 @@ class ExrHeaderWriteResult:
 def openexr_writer_available() -> bool:
     """Return True when OpenEXR + Imath can be imported for scene/look EXR write."""
     try:
-        import Imath  # type: ignore[import-untyped]
-        import OpenEXR  # type: ignore[import-not-found]
+        import Imath
+        import OpenEXR
     except ImportError:
         return False
     return OpenEXR is not None and Imath is not None
@@ -271,8 +271,8 @@ def write_scene_openexr_rgba(
     Chromaticities / adoptedNeutral are intentionally never written.
     """
     try:
-        import Imath  # type: ignore[import-untyped]
-        import OpenEXR  # type: ignore[import-not-found]
+        import Imath
+        import OpenEXR
     except ImportError as exc:  # pragma: no cover
         raise SceneExrError(
             "Scene OpenEXR export requires the optional desktop dependency `OpenEXR`."

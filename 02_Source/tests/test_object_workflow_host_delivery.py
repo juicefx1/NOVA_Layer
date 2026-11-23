@@ -133,7 +133,7 @@ class HostNamingTests(TestCase):
             extraction_provider="local.matting",
         )
         self.assertEqual(name, "My_Portrait_nova_g2_c1_local-matting.png")
-        self.assertEqual(sanitize_filename_component('a/b:c*d'), "a_b_c_d")
+        self.assertEqual(sanitize_filename_component("a/b:c*d"), "a_b_c_d")
 
     def test_unique_destination_suffix(self) -> None:
         with TemporaryDirectory() as tmp:
@@ -258,6 +258,65 @@ class FakeHostAdapterTests(TestCase):
 
 
 class HostApplicationDeliveryTests(TestCase):
+    def test_saved_project_rejects_filesystem_export_inside_package(self) -> None:
+        service = _service()
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = _png_source(root / "portrait.png")
+            _reach_extraction(service, source)
+            extraction = service.get_active_extraction_result()
+            assert extraction is not None
+            package = root / "project.nova"
+            service.save_project(package)
+            package_asset = package / extraction.relative_asset_path
+            original_asset = package_asset.read_bytes()
+            missing_child = package / "exports" / "new.png"
+
+            for destination in (package, package_asset, missing_child):
+                with self.assertRaises(ApplicationError) as caught:
+                    service.export_active_extraction(
+                        destination,
+                        allow_overwrite=True,
+                    )
+                self.assertEqual(
+                    "DESTINATION_INSIDE_PROJECT",
+                    caught.exception.code,
+                )
+
+            self.assertEqual(original_asset, package_asset.read_bytes())
+            self.assertFalse(missing_child.parent.exists())
+
+            sibling = root / "project.nova-export.png"
+            success = service.export_active_extraction(sibling)
+            self.assertEqual(sibling.resolve(), Path(success.output_reference))
+            self.assertTrue(sibling.is_file())
+
+    def test_loaded_project_rejects_filesystem_export_inside_package(self) -> None:
+        saved = _service()
+        loaded = _service()
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = _png_source(root / "portrait.png")
+            _reach_extraction(saved, source)
+            package = root / "loaded-project.nova"
+            saved.save_project(package)
+            saved.shutdown()
+
+            try:
+                loaded.load_project(package)
+                self.assertEqual(package.resolve(), loaded.active_package_path)
+                destination = package / "loaded-export.png"
+                with self.assertRaises(ApplicationError) as caught:
+                    loaded.export_active_extraction(destination)
+
+                self.assertEqual("DESTINATION_INSIDE_PROJECT", caught.exception.code)
+                self.assertFalse(destination.exists())
+
+                loaded.create_project("unsaved replacement")
+                self.assertIsNone(loaded.active_package_path)
+            finally:
+                loaded.shutdown()
+
     def test_export_uses_committed_extraction_not_browsed_generation(self) -> None:
         service = _service()
         with TemporaryDirectory() as tmp:
@@ -387,15 +446,19 @@ class HostApplicationDeliveryTests(TestCase):
             service.export_active_extraction(Path(tmp) / "x.png")
             package = Path(tmp) / "proj.nova"
             service.save_project(package)
+            service.shutdown()
             loaded = ObjectWorkflowService(
                 store=JsonProjectStore(),
                 inference=MockCoreInferenceEngine(),
                 extraction=MockPrecisionExtractionEngine(),
                 include_fake_host=True,
             )
-            project = loaded.load_project(package)
-            self.assertEqual(project.schema_version, "2.0")
-            self.assertTrue(loaded.can_export_active_extraction())
+            try:
+                project = loaded.load_project(package)
+                self.assertEqual(project.schema_version, "2.0")
+                self.assertTrue(loaded.can_export_active_extraction())
+            finally:
+                loaded.shutdown()
 
 
 class RevealAdapterUnitTests(TestCase):

@@ -7,7 +7,6 @@ from pathlib import Path
 from threading import Event
 from time import sleep
 
-import numpy as np
 import pytest
 from PySide6.QtCore import QCoreApplication
 
@@ -85,7 +84,10 @@ def test_sync_export_api_still_works(
 ) -> None:
     del qapp
     controller = ProjectController()
-    assert controller.create_project("SyncExport", (tmp_path / "proj").mkdir() or tmp_path / "proj") is not None
+    assert (
+        controller.create_project("SyncExport", (tmp_path / "proj").mkdir() or tmp_path / "proj")
+        is not None
+    )
     _attach_render(controller, frames=2)
     dest = tmp_path / "out"
     dest.mkdir()
@@ -113,7 +115,10 @@ def test_async_export_progress_and_completion(
     qtbot: object,
 ) -> None:
     controller = ProjectController()
-    assert controller.create_project("AsyncExport", (tmp_path / "proj").mkdir() or tmp_path / "proj") is not None
+    assert (
+        controller.create_project("AsyncExport", (tmp_path / "proj").mkdir() or tmp_path / "proj")
+        is not None
+    )
     _attach_render(controller, frames=3)
     dest = tmp_path / "out"
     dest.mkdir()
@@ -170,7 +175,10 @@ def test_duplicate_export_job_rejected(
     qtbot: object,
 ) -> None:
     controller = ProjectController()
-    assert controller.create_project("DupExport", (tmp_path / "proj").mkdir() or tmp_path / "proj") is not None
+    assert (
+        controller.create_project("DupExport", (tmp_path / "proj").mkdir() or tmp_path / "proj")
+        is not None
+    )
     _attach_render(controller)
     dest = tmp_path / "out"
     dest.mkdir()
@@ -198,7 +206,10 @@ def test_cancel_export_job(
     qtbot: object,
 ) -> None:
     controller = ProjectController()
-    assert controller.create_project("CancelExport", (tmp_path / "proj").mkdir() or tmp_path / "proj") is not None
+    assert (
+        controller.create_project("CancelExport", (tmp_path / "proj").mkdir() or tmp_path / "proj")
+        is not None
+    )
     _attach_render(controller)
     dest = tmp_path / "out"
     dest.mkdir()
@@ -236,7 +247,10 @@ def test_export_failure_emits_processing_failed(
     qtbot: object,
 ) -> None:
     controller = ProjectController()
-    assert controller.create_project("FailExport", (tmp_path / "proj").mkdir() or tmp_path / "proj") is not None
+    assert (
+        controller.create_project("FailExport", (tmp_path / "proj").mkdir() or tmp_path / "proj")
+        is not None
+    )
     _attach_render(controller)
     dest = tmp_path / "out"
     dest.mkdir()
@@ -258,7 +272,10 @@ def test_long_range_mock_smoke(
     qtbot: object,
 ) -> None:
     controller = ProjectController()
-    assert controller.create_project("LongExport", (tmp_path / "proj").mkdir() or tmp_path / "proj") is not None
+    assert (
+        controller.create_project("LongExport", (tmp_path / "proj").mkdir() or tmp_path / "proj")
+        is not None
+    )
     _attach_render(controller)
     dest = tmp_path / "out"
     dest.mkdir()
@@ -292,10 +309,10 @@ def test_cancel_reaches_scene_exporter_staging(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Direct sync cancel path still wipes staging (exporter contract)."""
+    from test_phase_10a_true_scene_export import _scene_package
+
     from nova_layer.adapters.persistence.mask_store import PngMaskStore
     from nova_layer.export.smart_layer import export_smart_layer_assets
-
-    from test_phase_10a_true_scene_export import _scene_package
 
     pytest.importorskip("OpenEXR")
     package, media, render, decoder, _ = _scene_package(tmp_path, monkeypatch, frames=6)
@@ -338,7 +355,10 @@ def test_preview_cache_untouched_during_mocked_export(
     qtbot: object,
 ) -> None:
     controller = ProjectController()
-    assert controller.create_project("CacheExport", (tmp_path / "proj").mkdir() or tmp_path / "proj") is not None
+    assert (
+        controller.create_project("CacheExport", (tmp_path / "proj").mkdir() or tmp_path / "proj")
+        is not None
+    )
     _attach_render(controller)
     dest = tmp_path / "out"
     dest.mkdir()
@@ -369,7 +389,9 @@ def test_concurrent_preview_request_during_export_smoke(
     """Export worker + GUI-thread event processing must not deadlock."""
     controller = ProjectController()
     assert (
-        controller.create_project("ConcurrentExport", (tmp_path / "proj").mkdir() or tmp_path / "proj")
+        controller.create_project(
+            "ConcurrentExport", (tmp_path / "proj").mkdir() or tmp_path / "proj"
+        )
         is not None
     )
     _attach_render(controller)
@@ -394,13 +416,17 @@ def test_concurrent_preview_request_during_export_smoke(
 
     monkeypatch.setattr(controller, "_execute_smart_layer_export", _execute)
 
-    def _on_progress(_name: str, current: int, _total: int, _message: str) -> None:
+    def _on_progress(_name: str, _current: int, _total: int, _message: str) -> None:
         # Mimic viewer/preview work on the GUI thread while export progress arrives.
         preview_hits["n"] += 1
         QCoreApplication.processEvents()
         _ = controller._frame_decoder.preview_cache_stats
-        if current >= 1:
-            gate.set()
+        # Release the worker after the first progress callback has exercised
+        # GUI-thread preview work. Waiting for ``current >= 1`` creates a
+        # circular two-second delay because the worker reports progress 1 only
+        # after this gate opens, which can exhaust the suite-level timeout on a
+        # busy runner.
+        gate.set()
 
     controller.processing_progress.connect(_on_progress)
     with qtbot.waitSignal(controller.smart_layer_export_ready, timeout=5000):  # type: ignore[attr-defined]
@@ -419,7 +445,9 @@ def test_shutdown_cancels_running_export(
 ) -> None:
     controller = ProjectController()
     assert (
-        controller.create_project("ShutdownExport", (tmp_path / "proj").mkdir() or tmp_path / "proj")
+        controller.create_project(
+            "ShutdownExport", (tmp_path / "proj").mkdir() or tmp_path / "proj"
+        )
         is not None
     )
     _attach_render(controller)

@@ -7,21 +7,25 @@ from enum import StrEnum
 from hashlib import sha256
 from pathlib import Path
 from shutil import copy2, rmtree
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
 import av
 import numpy as np
 from numpy.typing import NDArray
 
+from nova_layer.adapters.persistence.external_write_lease import (
+    ExternalWriteLeaseError,
+    external_write_lease_scope,
+)
 from nova_layer.adapters.persistence.safe_paths import (
     UnsafePackagePathError,
+    assert_path_outside_root,
     assert_path_within_root,
     resolve_within_root,
     sanitize_export_stem,
     sanitize_path_segment,
 )
-from nova_layer.app.frame_decode_service import FrameDecodeService
 from nova_layer.domain.models import SmartLayerRender
 from nova_layer.export.scene_exr import (
     SCENE_EXR_WRITER_VERSION,
@@ -33,6 +37,9 @@ from nova_layer.export.scene_exr import (
     write_scene_openexr_rgba,
 )
 from nova_layer.ports.media import MediaReadError
+
+if TYPE_CHECKING:
+    from nova_layer.app.frame_decode_service import FrameDecodeService
 
 
 class ExportFormat(StrEnum):
@@ -88,6 +95,15 @@ class SmartLayerExportError(RuntimeError):
     """Raised when a Smart Layer production export cannot be completed."""
 
 
+def _raise_if_cancelled(
+    should_cancel: Callable[[], bool],
+    *,
+    label: str = "Smart Layer",
+) -> None:
+    if should_cancel():
+        raise SmartLayerExportError(f"{label} export cancelled.")
+
+
 def _package_render_file(package_path: Path, image_reference: str) -> Path:
     try:
         return resolve_within_root(
@@ -127,8 +143,8 @@ def load_rgba_png(path: Path) -> NDArray[np.uint8]:
 
 def write_openexr_rgba(path: Path, rgba: NDArray[np.uint8]) -> None:
     try:
-        import Imath  # type: ignore[import-untyped]
-        import OpenEXR  # type: ignore[import-not-found]
+        import Imath
+        import OpenEXR
     except ImportError as exc:  # pragma: no cover - exercised when desktop export extras missing
         raise SmartLayerExportError(
             "OpenEXR support requires the optional desktop dependency `OpenEXR`."
@@ -163,6 +179,7 @@ def write_rgba_mov(
     frames: Sequence[NDArray[np.uint8]],
     *,
     frame_rate: float,
+    should_cancel: Callable[[], bool] | None = None,
 ) -> None:
     if not frames:
         raise SmartLayerExportError("RGBA movie export requires at least one frame.")
@@ -171,6 +188,8 @@ def write_rgba_mov(
         raise SmartLayerExportError("RGBA movie export requires four-channel frames.")
     if any(frame.shape != (height, width, 4) or frame.dtype != np.uint8 for frame in frames):
         raise SmartLayerExportError("All movie frames must share RGBA uint8 dimensions.")
+    cancel = should_cancel or (lambda: False)
+    _raise_if_cancelled(cancel)
     rate = max(1, int(round(frame_rate))) if frame_rate >= 1 else 1
     with av.open(str(path), mode="w", format="mov") as container:
         stream = container.add_stream("qtrle", rate=rate)
@@ -178,10 +197,12 @@ def write_rgba_mov(
         stream.height = height
         stream.pix_fmt = "argb"
         for rgba in frames:
+            _raise_if_cancelled(cancel)
             video_frame = av.VideoFrame.from_ndarray(np.ascontiguousarray(rgba), format="rgba")
             video_frame = video_frame.reformat(format="argb")
             for packet in stream.encode(video_frame):
                 container.mux(packet)
+        _raise_if_cancelled(cancel)
         for packet in stream.encode():
             container.mux(packet)
 
@@ -216,18 +237,79 @@ def export_smart_layer_assets(
     should_cancel: Callable[[], bool] | None = None,
     report_progress: Callable[[int, int, str], None] | None = None,
 ) -> SmartLayerExportResult:
-    if not destination_directory.is_dir():
-        raise SmartLayerExportError("Choose an existing export destination directory.")
     try:
-        destination_root = destination_directory.expanduser().resolve(strict=False)
+        destination_root = assert_path_outside_root(
+            package_path,
+            destination_directory,
+            label="Smart Layer export destination",
+        )
         safe_stem = sanitize_export_stem(export_stem)
     except (OSError, UnsafePackagePathError) as exc:
         raise SmartLayerExportError(f"Invalid export destination: {exc}") from exc
+    if not destination_root.is_dir():
+        raise SmartLayerExportError("Choose an existing export destination directory.")
     export_path = destination_root / safe_stem
     try:
         assert_path_within_root(destination_root, export_path, label="export path")
     except UnsafePackagePathError as exc:
         raise SmartLayerExportError(str(exc)) from exc
+    # Reject malformed or missing package references before creating the
+    # persistent external-output lock marker. The files are resolved again
+    # while exporting because the caller's package lease remains authoritative.
+    if format is not ExportFormat.SCENE_OPENEXR_SEQUENCE:
+        for frame in render.frames:
+            _package_render_file(package_path, frame.image_reference)
+    try:
+        with external_write_lease_scope(export_path):
+            return _export_smart_layer_assets_locked(
+                package_path=package_path,
+                destination_root=destination_root,
+                export_path=export_path,
+                safe_stem=safe_stem,
+                render=render,
+                format=format,
+                project=project,
+                shot=shot,
+                smart_layer=smart_layer,
+                frame_rate=frame_rate,
+                color_policy=color_policy,
+                scene_media_path=scene_media_path,
+                scene_decoder=scene_decoder,
+                mask_loader=mask_loader,
+                media_fingerprint=media_fingerprint,
+                input_color_space=input_color_space,
+                config_path=config_path,
+                config_source=config_source,
+                should_cancel=should_cancel,
+                report_progress=report_progress,
+            )
+    except ExternalWriteLeaseError as exc:
+        raise SmartLayerExportError(str(exc)) from exc
+
+
+def _export_smart_layer_assets_locked(
+    *,
+    package_path: Path,
+    destination_root: Path,
+    export_path: Path,
+    safe_stem: str,
+    render: SmartLayerRender,
+    format: ExportFormat,
+    project: Mapping[str, Any],
+    shot: Mapping[str, Any],
+    smart_layer: Mapping[str, Any],
+    frame_rate: float,
+    color_policy: Mapping[str, Any] | None,
+    scene_media_path: Path | None,
+    scene_decoder: FrameDecodeService | None,
+    mask_loader: Callable[[str], NDArray[np.uint8]] | None,
+    media_fingerprint: str | None,
+    input_color_space: str | None,
+    config_path: str | None,
+    config_source: str | None,
+    should_cancel: Callable[[], bool] | None,
+    report_progress: Callable[[int, int, str], None] | None,
+) -> SmartLayerExportResult:
     if export_path.exists():
         raise SmartLayerExportError(f"Export destination already exists: {export_path}")
     staging_name = f".{safe_stem}.staging_{uuid4().hex}"
@@ -237,6 +319,8 @@ def export_smart_layer_assets(
         raise SmartLayerExportError(str(exc)) from exc
     try:
         staging_path.mkdir()
+        cancel = should_cancel or (lambda: False)
+        _raise_if_cancelled(cancel)
         exported_files: list[dict[str, Any]] = []
         scene_source_color_space: str | None = None
         scene_source_color_space_source: str | None = None
@@ -244,9 +328,11 @@ def export_smart_layer_assets(
         header_warnings: list[str] | None = None
         if format is ExportFormat.PNG_SEQUENCE:
             for frame in render.frames:
+                _raise_if_cancelled(cancel)
                 source = _package_render_file(package_path, frame.image_reference)
                 destination = _staging_child(staging_path, source.name)
                 copy2(source, destination)
+                _raise_if_cancelled(cancel)
                 exported_files.append(
                     {
                         "name": destination.name,
@@ -256,12 +342,13 @@ def export_smart_layer_assets(
                 )
         elif format is ExportFormat.OPENEXR_SEQUENCE:
             for frame in render.frames:
+                _raise_if_cancelled(cancel)
                 source = _package_render_file(package_path, frame.image_reference)
                 rgba = load_rgba_png(source)
-                destination = _staging_child(
-                    staging_path, f"frame_{frame.frame_number:06d}.exr"
-                )
+                _raise_if_cancelled(cancel)
+                destination = _staging_child(staging_path, f"frame_{frame.frame_number:06d}.exr")
                 write_openexr_rgba(destination, rgba)
+                _raise_if_cancelled(cancel)
                 exported_files.append(
                     {
                         "name": destination.name,
@@ -272,11 +359,19 @@ def export_smart_layer_assets(
         elif format is ExportFormat.RGBA_MOV:
             rgba_frames: list[NDArray[np.uint8]] = []
             for frame in render.frames:
+                _raise_if_cancelled(cancel)
                 source = _package_render_file(package_path, frame.image_reference)
                 rgba_frames.append(load_rgba_png(source))
+                _raise_if_cancelled(cancel)
             movie_name = f"{safe_stem}.mov"
             destination = _staging_child(staging_path, movie_name)
-            write_rgba_mov(destination, rgba_frames, frame_rate=frame_rate)
+            write_rgba_mov(
+                destination,
+                rgba_frames,
+                frame_rate=frame_rate,
+                should_cancel=cancel,
+            )
+            _raise_if_cancelled(cancel)
             exported_files.append(
                 {
                     "name": destination.name,
@@ -296,28 +391,23 @@ def export_smart_layer_assets(
                 mask_loader=mask_loader,
                 input_color_space=input_color_space,
                 media_fingerprint=media_fingerprint,
-                project_id=(
-                    str(project.get("id")) if project.get("id") is not None else None
-                ),
+                project_id=(str(project.get("id")) if project.get("id") is not None else None),
                 shot_id=str(shot.get("id")) if shot.get("id") is not None else None,
                 layer_id=(
-                    str(smart_layer.get("id"))
-                    if smart_layer.get("id") is not None
-                    else None
+                    str(smart_layer.get("id")) if smart_layer.get("id") is not None else None
                 ),
                 frame_rate=frame_rate,
-                should_cancel=should_cancel,
+                should_cancel=cancel,
                 report_progress=report_progress,
             )
             scene_source_color_space = scene_tags.get("source_color_space")
-            scene_source_color_space_source = scene_tags.get(
-                "source_color_space_source"
-            )
+            scene_source_color_space_source = scene_tags.get("source_color_space_source")
             header_skipped = scene_tags.get("header_metadata_skipped")
             header_warnings = scene_tags.get("header_metadata_warnings")
         else:  # pragma: no cover - StrEnum exhaustiveness guard
             raise SmartLayerExportError(f"Unsupported export format: {format}")
 
+        _raise_if_cancelled(cancel)
         manifest: dict[str, Any] = {
             "format": FORMAT_LABELS[format],
             "format_id": format.value,
@@ -336,9 +426,7 @@ def export_smart_layer_assets(
                 project_id=str(project.get("id")) if project.get("id") is not None else None,
                 shot_id=str(shot.get("id")) if shot.get("id") is not None else None,
                 layer_id=(
-                    str(smart_layer.get("id"))
-                    if smart_layer.get("id") is not None
-                    else None
+                    str(smart_layer.get("id")) if smart_layer.get("id") is not None else None
                 ),
                 source_render_version=int(render.version),
                 frame_start=int(render.frame_start),
@@ -373,6 +461,7 @@ def export_smart_layer_assets(
             json.dumps(manifest, indent=2, ensure_ascii=False) + "\n",
             encoding="utf-8",
         )
+        _raise_if_cancelled(cancel)
         staging_path.replace(export_path)
     except Exception:
         _safe_rmtree_within(destination_root, staging_path)
@@ -416,8 +505,7 @@ def _export_scene_openexr_sequence(
         )
     if not openexr_writer_available():
         raise SmartLayerExportError(
-            "True Scene export requires the optional desktop dependency `OpenEXR` "
-            "(writer)."
+            "True Scene export requires the optional desktop dependency `OpenEXR` (writer)."
         )
     if not render.frames:
         raise SmartLayerExportError("True Scene export requires render frames with masks.")
@@ -450,8 +538,7 @@ def _export_scene_openexr_sequence(
             ) from exc
         except Exception as exc:
             raise SmartLayerExportError(
-                "True Scene export failed decoding scene frame "
-                f"{frame.frame_number}: {exc}"
+                f"True Scene export failed decoding scene frame {frame.frame_number}: {exc}"
             ) from exc
 
         if header_template is None:
@@ -560,9 +647,7 @@ def _load_sidecar_color_policy(
             expect="file",
         )
         # Parent of a contained file is still under package (assert again).
-        parent = assert_path_within_root(
-            package_path, frame_path.parent, label="render directory"
-        )
+        parent = assert_path_within_root(package_path, frame_path.parent, label="render directory")
         path = resolve_within_root(parent, "color_policy.json", must_exist=False)
     except UnsafePackagePathError:
         return None

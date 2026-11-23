@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import inspect
+from dataclasses import FrozenInstanceError
 from pathlib import Path
 
 import numpy as np
@@ -194,7 +195,7 @@ def test_working_scene_frame_metadata() -> None:
 
 def test_working_scene_frame_immutable_and_mutation_policy() -> None:
     frame = _working_frame(Path("/tmp/a"))
-    with pytest.raises(Exception):
+    with pytest.raises(FrozenInstanceError):
         frame.width = 99  # type: ignore[misc]
     # Dataclass is frozen but ndarray buffer may still be writable; caches copy.
     assert frame.pixels.flags.writeable

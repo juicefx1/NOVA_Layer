@@ -780,7 +780,6 @@ def test_product_consumers_still_default_without_v2_request() -> None:
     assert "_get_sam_processing_frame" in text
     # Propagation/skeleton helpers must not mention SAM profile request wiring
     # beyond the shared SAM helper (v1 default still omits request via profile).
-    skeleton = ""
     for name in (
         "start_skeleton_retracking",
         "start_skeleton_fusion_detection",

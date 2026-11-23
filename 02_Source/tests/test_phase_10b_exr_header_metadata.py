@@ -7,6 +7,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from test_phase_10a_true_scene_export import _scene_package
 
 from nova_layer.adapters.persistence.mask_store import PngMaskStore
 from nova_layer.export.scene_exr import (
@@ -24,8 +25,6 @@ from nova_layer.export.smart_layer import (
     export_smart_layer_assets,
     write_openexr_rgba,
 )
-
-from test_phase_10a_true_scene_export import _scene_package
 
 
 def _sample_metadata(**overrides: object) -> SceneExrHeaderMetadata:
@@ -122,7 +121,7 @@ def test_serializer_utf8_stable_keys() -> None:
     attrs = build_openexr_header_attributes(
         _sample_metadata(source_color_space="선형-테스트")
     )
-    assert attrs["nova:sourceColorSpace"] == "선형-테스트".encode("utf-8")
+    assert attrs["nova:sourceColorSpace"] == "선형-테스트".encode()
     again = build_openexr_header_attributes(
         _sample_metadata(source_color_space="선형-테스트")
     )
@@ -208,7 +207,9 @@ def test_header_frame_number_differs_per_file(tmp_path: Path) -> None:
     assert _read_header(path1)["nova:frameNumber"] == 11
 
 
-def test_header_attr_failure_does_not_block_pixels(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_header_attr_failure_does_not_block_pixels(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     pytest.importorskip("OpenEXR")
     rgba = np.full((2, 2, 4), 0.25, dtype=np.float32)
 

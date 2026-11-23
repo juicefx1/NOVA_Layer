@@ -7,6 +7,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from test_phase_10a_true_scene_export import _fake_oiio, _scene_package
 
 from nova_layer.adapters.media.image_sequence_reader import ImageSequenceReader
 from nova_layer.adapters.persistence.mask_store import PngMaskStore
@@ -18,8 +19,6 @@ from nova_layer.export.smart_layer import (
     export_smart_layer_assets,
 )
 from nova_layer.ports.scene_frames import SceneFrame
-
-from test_phase_10a_true_scene_export import _fake_oiio, _scene_package
 
 
 def _mini_exr_media(tmp_path: Path, frames: int) -> Path:

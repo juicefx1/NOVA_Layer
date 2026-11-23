@@ -7,8 +7,9 @@ render frames and is copied into export manifests.
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any
 
 from nova_layer.adapters.color.display_transform import (
     DisplayTransformDiagnostics,

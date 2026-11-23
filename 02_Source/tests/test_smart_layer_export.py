@@ -6,10 +6,13 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+import nova_layer.export.smart_layer as smart_layer_export_module
 from nova_layer.adapters.persistence.preview_store import PngPreviewStore
+from nova_layer.adapters.persistence.project_package_lease import ProjectPackageLease
 from nova_layer.domain.models import ExtractionPreview, SmartLayerRender
 from nova_layer.export.smart_layer import (
     ExportFormat,
+    SmartLayerExportError,
     export_smart_layer_assets,
     load_rgba_png,
     write_openexr_rgba,
@@ -81,6 +84,137 @@ def test_rgba_mov_writes_quicktime_container(tmp_path: Path) -> None:
     assert path.stat().st_size > 0
 
 
+def test_rgba_mov_stops_when_cancelled_during_encoding(tmp_path: Path) -> None:
+    frames = [
+        np.full((8, 8, 4), fill_value=(180, 40, 90, 255), dtype=np.uint8),
+        np.full((8, 8, 4), fill_value=(20, 200, 40, 128), dtype=np.uint8),
+    ]
+    checks = {"count": 0}
+
+    def should_cancel() -> bool:
+        checks["count"] += 1
+        return checks["count"] >= 3
+
+    with pytest.raises(SmartLayerExportError, match="cancelled"):
+        write_rgba_mov(
+            tmp_path / "cancelled.mov",
+            frames,
+            frame_rate=24.0,
+            should_cancel=should_cancel,
+        )
+
+
+def test_png_export_cancellation_removes_staging_and_final_output(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    package, render = _write_rgba_package(tmp_path)
+    destination = tmp_path / "exports"
+    destination.mkdir()
+    cancelled = {"value": False}
+    real_copy2 = smart_layer_export_module.copy2
+
+    def copy_then_cancel(source: Path, target: Path) -> Path:
+        result = real_copy2(source, target)
+        cancelled["value"] = True
+        return result
+
+    monkeypatch.setattr(smart_layer_export_module, "copy2", copy_then_cancel)
+    stem = "cancelled_png"
+    with pytest.raises(SmartLayerExportError, match="cancelled"):
+        export_smart_layer_assets(
+            package_path=package,
+            destination_directory=destination,
+            export_stem=stem,
+            render=render,
+            format=ExportFormat.PNG_SEQUENCE,
+            project={"id": "p", "name": "Demo"},
+            shot={"id": "s", "name": "Shot"},
+            smart_layer={"id": "l", "name": "Layer"},
+            frame_rate=24.0,
+            should_cancel=lambda: cancelled["value"],
+        )
+
+    assert not (destination / stem).exists()
+    assert not list(destination.glob(f".{stem}.staging_*"))
+
+
+def test_export_rejects_busy_final_path_then_recovers(tmp_path: Path) -> None:
+    package, render = _write_rgba_package(tmp_path)
+    destination = tmp_path / "exports"
+    destination.mkdir()
+    stem = "shared_export"
+    blocker = ProjectPackageLease.acquire(destination / stem)
+    arguments = {
+        "package_path": package,
+        "destination_directory": destination,
+        "export_stem": stem,
+        "render": render,
+        "format": ExportFormat.PNG_SEQUENCE,
+        "project": {"id": "p", "name": "Demo"},
+        "shot": {"id": "s", "name": "Shot"},
+        "smart_layer": {"id": "l", "name": "Layer"},
+        "frame_rate": 24.0,
+    }
+
+    try:
+        with pytest.raises(SmartLayerExportError, match="already being written"):
+            export_smart_layer_assets(**arguments)  # type: ignore[arg-type]
+    finally:
+        assert blocker.release()
+
+    result = export_smart_layer_assets(**arguments)  # type: ignore[arg-type]
+    assert result.path == destination / stem
+
+
+def test_export_cancellation_after_manifest_prevents_final_commit(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    package, render = _write_rgba_package(tmp_path)
+    destination = tmp_path / "exports"
+    destination.mkdir()
+    cancelled = {"value": False}
+    real_write_text = Path.write_text
+
+    def write_then_cancel(
+        path: Path,
+        data: str,
+        encoding: str | None = None,
+        errors: str | None = None,
+        newline: str | None = None,
+    ) -> int:
+        written = real_write_text(
+            path,
+            data,
+            encoding=encoding,
+            errors=errors,
+            newline=newline,
+        )
+        if path.name == "manifest.json" and ".staging_" in path.parent.name:
+            cancelled["value"] = True
+        return written
+
+    monkeypatch.setattr(Path, "write_text", write_then_cancel)
+    stem = "late_cancel"
+    with pytest.raises(SmartLayerExportError, match="cancelled"):
+        export_smart_layer_assets(
+            package_path=package,
+            destination_directory=destination,
+            export_stem=stem,
+            render=render,
+            format=ExportFormat.PNG_SEQUENCE,
+            project={"id": "p", "name": "Demo"},
+            shot={"id": "s", "name": "Shot"},
+            smart_layer={"id": "l", "name": "Layer"},
+            frame_rate=24.0,
+            should_cancel=lambda: cancelled["value"],
+        )
+
+    assert not (destination / stem).exists()
+    assert not list(destination.glob(f".{stem}.staging_*"))
+
+
 def test_export_smart_layer_assets_all_formats(tmp_path: Path) -> None:
     pytest.importorskip("OpenEXR")
     package, render = _write_rgba_package(tmp_path)
@@ -101,9 +235,7 @@ def test_export_smart_layer_assets_all_formats(tmp_path: Path) -> None:
     exr = export_smart_layer_assets(
         export_stem="demo_exr", format=ExportFormat.OPENEXR_SEQUENCE, **common
     )
-    mov = export_smart_layer_assets(
-        export_stem="demo_mov", format=ExportFormat.RGBA_MOV, **common
-    )
+    mov = export_smart_layer_assets(export_stem="demo_mov", format=ExportFormat.RGBA_MOV, **common)
     assert len(list(png.path.glob("frame_*.png"))) == 3
     assert len(list(exr.path.glob("frame_*.exr"))) == 3
     assert list(mov.path.glob("*.mov"))
