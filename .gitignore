@@ -29,3 +29,15 @@ dist/
 
 # Generated test reports
 06_Test/reports/
+
+# Local virtual environments (repository root)
+.venv*/
+
+# Local footage / plates (large media, not source-controlled)
+04_Assets/
+
+# AI-generated scratch images
+generated_images/
+
+# Scratch project packages created at the documentation root
+00_Project/*.nova/

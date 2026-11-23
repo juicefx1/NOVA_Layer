@@ -9,6 +9,8 @@ jobs:
   offline:
     name: Ruff + offline pytest
     runs-on: ubuntu-latest
+    env:
+      QT_QPA_PLATFORM: offscreen
     defaults:
       run:
         working-directory: 02_Source
@@ -20,6 +22,12 @@ jobs:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: 02_Source/pyproject.toml
+
+      - name: Install Qt offscreen runtime libraries
+        working-directory: .
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libegl1 libgl1 libxkbcommon0 libdbus-1-3
 
       - name: Install package (core + desktop + dev)
         run: |
@@ -33,7 +41,6 @@ jobs:
         run: >
           python -m pytest
           -m "not real_model and not real_host"
-          --ignore=tests/ui
           --tb=short
 
       - name: Optional coverage (non-blocking summary)
@@ -42,7 +49,6 @@ jobs:
           python -m pip install "pytest-cov>=5,<7"
           python -m pytest \
             -m "not real_model and not real_host" \
-            --ignore=tests/ui \
             --cov=nova_layer.object_workflow \
             --cov-report=term-missing:skip-covered \
             --tb=line -q
