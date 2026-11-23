@@ -95,8 +95,8 @@ def test_display_transform_alias_is_legacy() -> None:
 
 
 def test_legacy_via_exposure_zero_matches_bare() -> None:
-    from nova_layer.adapters.color.exposure_transform import ExposureTransform
     from nova_layer.adapters.color.display_transform import ViewerDisplayTransform
+    from nova_layer.adapters.color.exposure_transform import ExposureTransform
 
     linear = np.full((2, 2, 3), 0.18, dtype=np.float32)
     bare = LegacyDisplayTransform().apply(linear)
@@ -108,8 +108,8 @@ def test_legacy_via_exposure_zero_matches_bare() -> None:
 
 
 def test_legacy_via_exposure_plus_one_brightens() -> None:
-    from nova_layer.adapters.color.exposure_transform import ExposureTransform
     from nova_layer.adapters.color.display_transform import ViewerDisplayTransform
+    from nova_layer.adapters.color.exposure_transform import ExposureTransform
 
     pixel = np.array([[[0.18, 0.18, 0.18]]], dtype=np.float32)
     base = ViewerDisplayTransform(

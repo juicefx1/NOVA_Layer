@@ -1,22 +1,40 @@
 from __future__ import annotations
 
+import copy
 import hashlib
+import logging
 import shutil
 import tempfile
 import threading
 import time
+import zlib
 from collections.abc import Callable
+from functools import wraps
 from pathlib import Path
-from typing import Any, Protocol, TypeVar
+from typing import Any, Concatenate, Protocol, TypeVar
 from uuid import UUID, uuid4
 
+from nova_layer.adapters.persistence.safe_paths import (
+    UnsafePackagePathError,
+    assert_path_outside_root,
+)
 from nova_layer.object_workflow.adapters.host_adapter_registry import (
     HostAdapterRegistry,
     build_default_host_adapter_registry,
 )
 from nova_layer.object_workflow.adapters.host_asset_validation import ValidatedExtractionAsset
-from nova_layer.object_workflow.adapters.image_codec import decode_rgb_image_bytes, write_rgba_png
+from nova_layer.object_workflow.adapters.image_codec import (
+    ImageCodecError,
+    decode_rgb_image_bytes,
+    decode_rgba_png_bytes,
+    write_rgba_png,
+)
+from nova_layer.object_workflow.adapters.json_project_store import (
+    canonicalize_project_asset_paths,
+    validate_relative_asset_path,
+)
 from nova_layer.object_workflow.adapters.mask_io import (
+    MaskIoError,
     read_binary_mask_png_bytes,
     write_binary_mask_png,
 )
@@ -101,10 +119,16 @@ from nova_layer.object_workflow.ports.precision_extraction import (
     PrecisionExtractionRequest,
     PrecisionExtractionSuccess,
 )
-from nova_layer.object_workflow.ports.project_store import ProjectStore, ProjectStoreError
+from nova_layer.object_workflow.ports.project_store import (
+    ProjectStore,
+    ProjectStoreError,
+    ProjectStoreSession,
+)
 from nova_layer.object_workflow.ports.provider_registry import ProviderCapabilities
 
 OperationEventHandler = Callable[[OperationProgress | OperationSnapshot], None]
+
+logger = logging.getLogger(__name__)
 
 _DEFAULT_INFERENCE_CAPABILITIES = ProviderCapabilities(
     supports_positive_point=True,
@@ -124,6 +148,24 @@ class _HasId(Protocol):
 
 
 TEntity = TypeVar("TEntity", bound=_HasId)
+
+
+def _serialized_mutation[**P, R](
+    method: Callable[Concatenate[ObjectWorkflowService, P], R],
+) -> Callable[Concatenate[ObjectWorkflowService, P], R]:
+    """Serialize public state mutations with async terminal commits."""
+
+    @wraps(method)
+    def wrapped(
+        service: ObjectWorkflowService,
+        /,
+        *args: P.args,
+        **kwargs: P.kwargs,
+    ) -> R:
+        with service._lock:
+            return method(service, *args, **kwargs)
+
+    return wrapped
 
 
 class ObjectWorkflowService:
@@ -152,6 +194,9 @@ class ObjectWorkflowService:
         self._event_handlers: list[OperationEventHandler] = []
         self._project: Project | None = None
         self._assets: dict[str, bytes] = {}
+        self._active_package_path: Path | None = None
+        self._project_store_session: ProjectStoreSession | None = None
+        self._retired_project_store_sessions: list[ProjectStoreSession] = []
         self._workspace = Path(tempfile.mkdtemp(prefix="nova_object_workflow_"))
         self._extraction_settings = ExtractionSettings()
         self._host_registry = host_registry or build_default_host_adapter_registry(
@@ -176,6 +221,11 @@ class ObjectWorkflowService:
         return self._workspace
 
     @property
+    def active_package_path(self) -> Path | None:
+        """Canonical saved/loaded package protected from filesystem exports."""
+        return self._active_package_path
+
+    @property
     def inference_capabilities(self) -> ProviderCapabilities:
         return self._inference_capabilities
 
@@ -193,6 +243,7 @@ class ObjectWorkflowService:
         """Release executor threads, GPU sessions, and temporary workspace files."""
         with self._lock:
             if self._shut_down:
+                self._release_all_project_store_sessions_locked()
                 return
             self._shut_down = True
             running = self._find_running_operation()
@@ -222,18 +273,29 @@ class ObjectWorkflowService:
                 shutil.rmtree(self._workspace, ignore_errors=True)
         except Exception:  # noqa: BLE001
             pass
+        with self._lock:
+            self._release_all_project_store_sessions_locked()
 
     def add_operation_event_handler(self, handler: OperationEventHandler) -> None:
         self._event_handlers.append(handler)
 
     def create_project(self, name: str) -> Project:
-        project = Project(name=name)
-        apply_derived_workflow_state(project)
-        self._project = project
-        self._assets = {}
-        self._reset_delivery_state()
-        return project
+        with self._lock:
+            self._reject_if_busy()
+            self._retry_retired_project_store_sessions_locked()
+            project = Project(name=name)
+            apply_derived_workflow_state(project)
+            current_session = self._project_store_session
+            self._project_store_session = None
+            if current_session is not None and not self._close_store_session(current_session):
+                self._retain_retired_store_session(current_session)
+            self._project = project
+            self._assets = {}
+            self._active_package_path = None
+            self._reset_delivery_state()
+            return project
 
+    @_serialized_mutation
     def load_source(self, path: str | Path) -> SourceImage:
         project = self._require_project()
         source_path = Path(path)
@@ -288,6 +350,7 @@ class ObjectWorkflowService:
             self._finish_operation(operation, OperationStatus.FAILED, str(exc))
             raise ApplicationError("LOAD_SOURCE_FAILED", str(exc)) from exc
 
+    @_serialized_mutation
     def create_artist_intent(self, instruction: dict[str, Any] | IntentInstruction) -> ArtistIntent:
         project = self._require_project()
         if project.active_intent_id is not None:
@@ -318,6 +381,7 @@ class ObjectWorkflowService:
         project.touch()
         return intent
 
+    @_serialized_mutation
     def update_artist_intent(self, instruction: dict[str, Any] | IntentInstruction) -> ArtistIntent:
         project = self._require_project()
         if project.active_intent_id is None:
@@ -369,6 +433,8 @@ class ObjectWorkflowService:
             intent = self._active_intent(project)
             # Capability checks happen before OperationRecord creation.
             self._validate_intent_against_provider(intent.instruction)
+            source_snapshot = source.model_dump(mode="json")
+            intent_instruction = intent.instruction.model_copy(deep=True)
             bound_inference = self._inference
             operation = self._begin_operation(
                 "generate_hypothesis",
@@ -390,7 +456,8 @@ class ObjectWorkflowService:
                 source_height=source.height,
                 media_type=source.media_type,
                 content_fingerprint=source.content_fingerprint,
-                intent_instruction=intent.instruction,
+                source_snapshot=source_snapshot,
+                intent_instruction=intent_instruction,
                 source_image_id=str(source.id),
                 intent_id=str(intent.id),
                 intent_revision=intent.revision,
@@ -424,9 +491,7 @@ class ObjectWorkflowService:
                     "confirmed_object_id": str(binding["confirmed_object_id"]),
                     "source_image_id": str(binding["source_image_id"]),
                     "confirmed_generation_id": _uuid_str(binding["confirmed_generation_id"]),
-                    "confirmed_candidate_set_id": _uuid_str(
-                        binding["confirmed_candidate_set_id"]
-                    ),
+                    "confirmed_candidate_set_id": _uuid_str(binding["confirmed_candidate_set_id"]),
                     "confirmed_candidate_id": _uuid_str(binding["confirmed_candidate_id"]),
                     "confirmed_hypothesis_id": str(binding["confirmed_hypothesis_id"]),
                     "mask_relative_path": binding["mask_relative_path"],
@@ -453,6 +518,7 @@ class ObjectWorkflowService:
                 mask_provider_id=binding["mask_provider_id"],
                 mask_provider_version=binding["mask_provider_version"],
                 mask_relative_path=binding["mask_relative_path"],
+                binding_snapshot=binding["binding_snapshot"],
                 settings=snapshot,
             )
             operation_id = operation.id
@@ -531,6 +597,7 @@ class ObjectWorkflowService:
         """Generate candidates (does not auto-select a hypothesis)."""
         return self.generate_candidates()
 
+    @_serialized_mutation
     def select_candidate(self, candidate_id: UUID | str) -> ObjectHypothesis:
         """Activate a candidate as the active ObjectHypothesis without calling the provider."""
         project = self._require_project()
@@ -551,10 +618,7 @@ class ObjectWorkflowService:
             )
 
         # No-op when the requested candidate is already the committed active selection.
-        if (
-            current.active_candidate_id == target_id
-            and project.active_hypothesis_id is not None
-        ):
+        if current.active_candidate_id == target_id and project.active_hypothesis_id is not None:
             active_hyp = self._require_entity(
                 project.hypotheses,
                 project.active_hypothesis_id,
@@ -680,6 +744,7 @@ class ObjectWorkflowService:
             return candidate_set.candidates[0].id
         return candidate_set.candidates[index - 1].id
 
+    @_serialized_mutation
     def clear_candidate_set(self) -> None:
         project = self._require_project()
         self._reject_if_busy()
@@ -719,6 +784,7 @@ class ObjectWorkflowService:
     ) -> ExtractionResult:
         return self.generate_extraction(settings)
 
+    @_serialized_mutation
     def set_extraction_settings(
         self,
         settings: ExtractionSettings | dict[str, Any],
@@ -842,13 +908,45 @@ class ObjectWorkflowService:
         destination: str | Path,
         *,
         allow_overwrite: bool = False,
+        protected_package_path: str | Path | None = None,
     ) -> HostDeliverySuccess:
         return self._run_delivery(
             adapter_id="filesystem",
             action="export_copy",
             destination=str(Path(destination)),
             allow_overwrite=allow_overwrite,
+            protected_package_path=protected_package_path,
         )
+
+    def validate_export_destination(
+        self,
+        destination: str | Path,
+        *,
+        protected_package_path: str | Path | None = None,
+    ) -> Path:
+        """Reject filesystem export paths that could modify the active package."""
+        target = Path(destination)
+        protected_roots = [
+            path
+            for path in (
+                self._active_package_path,
+                (None if protected_package_path is None else Path(protected_package_path)),
+            )
+            if path is not None
+        ]
+        if not protected_roots:
+            return target
+        validated = target
+        for package_path in protected_roots:
+            try:
+                validated = assert_path_outside_root(
+                    package_path,
+                    target,
+                    label="Object Workflow export destination",
+                )
+            except UnsafePackagePathError as exc:
+                raise ApplicationError("DESTINATION_INSIDE_PROJECT", str(exc)) from exc
+        return validated
 
     def reveal_active_extraction(self) -> HostDeliverySuccess:
         validated = validate_committed_extraction_asset(
@@ -980,6 +1078,7 @@ class ObjectWorkflowService:
         destination: str | None,
         allow_overwrite: bool,
         skip_asset_revalidation: ValidatedExtractionAsset | None = None,
+        protected_package_path: str | Path | None = None,
     ) -> HostDeliverySuccess:
         project = self._require_project()
         if self._delivery_busy:
@@ -1004,6 +1103,13 @@ class ObjectWorkflowService:
                 raise ApplicationError(
                     "UNSUPPORTED_HOST_ACTION",
                     f"adapter {adapter_id!r} does not support action {action!r}",
+                )
+            if adapter_id == "filesystem" and action == "export_copy" and destination:
+                destination = str(
+                    self.validate_export_destination(
+                        destination,
+                        protected_package_path=protected_package_path,
+                    )
                 )
             request = build_host_delivery_request(
                 project=project,
@@ -1041,13 +1147,12 @@ class ObjectWorkflowService:
         """Start a new Generate using the current ArtistIntent (same as generate)."""
         return self.start_generate_hypothesis()
 
+    @_serialized_mutation
     def reject_generation(self, generation_id: UUID | None = None) -> GenerationRecord:
         project = self._require_project()
         self._reject_if_busy()
         target_id = (
-            project.active_generation_id
-            if generation_id is None
-            else UUID(str(generation_id))
+            project.active_generation_id if generation_id is None else UUID(str(generation_id))
         )
         if target_id is None:
             raise ApplicationError("NO_ACTIVE_GENERATION", "no generation to reject")
@@ -1075,6 +1180,7 @@ class ObjectWorkflowService:
         project.touch()
         return rejected
 
+    @_serialized_mutation
     def restore_generation(self, generation_id: UUID | str) -> None:
         project = self._require_project()
         self._reject_if_busy()
@@ -1094,6 +1200,7 @@ class ObjectWorkflowService:
         apply_derived_workflow_state(project)
         project.touch()
 
+    @_serialized_mutation
     def reactivate_generation(self, generation_id: UUID | str) -> GenerationRecord:
         project = self._require_project()
         self._reject_if_busy()
@@ -1121,6 +1228,7 @@ class ObjectWorkflowService:
         project.touch()
         return reactivated
 
+    @_serialized_mutation
     def select_generation_candidate(
         self,
         generation_id: UUID | str,
@@ -1218,6 +1326,7 @@ class ObjectWorkflowService:
             and hypothesis.candidate_id == candidate_set.active_candidate_id
         )
 
+    @_serialized_mutation
     def confirm_hypothesis(self, hypothesis_id: UUID | None = None) -> ConfirmedObject:
         project = self._require_project()
         if not self.can_confirm_generation():
@@ -1269,54 +1378,363 @@ class ObjectWorkflowService:
         return confirmed
 
     def save_project(self, package_path: str | Path) -> Path:
-        project = self._require_project()
-        target = Path(package_path)
-        previous_assets = dict(self._assets)
-        operation = self._begin_operation("save_project", {"package_path": str(target)})
-        self._finish_operation(operation, OperationStatus.SUCCEEDED)
-        try:
-            self._store.save(project, target, dict(self._assets))
-            return target
-        except ProjectStoreError as exc:
-            self._assets = previous_assets
-            self._finish_operation(operation, OperationStatus.FAILED, exc.message)
-            raise ApplicationError(exc.code, exc.message) from exc
-        except Exception as exc:
-            self._assets = previous_assets
-            self._finish_operation(operation, OperationStatus.FAILED, str(exc))
-            raise ApplicationError("SAVE_FAILED", str(exc)) from exc
+        with self._lock:
+            project = self._require_project()
+            self._reject_if_busy()
+            self._retry_retired_project_store_sessions_locked()
+            target = Path(package_path)
+            operation = self._begin_operation("save_project", {"package_path": str(target)})
+            self._finish_operation(operation, OperationStatus.SUCCEEDED)
+            # The store must see one project/assets generation even if another
+            # direct client mutates live state while filesystem I/O is in flight.
+            project_snapshot = project.model_copy(deep=True)
+            asset_snapshot = dict(self._assets)
+            current_session = self._project_store_session
+            candidate_session = current_session
+            acquired_candidate = False
+            try:
+                if candidate_session is None or not candidate_session.matches(target):
+                    candidate_session = self._store.acquire_session(target)
+                    acquired_candidate = True
+                self._store.save(
+                    project_snapshot,
+                    target,
+                    asset_snapshot,
+                    session=candidate_session,
+                )
+                self._activate_project_store_session(
+                    candidate_session,
+                    previous=current_session,
+                )
+                return candidate_session.package_path
+            except ProjectStoreError as exc:
+                if exc.code == "SAVE_COMMIT_UNKNOWN" and candidate_session is not None:
+                    # The destination rename is already visible. Keep that slot
+                    # exclusively owned and make it the active save target so a
+                    # retry can confirm durability without admitting another writer.
+                    self._activate_project_store_session(
+                        candidate_session,
+                        previous=current_session,
+                    )
+                elif acquired_candidate and candidate_session is not None:
+                    if not self._close_store_session(candidate_session):
+                        self._retain_retired_store_session(candidate_session)
+                self._finish_operation(operation, OperationStatus.FAILED, exc.message)
+                raise ApplicationError(exc.code, exc.message) from exc
+            except Exception as exc:
+                if acquired_candidate and candidate_session is not None:
+                    if not self._close_store_session(candidate_session):
+                        self._retain_retired_store_session(candidate_session)
+                self._finish_operation(operation, OperationStatus.FAILED, str(exc))
+                raise ApplicationError("SAVE_FAILED", str(exc)) from exc
 
     def load_project(self, package_path: str | Path) -> Project:
-        previous = self._project
-        previous_assets = dict(self._assets)
-        target = Path(package_path)
+        with self._lock:
+            self._reject_if_busy()
+            self._retry_retired_project_store_sessions_locked()
+            target = Path(package_path)
+            current_session = self._project_store_session
+            candidate_session = current_session
+            acquired_candidate = False
+            try:
+                if candidate_session is None or not candidate_session.matches(target):
+                    candidate_session = self._store.acquire_session(target)
+                    acquired_candidate = True
+                loaded, assets = self._store.load(target, session=candidate_session)
+                assets = self._canonicalize_loaded_asset_paths(loaded, assets)
+
+                # Complete every fallible preparation step before publishing the
+                # replacement project. A newly acquired candidate is released if
+                # migration or derived-state reconstruction rejects the payload.
+                # JsonProjectStore already performs this idempotent reconstruction;
+                # retain the port-boundary guard for alternate ProjectStore adapters.
+                migrate_project_generation_history(loaded)
+                self._validate_loaded_runtime_assets(loaded, assets)
+
+                operation = OperationRecord(
+                    operation_type="load_project",
+                    status=OperationStatus.RUNNING,
+                    request_summary={"package_path": str(target)},
+                )
+                loaded.operations.append(operation)
+                apply_derived_workflow_state(loaded)
+                loaded.touch()
+                operation.status = OperationStatus.SUCCEEDED
+                operation.finished_at = utc_now()
+            except ProjectStoreError as exc:
+                if acquired_candidate and candidate_session is not None:
+                    if not self._close_store_session(candidate_session):
+                        self._retain_retired_store_session(candidate_session)
+                raise ApplicationError(exc.code, exc.message) from exc
+            except ApplicationError:
+                if acquired_candidate and candidate_session is not None:
+                    if not self._close_store_session(candidate_session):
+                        self._retain_retired_store_session(candidate_session)
+                raise
+            except Exception as exc:
+                if acquired_candidate and candidate_session is not None:
+                    if not self._close_store_session(candidate_session):
+                        self._retain_retired_store_session(candidate_session)
+                raise ApplicationError("LOAD_FAILED", str(exc)) from exc
+
+            assert candidate_session is not None
+            self._project = loaded
+            self._assets = assets
+            self._activate_project_store_session(
+                candidate_session,
+                previous=current_session,
+            )
+            self._reset_delivery_state()
+            return loaded
+
+    @staticmethod
+    def _canonicalize_loaded_asset_paths(
+        project: Project,
+        assets: dict[str, bytes],
+    ) -> dict[str, bytes]:
+        """Give every ProjectStore adapter one canonical runtime path contract."""
         try:
-            loaded, assets = self._store.load(target)
+            canonicalize_project_asset_paths(project)
+            normalized: dict[str, bytes] = {}
+            for relative_path, payload in assets.items():
+                safe = validate_relative_asset_path(relative_path)
+                if safe in normalized and normalized[safe] != payload:
+                    raise ApplicationError(
+                        "PROJECT_ASSET_INVALID",
+                        f"loaded asset aliases contain different bytes: {relative_path}",
+                    )
+                normalized[safe] = payload
+            return normalized
         except ProjectStoreError as exc:
-            self._project = previous
-            self._assets = previous_assets
-            raise ApplicationError(exc.code, exc.message) from exc
-        except Exception as exc:
-            self._project = previous
-            self._assets = previous_assets
-            raise ApplicationError("LOAD_FAILED", str(exc)) from exc
+            raise ApplicationError("PROJECT_ASSET_INVALID", exc.message) from exc
 
-        migrate_project_generation_history(loaded)
+    @staticmethod
+    def _validate_loaded_runtime_assets(
+        project: Project,
+        assets: dict[str, bytes],
+    ) -> None:
+        """Validate assets decoded immediately when a project becomes active."""
+        source: SourceImage | None = None
+        if project.active_source_image_id is not None:
+            source = next(
+                (
+                    item
+                    for item in project.source_images
+                    if item.id == project.active_source_image_id
+                ),
+                None,
+            )
+            if source is None:
+                raise ApplicationError(
+                    "PROJECT_ASSET_INVALID",
+                    "active source image does not exist in the project",
+                )
+            source_bytes = assets.get(source.relative_asset_path)
+            if source_bytes is None:
+                raise ApplicationError(
+                    "ASSET_NOT_FOUND",
+                    f"missing active source asset: {source.relative_asset_path}",
+                )
+            width, height, _rgb = decode_rgb_image_bytes(source_bytes)
+            if (width, height) != (source.width, source.height):
+                raise ApplicationError(
+                    "PROJECT_ASSET_INVALID",
+                    "active source dimensions do not match project metadata",
+                )
+            if len(source_bytes) != source.byte_size:
+                raise ApplicationError(
+                    "PROJECT_ASSET_INVALID",
+                    "active source byte size does not match project metadata",
+                )
+            if hashlib.sha256(source_bytes).hexdigest() != source.content_fingerprint:
+                raise ApplicationError(
+                    "PROJECT_ASSET_INVALID",
+                    "active source fingerprint does not match project metadata",
+                )
 
-        operation = OperationRecord(
-            operation_type="load_project",
-            status=OperationStatus.RUNNING,
-            request_summary={"package_path": str(target)},
-        )
-        loaded.operations.append(operation)
-        apply_derived_workflow_state(loaded)
-        loaded.touch()
-        operation.status = OperationStatus.SUCCEEDED
-        operation.finished_at = utc_now()
-        self._project = loaded
-        self._assets = assets
-        self._reset_delivery_state()
-        return loaded
+        # Every persisted SourceImage carries authoritative byte length and
+        # SHA-256 metadata, not only the active one. Validate historical sources
+        # before publishing the loaded project while preserving the active
+        # source's stronger decode/dimension checks and error precedence above.
+        for historical_source in project.source_images:
+            if historical_source is source:
+                continue
+            historical_bytes = assets.get(historical_source.relative_asset_path)
+            if historical_bytes is None:
+                raise ApplicationError(
+                    "ASSET_NOT_FOUND",
+                    f"missing historical source asset: {historical_source.relative_asset_path}",
+                )
+            if len(historical_bytes) != historical_source.byte_size:
+                raise ApplicationError(
+                    "PROJECT_ASSET_INVALID",
+                    "historical source byte size does not match project metadata: "
+                    f"{historical_source.relative_asset_path}",
+                )
+            if (
+                hashlib.sha256(historical_bytes).hexdigest()
+                != historical_source.content_fingerprint
+            ):
+                raise ApplicationError(
+                    "PROJECT_ASSET_INVALID",
+                    "historical source fingerprint does not match project metadata: "
+                    f"{historical_source.relative_asset_path}",
+                )
+
+        if project.active_intent_id is not None:
+            intent = next(
+                (item for item in project.intents if item.id == project.active_intent_id),
+                None,
+            )
+            if intent is None:
+                raise ApplicationError(
+                    "PROJECT_ASSET_INVALID",
+                    "active artist intent does not exist in the project",
+                )
+            try:
+                validate_intent_instruction(intent.instruction)
+            except IntentValidationError as exc:
+                raise ApplicationError(
+                    "PROJECT_ASSET_INVALID",
+                    f"active artist intent is invalid: {exc.message}",
+                ) from exc
+
+        mask_path: str | None = None
+        if project.active_confirmed_object_id is not None:
+            confirmed = next(
+                (
+                    item
+                    for item in project.confirmed_objects
+                    if item.id == project.active_confirmed_object_id
+                ),
+                None,
+            )
+            if confirmed is None:
+                raise ApplicationError(
+                    "PROJECT_ASSET_INVALID",
+                    "active confirmed object does not exist in the project",
+                )
+            mask_path = confirmed.mask_relative_path
+        elif project.active_hypothesis_id is not None:
+            hypothesis = next(
+                (item for item in project.hypotheses if item.id == project.active_hypothesis_id),
+                None,
+            )
+            if hypothesis is None:
+                raise ApplicationError(
+                    "PROJECT_ASSET_INVALID",
+                    "active hypothesis does not exist in the project",
+                )
+            mask_path = hypothesis.mask_relative_path
+        if mask_path is not None:
+            mask_bytes = assets.get(mask_path)
+            if mask_bytes is None:
+                raise ApplicationError(
+                    "ASSET_NOT_FOUND",
+                    f"missing active mask asset: {mask_path}",
+                )
+            try:
+                mask_width, mask_height, _mask = read_binary_mask_png_bytes(mask_bytes)
+            except (MaskIoError, OSError, ValueError, zlib.error) as exc:
+                raise ApplicationError(
+                    "IMAGE_DECODE_FAILED",
+                    f"could not decode active mask: {exc}",
+                ) from exc
+            if source is not None and (mask_width, mask_height) != (
+                source.width,
+                source.height,
+            ):
+                raise ApplicationError(
+                    "PROJECT_ASSET_INVALID",
+                    "active mask dimensions do not match the active source",
+                )
+
+        if project.active_extraction_result_id is not None:
+            extraction = next(
+                (
+                    item
+                    for item in project.extraction_results
+                    if item.id == project.active_extraction_result_id
+                ),
+                None,
+            )
+            if extraction is None:
+                raise ApplicationError(
+                    "PROJECT_ASSET_INVALID",
+                    "active extraction does not exist in the project",
+                )
+            extraction_bytes = assets.get(extraction.relative_asset_path)
+            if extraction_bytes is None:
+                raise ApplicationError(
+                    "ASSET_NOT_FOUND",
+                    f"missing active extraction asset: {extraction.relative_asset_path}",
+                )
+            try:
+                extraction_width, extraction_height, _rgba = decode_rgba_png_bytes(extraction_bytes)
+            except (ImageCodecError, OSError, ValueError, zlib.error) as exc:
+                raise ApplicationError(
+                    "IMAGE_DECODE_FAILED",
+                    f"could not decode active extraction: {exc}",
+                ) from exc
+            expected_size = (extraction.width, extraction.height)
+            if (
+                None not in expected_size
+                and (
+                    extraction_width,
+                    extraction_height,
+                )
+                != expected_size
+            ):
+                raise ApplicationError(
+                    "PROJECT_ASSET_INVALID",
+                    "active extraction dimensions do not match project metadata",
+                )
+
+    def _activate_project_store_session(
+        self,
+        session: ProjectStoreSession,
+        *,
+        previous: ProjectStoreSession | None,
+    ) -> None:
+        """Publish a new package binding before best-effort retirement of the old one."""
+        self._project_store_session = session
+        self._active_package_path = session.package_path
+        if previous is not None and previous is not session:
+            if not self._close_store_session(previous):
+                self._retain_retired_store_session(previous)
+
+    @staticmethod
+    def _close_store_session(session: ProjectStoreSession) -> bool:
+        try:
+            return session.close()
+        except Exception:
+            logger.warning(
+                "Could not close Object Workflow project package session",
+                exc_info=True,
+            )
+            return False
+
+    def _retain_retired_store_session(self, session: ProjectStoreSession) -> None:
+        if all(existing is not session for existing in self._retired_project_store_sessions):
+            self._retired_project_store_sessions.append(session)
+
+    def _retry_retired_project_store_sessions_locked(self) -> None:
+        retained: list[ProjectStoreSession] = []
+        for session in self._retired_project_store_sessions:
+            if not self._close_store_session(session):
+                retained.append(session)
+        self._retired_project_store_sessions = retained
+
+    def _release_all_project_store_sessions_locked(self) -> None:
+        current = self._project_store_session
+        self._project_store_session = None
+        sessions = list(self._retired_project_store_sessions)
+        self._retired_project_store_sessions = []
+        if current is not None:
+            sessions.insert(0, current)
+        for session in sessions:
+            if not self._close_store_session(session):
+                self._retain_retired_store_session(session)
 
     def get_project_summary(self) -> dict[str, Any]:
         project = self._require_project()
@@ -1446,12 +1864,36 @@ class ObjectWorkflowService:
 
     def _commit_candidate_set(self, operation: OperationRecord, payload: dict[str, Any]) -> None:
         project = self._require_project()
+        bound_source_id = UUID(str(payload["source_image_id"]))
         bound_intent_id = UUID(str(payload["intent_id"]))
-        if project.active_intent_id != bound_intent_id:
+        bound_intent_revision = int(payload["intent_revision"])
+        bound_source_snapshot = payload.get("source_snapshot")
+        bound_intent_snapshot = payload.get("intent_snapshot")
+        active_source = next(
+            (item for item in project.source_images if item.id == bound_source_id),
+            None,
+        )
+        active_intent = next(
+            (item for item in project.intents if item.id == bound_intent_id),
+            None,
+        )
+        if (
+            project.active_source_image_id != bound_source_id
+            or active_source is None
+            or not isinstance(bound_source_snapshot, dict)
+            or active_source.model_dump(mode="json") != bound_source_snapshot
+            or project.active_intent_id != bound_intent_id
+            or active_intent is None
+            or active_intent.source_image_id != bound_source_id
+            or active_intent.revision != bound_intent_revision
+            or not isinstance(bound_intent_snapshot, dict)
+            or active_intent.instruction.model_dump(mode="json", by_alias=True)
+            != bound_intent_snapshot
+        ):
             self._finish_operation(
                 operation,
                 OperationStatus.CANCELLED,
-                "obsolete: active ArtistIntent changed during generate",
+                "obsolete: active SourceImage or ArtistIntent changed during generate",
             )
             apply_derived_workflow_state(project)
             return
@@ -1493,9 +1935,9 @@ class ObjectWorkflowService:
 
         generation_id = uuid4()
         candidate_set = HypothesisCandidateSet(
-            artist_intent_revision=int(payload["intent_revision"]),
+            artist_intent_revision=bound_intent_revision,
             intent_id=bound_intent_id,
-            source_image_id=UUID(str(payload["source_image_id"])),
+            source_image_id=bound_source_id,
             provider_id=str(payload["provider_id"]),
             provider_version=str(payload["provider_version"]),
             candidates=candidates,
@@ -1510,7 +1952,7 @@ class ObjectWorkflowService:
             generation_id=generation_id,
             sequence_number=next_sequence_number(project),
             artist_intent_id=bound_intent_id,
-            artist_intent_revision=int(payload["intent_revision"]),
+            artist_intent_revision=bound_intent_revision,
             provider_id=str(payload["provider_id"]),
             provider_version=str(payload["provider_version"]),
             candidate_set_id=candidate_set.id,
@@ -1533,6 +1975,18 @@ class ObjectWorkflowService:
     def _commit_extraction(self, operation: OperationRecord, payload: dict[str, Any]) -> None:
         project = self._require_project()
         bound_confirmed_id = UUID(str(payload["confirmed_object_id"]))
+        binding_snapshot = payload.get("binding_snapshot")
+        if not isinstance(binding_snapshot, dict) or not self._extraction_binding_matches(
+            project,
+            binding_snapshot,
+        ):
+            self._finish_operation(
+                operation,
+                OperationStatus.CANCELLED,
+                "obsolete: extraction binding changed during extraction",
+            )
+            apply_derived_workflow_state(project)
+            return
         if project.active_confirmed_object_id != bound_confirmed_id:
             self._finish_operation(
                 operation,
@@ -1663,11 +2117,19 @@ class ObjectWorkflowService:
         self._finish_operation(operation, OperationStatus.SUCCEEDED)
 
     def _reject_if_busy(self) -> None:
+        self._reject_if_shut_down()
         running = self._find_running_operation()
         if running is not None:
             raise ApplicationError(
                 "OPERATION_IN_PROGRESS",
                 f"operation already running: {running.operation_type}",
+            )
+
+    def _reject_if_shut_down(self) -> None:
+        if self._shut_down:
+            raise ApplicationError(
+                "SERVICE_SHUT_DOWN",
+                "Object Workflow service has already been shut down",
             )
 
     def _find_running_operation(self) -> OperationRecord | None:
@@ -1683,6 +2145,7 @@ class ObjectWorkflowService:
         return None
 
     def _require_project(self) -> Project:
+        self._reject_if_shut_down()
         if self._project is None:
             raise ApplicationError("NO_PROJECT", "no project is loaded")
         return self._project
@@ -1723,8 +2186,9 @@ class ObjectWorkflowService:
                 "UNSUPPORTED_EXTRACTION_SETTING",
                 f"unsupported crop_mode: {candidate.crop_mode}",
             )
-        self._extraction_settings = candidate
-        return candidate
+        snapshot = candidate.model_copy(deep=True)
+        self._extraction_settings = snapshot.model_copy(deep=True)
+        return snapshot
 
     def _resolve_confirmed_extraction_binding(self, project: Project) -> dict[str, Any]:
         if project.active_confirmed_object_id is None:
@@ -1764,6 +2228,8 @@ class ObjectWorkflowService:
         mask_provider_id = hypothesis.provider_id
         mask_provider_version = hypothesis.provider_version
         artist_intent_revision: int | None = None
+        candidate_set: HypothesisCandidateSet | None = None
+        generation_record: GenerationRecord | None = None
 
         if candidate_set_id is not None:
             candidate_set = next(
@@ -1818,6 +2284,10 @@ class ObjectWorkflowService:
                     "GENERATION_REJECTED",
                     "cannot extract from a rejected confirmed generation",
                 )
+            generation_record = record
+
+        source_bytes = self._assets[source.relative_asset_path]
+        mask_bytes = self._assets[confirmed.mask_relative_path]
 
         return {
             "confirmed_object_id": confirmed.id,
@@ -1833,7 +2303,32 @@ class ObjectWorkflowService:
             "artist_intent_revision": artist_intent_revision,
             "mask_provider_id": mask_provider_id,
             "mask_provider_version": mask_provider_version,
+            "binding_snapshot": {
+                "project_id": str(project.id),
+                "confirmed_object": confirmed.model_dump(mode="json"),
+                "source_image": source.model_dump(mode="json"),
+                "hypothesis": hypothesis.model_dump(mode="json"),
+                "candidate_set": (
+                    None if candidate_set is None else candidate_set.model_dump(mode="json")
+                ),
+                "generation_record": (
+                    None if generation_record is None else generation_record.model_dump(mode="json")
+                ),
+                "source_asset_sha256": hashlib.sha256(source_bytes).hexdigest(),
+                "mask_asset_sha256": hashlib.sha256(mask_bytes).hexdigest(),
+            },
         }
+
+    def _extraction_binding_matches(
+        self,
+        project: Project,
+        expected: dict[str, Any],
+    ) -> bool:
+        try:
+            current = self._resolve_confirmed_extraction_binding(project)
+        except (ApplicationError, KeyError, ValueError):
+            return False
+        return bool(current["binding_snapshot"] == expected)
 
     def _hypothesis_belongs_to_generation(
         self,
@@ -1982,6 +2477,7 @@ class _HypothesisWork:
         source_height: int,
         media_type: str,
         content_fingerprint: str,
+        source_snapshot: dict[str, Any],
         intent_instruction: IntentInstruction,
         source_image_id: str,
         intent_id: str,
@@ -1994,7 +2490,12 @@ class _HypothesisWork:
         self._source_height = source_height
         self._media_type = media_type
         self._content_fingerprint = content_fingerprint
-        self._intent_instruction = intent_instruction
+        self._source_snapshot = dict(source_snapshot)
+        self._intent_instruction = intent_instruction.model_copy(deep=True)
+        self._intent_snapshot = self._intent_instruction.model_dump(
+            mode="json",
+            by_alias=True,
+        )
         self._source_image_id = source_image_id
         self._intent_id = intent_id
         self._intent_revision = intent_revision
@@ -2053,8 +2554,10 @@ class _HypothesisWork:
             status="succeeded",
             payload={
                 "source_image_id": self._source_image_id,
+                "source_snapshot": self._source_snapshot,
                 "intent_id": self._intent_id,
                 "intent_revision": self._intent_revision,
+                "intent_snapshot": self._intent_snapshot,
                 "provider_id": result.provider_id,
                 "provider_version": result.provider_version,
                 "provider_metadata": dict(result.provider_metadata),
@@ -2083,6 +2586,7 @@ class _ExtractionWork:
         mask_provider_id: str | None,
         mask_provider_version: str | None,
         mask_relative_path: str,
+        binding_snapshot: dict[str, Any],
         settings: ExtractionSettings,
     ) -> None:
         self._extraction = extraction
@@ -2101,7 +2605,8 @@ class _ExtractionWork:
         self._mask_provider_id = mask_provider_id
         self._mask_provider_version = mask_provider_version
         self._mask_relative_path = mask_relative_path
-        self._settings = settings
+        self._binding_snapshot = dict(binding_snapshot)
+        self._settings = settings.model_copy(deep=True)
 
     def run(
         self,
@@ -2154,7 +2659,8 @@ class _ExtractionWork:
         report_progress(1, 4, "running precision extraction")
         if should_cancel():
             return OperationWorkResult(status="cancelled", error_message="cancelled")
-        settings_dict = self._settings.model_dump(mode="json")
+        settings_payload = self._settings.model_dump(mode="json")
+        adapter_settings = copy.deepcopy(settings_payload)
         result = self._extraction.extract(
             PrecisionExtractionRequest(
                 request_id=self._request_id,
@@ -2164,7 +2670,7 @@ class _ExtractionWork:
                 mask=mask,
                 provider_options={
                     "should_cancel": should_cancel,
-                    "extraction_settings": settings_dict,
+                    "extraction_settings": adapter_settings,
                 },
             )
         )
@@ -2194,13 +2700,14 @@ class _ExtractionWork:
                 "mask_provider_id": self._mask_provider_id,
                 "mask_provider_version": self._mask_provider_version,
                 "mask_relative_path": self._mask_relative_path,
+                "binding_snapshot": self._binding_snapshot,
                 "width": result.image.width,
                 "height": result.image.height,
                 "rgba_data": result.image.data,
                 "confidence": result.confidence,
                 "provider_id": result.provider_id,
                 "provider_version": result.provider_version,
-                "settings": settings_dict,
+                "settings": settings_payload,
                 "provider_metadata": dict(result.diagnostics),
             },
         )

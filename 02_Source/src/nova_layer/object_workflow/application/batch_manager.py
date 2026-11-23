@@ -5,7 +5,7 @@ import time
 from collections.abc import Callable, Mapping, Sequence
 from copy import deepcopy
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from uuid import UUID
 
 import numpy as np
@@ -14,6 +14,7 @@ from numpy.typing import NDArray
 from nova_layer.object_workflow.adapters.image_codec import decode_rgb_image_bytes
 from nova_layer.object_workflow.application.batch_models import (
     BatchConfirmationMode,
+    BatchItemStatus,
     BatchJob,
     BatchQueueItem,
     BatchSelectionPolicy,
@@ -110,6 +111,7 @@ class BatchManager:
         confirmation_mode: BatchConfirmationMode = "interactive",
         enable_automatic_confirmation: bool = False,
         selection_policy: BatchSelectionPolicy = "highest_confidence",
+        _protected_package_path_override: str | None = None,
     ) -> BatchJob:
         with self._lock:
             if self._running:
@@ -138,12 +140,19 @@ class BatchManager:
                     f"unsupported selection_policy: {selection_policy!r}",
                 )
             snapshot = _freeze_intent_snapshot(intent_snapshot)
+            active_package = self._service.active_package_path
+            protected_package_path = (
+                _protected_package_path_override
+                if _protected_package_path_override
+                else (None if active_package is None else str(active_package))
+            )
             job = BatchJob(
                 image_paths=paths,
                 intent_snapshot=snapshot,
                 export_directory=(
                     None if export_directory is None else str(Path(export_directory))
                 ),
+                protected_package_path=protected_package_path,
                 host_adapter_id=host_adapter_id,
                 host_action=host_action,
                 confirmation_mode=mode,  # type: ignore[arg-type]
@@ -174,6 +183,12 @@ class BatchManager:
         if mode == "automatic" and not auto_enabled:
             mode = "interactive"
             auto_enabled = False
+        protected_package_path = metadata.get("protected_package_path")
+        restored_protected_path = (
+            protected_package_path
+            if isinstance(protected_package_path, str) and protected_package_path
+            else None
+        )
         job = self.create_job(
             paths,
             intent,
@@ -183,6 +198,7 @@ class BatchManager:
             confirmation_mode=mode,
             enable_automatic_confirmation=auto_enabled,
             selection_policy=metadata.get("selection_policy", "highest_confidence"),
+            _protected_package_path_override=restored_protected_path,
         )
         by_path = {str(item.get("image_path")): item for item in items}
         for queue_item in job.queue:
@@ -191,12 +207,16 @@ class BatchManager:
                 continue
             status = meta.get("status")
             if status in {"completed", "failed", "cancelled", "skipped"}:
-                queue_item.status = status  # type: ignore[assignment]
+                queue_item.status = cast(BatchItemStatus, status)
                 queue_item.error_code = meta.get("error_code")
                 queue_item.error_message = meta.get("error_message")
             elif status == "awaiting_confirmation":
                 queue_item.status = "waiting"
         job.status = "idle"
+        # ``create_job`` persists an initial runtime snapshot before the restored
+        # receipt and item states above are applied. Rewrite the completed restore
+        # so a second restart cannot lose its protected package boundary.
+        self._workspace.save_batch_queue_metadata(job.queue_metadata())
         return job
 
     def cancel(self) -> None:
@@ -263,8 +283,7 @@ class BatchManager:
             active.started_at = active.started_at or _utc_now()
             active.finished_at = None
             active.append_summary(
-                f"Batch started ({len(active.queue)} images, "
-                f"mode={active.confirmation_mode})"
+                f"Batch started ({len(active.queue)} images, mode={active.confirmation_mode})"
             )
         try:
             self._run_queue(active)
@@ -376,11 +395,17 @@ class BatchManager:
         try:
             if self._cancel_requested:
                 raise ApplicationError("CANCELLED", "batch cancelled")
+            if job.export_directory:
+                # Capture both the receipt from job creation and whichever saved
+                # package is active immediately before scratch-project reset.
+                self._service.validate_export_destination(
+                    job.export_directory,
+                    protected_package_path=job.protected_package_path,
+                )
             self._service.create_project(f"batch-{job.job_id.hex[:8]}-{item.item_id.hex[:8]}")
             source = self._service.load_source(item.image_path)
             item.append_log(
-                f"Loaded source {source.original_filename} "
-                f"({source.width}x{source.height})"
+                f"Loaded source {source.original_filename} ({source.width}x{source.height})"
             )
             self._maybe_cache_source(source.relative_asset_path, source.content_fingerprint)
             intent_payload = deepcopy(job.intent_snapshot)
@@ -439,10 +464,16 @@ class BatchManager:
             item.append_log(f"Extracted RGBA asset {extraction.id}")
 
             if job.export_directory:
-                dest_dir = Path(job.export_directory)
+                dest_dir = self._service.validate_export_destination(
+                    job.export_directory,
+                    protected_package_path=job.protected_package_path,
+                )
                 dest_dir.mkdir(parents=True, exist_ok=True)
                 dest = dest_dir / f"{Path(item.image_path).stem}_extraction.png"
-                exported = self._service.export_active_extraction(dest)
+                exported = self._service.export_active_extraction(
+                    dest,
+                    protected_package_path=job.protected_package_path,
+                )
                 item.export_path = str(exported)
                 item.append_log(f"Exported {exported}")
                 if self._workspace is not None:
@@ -453,9 +484,7 @@ class BatchManager:
                     adapter_id=job.host_adapter_id,
                     action=job.host_action,
                 )
-                item.append_log(
-                    f"Delivered via {job.host_adapter_id}/{job.host_action}"
-                )
+                item.append_log(f"Delivered via {job.host_adapter_id}/{job.host_action}")
 
             item.status = "completed"
             item.append_log("Completed")
@@ -541,15 +570,12 @@ class BatchManager:
 
         def _decode() -> NDArray[np.uint8]:
             width, height, rgb = decode_rgb_image_bytes(payload)
-            return (
-                np.frombuffer(rgb, dtype=np.uint8)
-                .reshape((height, width, 3))
-                .copy()
-            )
+            return np.frombuffer(rgb, dtype=np.uint8).reshape((height, width, 3)).copy()
 
         frame = caches.images.get_or_decode(fingerprint_key, _decode)
         caches.images.put(relative_path, frame)
         caches.monitor.increment("batch_source_cache_store")
+
     def _emit(self, job: BatchJob, item: BatchQueueItem | None) -> None:
         listener = self._listener
         if listener is not None:

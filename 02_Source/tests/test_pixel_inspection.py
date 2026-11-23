@@ -6,18 +6,18 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from PIL import Image
-
 from color_pipeline_fixtures import (
     GOLDEN_SCENE_RGB,
     install_fake_oiio,
     make_decoder,
     make_exr_sequence,
 )
+from PIL import Image
+
+from nova_layer.adapters.media.image_sequence_reader import ImageSequenceReader
 from nova_layer.app.frame_decode_service import FrameDecodeService
 from nova_layer.app.pixel_inspection import format_sample_component, inspect_pixel
 from nova_layer.app.processing_frames import ProcessingColorPolicy
-from nova_layer.adapters.media.image_sequence_reader import ImageSequenceReader
 
 
 def _make_png_sequence(tmp_path: Path) -> Path:

@@ -16,7 +16,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 
-class ProcessingColorPolicy(str, Enum):
+class ProcessingColorPolicy(str, Enum):  # noqa: UP042 — persisted JSON values stay str-mixin
     """How pixels are prepared for viewer vs capability / processing paths.
 
     PREVIEW:

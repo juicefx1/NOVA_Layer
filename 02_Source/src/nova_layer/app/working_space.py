@@ -1,14 +1,14 @@
 """Canonical working-space settings, identity, and resolve helpers.
 
 Phase 10C-1: contracts / intent. Phase 10C-2: runtime resolve + PREVIEW opt-in
-conversion via :class:`~nova_layer.adapters.color.ocio_color_space_converter.OcioColorSpaceConverter`.
+conversion via
+:class:`~nova_layer.adapters.color.ocio_color_space_converter.OcioColorSpaceConverter`.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-
 
 WORKING_CONVERTER_VERSION = "working_scene_v1"
 
@@ -83,9 +83,7 @@ class WorkingTransformIdentity:
                 source_color_space=str(source_color_space or ""),
                 working_color_space=str(working_color_space or ""),
                 ocio_config_identity=str(ocio_config_identity or ""),
-                converter_version=str(
-                    converter_version or WORKING_CONVERTER_VERSION
-                ),
+                converter_version=str(converter_version or WORKING_CONVERTER_VERSION),
             )
         except ValueError:
             return None
@@ -113,9 +111,7 @@ def resolve_working_space_intent(
             resolution_source="disabled",
             warnings=(),
             converter_version=(
-                settings.converter_version
-                if settings is not None
-                else WORKING_CONVERTER_VERSION
+                settings.converter_version if settings is not None else WORKING_CONVERTER_VERSION
             ),
         )
 
@@ -312,9 +308,7 @@ def resolve_working_space(
         )
 
     # scene_linear_role
-    role_name, cfg_source, role_warnings = resolve_scene_linear_role(
-        config_path=ocio_config_path
-    )
+    role_name, cfg_source, role_warnings = resolve_scene_linear_role(config_path=ocio_config_path)
     source = ocio_config_source or cfg_source
     if role_name is None:
         return ResolvedWorkingSpace(
@@ -323,9 +317,8 @@ def resolve_working_space(
             resolution_source="scene_linear_role",
             ocio_config_identity=None,
             converter_version=version,
-            warnings=tuple(role_warnings) or (
-                "Could not resolve OCIO scene_linear role; working path disabled.",
-            ),
+            warnings=tuple(role_warnings)
+            or ("Could not resolve OCIO scene_linear role; working path disabled.",),
             requested_color_space=requested,
             config_path=None if ocio_config_path is None else str(ocio_config_path),
             config_source=source,
@@ -361,7 +354,9 @@ def resolve_working_space(
         converter_version=version,
         warnings=tuple(role_warnings),
         requested_color_space=requested,
-        config_path=str(Path(path_for_id).expanduser().resolve()),
+        config_path=(
+            str(Path(path_for_id).expanduser().resolve()) if path_for_id is not None else None
+        ),
         config_source=source,
     )
 

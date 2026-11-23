@@ -198,10 +198,9 @@ def _channel_stats_scene(
 
 
 def _luminance(rgb: NDArray[np.floating]) -> NDArray[np.float64]:
-    return (
-        _LUMA_R * rgb[..., 0]
-        + _LUMA_G * rgb[..., 1]
-        + _LUMA_B * rgb[..., 2]
+    return np.asarray(
+        _LUMA_R * rgb[..., 0] + _LUMA_G * rgb[..., 1] + _LUMA_B * rgb[..., 2],
+        dtype=np.float64,
     )
 
 
@@ -232,9 +231,7 @@ def compute_frame_histogram(
     if array.shape[0] < 1 or array.shape[1] < 1:
         raise ValueError("image must have positive spatial size")
 
-    policy_value = (
-        policy.value if isinstance(policy, ProcessingColorPolicy) else str(policy)
-    )
+    policy_value = policy.value if isinstance(policy, ProcessingColorPolicy) else str(policy)
     sampled, sample_count = downsample_rgb(array[..., :3], max_samples=max_samples)
     rgb = np.asarray(sampled, dtype=np.float64)
     luma = _luminance(rgb)
@@ -310,9 +307,7 @@ def histogram_cache_identity(
     transform_identity: TransformIdentity | None = None,
     source_transform_version: str = SOURCE_TRANSFORM_VERSION,
 ) -> str:
-    policy_value = (
-        policy.value if isinstance(policy, ProcessingColorPolicy) else str(policy)
-    )
+    policy_value = policy.value if isinstance(policy, ProcessingColorPolicy) else str(policy)
     if policy_value == ProcessingColorPolicy.PREVIEW.value:
         return format_transform_cache_token(transform_identity)
     if policy_value == ProcessingColorPolicy.SOURCE.value:
@@ -355,11 +350,7 @@ class HistogramAnalysisCache:
     def invalidate_preview(self) -> None:
         """Drop PREVIEW entries after viewer transform changes."""
         with self._lock:
-            keys = [
-                key
-                for key in self._items
-                if key[2] == ProcessingColorPolicy.PREVIEW.value
-            ]
+            keys = [key for key in self._items if key[2] == ProcessingColorPolicy.PREVIEW.value]
             for key in keys:
                 del self._items[key]
 
@@ -391,9 +382,7 @@ def build_histogram_cache_key(
     bins: int = DEFAULT_HISTOGRAM_BINS,
     scene_range: tuple[float, float] = DEFAULT_SCENE_RANGE,
 ) -> HistogramCacheKey:
-    policy_value = (
-        policy.value if isinstance(policy, ProcessingColorPolicy) else str(policy)
-    )
+    policy_value = policy.value if isinstance(policy, ProcessingColorPolicy) else str(policy)
     resolved = str(path.expanduser().resolve())
     return (
         resolved,
@@ -444,9 +433,7 @@ def get_frame_histogram_for_decoder(
     if policy is ProcessingColorPolicy.PREVIEW:
         image = pipeline.peek_preview(resolved, frame_number)
         if image is None and allow_decode:
-            image = decoder.get_preview_frame(
-                resolved, frame_number, schedule_prefetch=False
-            )
+            image = decoder.get_preview_frame(resolved, frame_number, schedule_prefetch=False)
     elif policy is ProcessingColorPolicy.SOURCE:
         image = pipeline.peek_source(resolved, frame_number)
         if image is None and allow_decode:
@@ -480,9 +467,7 @@ def get_frame_histogram_for_decoder(
             frame_number=frame_number,
             bins=bins,
             value_range=(
-                (0.0, 255.0)
-                if policy is not ProcessingColorPolicy.SCENE
-                else scene_range
+                (0.0, 255.0) if policy is not ProcessingColorPolicy.SCENE else scene_range
             ),
             warning=warning or "No pixel data available",
         )

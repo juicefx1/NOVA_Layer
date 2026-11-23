@@ -26,6 +26,11 @@ _RETRY_HINTS: dict[str, str] = {
     "PLUGIN_PACKAGE_CHECKSUM_INVALID": "Verify the package checksum and reinstall.",
     "PATH_TRAVERSAL": "Choose a destination inside an allowed folder and retry.",
     "DESTINATION_EXISTS": "Choose a new filename or enable overwrite, then retry.",
+    "PACKAGE_BUSY": "Close the other NOVA window using this project, then retry.",
+    "RECOVERY_PUBLISH_UNKNOWN": (
+        "The committed backup is visible, but its disk publication was not confirmed. "
+        "Retry opening or saving this project before quitting NOVA."
+    ),
     "BATCH_ENGINE_REPLACED": "Restart the batch after provider changes settle.",
     "NO_BATCH_JOB": "Create a batch queue before starting.",
     "BATCH_IN_PROGRESS": "Wait for the current batch to finish, or cancel it first.",

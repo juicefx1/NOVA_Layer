@@ -93,7 +93,8 @@ class PrefetchWorker(QRunnable):
 
     def run(self) -> None:
         service = self._service
-        is_current = lambda: service._prefetch_generation_active(self._generation)
+        def is_current() -> bool:
+            return service._prefetch_generation_active(self._generation)
         service._pipeline.prefetch_raw(
             self._path,
             self._anchor_frame,
@@ -149,10 +150,15 @@ class FrameDecodeService(QObject):
         )
         self._prefetch_count = prefetch_count
         self._prefetch_generation = 0
-        self._thread_pool = thread_pool or QThreadPool.globalInstance()
+        self._thread_pool = thread_pool or QThreadPool()
+        self._shutting_down = False
         self._request_id = 0
         self._lock = Lock()
         self._active_workers: set[DecodeWorker] = set()
+
+    @property
+    def thread_pool(self) -> QThreadPool:
+        return self._thread_pool
 
     @property
     def cache_count(self) -> int:
@@ -204,6 +210,8 @@ class FrameDecodeService(QObject):
             self._prefetch_generation += 1
 
     def request(self, path: Path, frame_number: int) -> None:
+        if self._shutting_down:
+            return
         resolved = path.expanduser().resolve()
         with self._lock:
             self._prefetch_generation += 1
@@ -368,6 +376,14 @@ class FrameDecodeService(QObject):
         """Read-only Viewer Color Pipeline snapshot (cache + transform identity)."""
         return self._pipeline.diagnostics_snapshot()
 
+    def shutdown(self, *, timeout_ms: int = 5000) -> bool:
+        """Invalidate deliveries and drain this decoder's workers before UI teardown."""
+        with self._lock:
+            self._shutting_down = True
+            self._request_id += 1
+            self._prefetch_generation += 1
+        return self._thread_pool.waitForDone(max(0, int(timeout_ms)))
+
     def clear(self) -> None:
         with self._lock:
             self._pipeline.clear_all()
@@ -385,11 +401,11 @@ class FrameDecodeService(QObject):
             return self._prefetch_generation_active_unlocked(generation)
 
     def _prefetch_generation_active_unlocked(self, generation: int) -> bool:
-        return generation == self._prefetch_generation
+        return not self._shutting_down and generation == self._prefetch_generation
 
     def _schedule_prefetch(self, path: Path, frame_number: int) -> None:
         with self._lock:
-            if self._prefetch_count < 1:
+            if self._shutting_down or self._prefetch_count < 1:
                 return
             self._prefetch_generation += 1
             generation = self._prefetch_generation

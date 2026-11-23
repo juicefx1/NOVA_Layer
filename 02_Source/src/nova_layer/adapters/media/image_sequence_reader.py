@@ -16,7 +16,6 @@ from nova_layer.adapters.color.display_transform import (
 from nova_layer.ports.media import MediaInfo, MediaReadError
 from nova_layer.ports.scene_frames import SceneFrame
 
-
 SUPPORTED_EXTENSIONS = {
     ".png",
     ".jpg",
@@ -130,7 +129,7 @@ def _spec_string_attribute(spec: Any, key: str) -> str | None:
                 name = getattr(item, "name", None)
                 if name == key:
                     raw = getattr(item, "value", None)
-                    if raw is None and len(item) >= 2:  # type: ignore[arg-type]
+                    if raw is None and len(item) >= 2:
                         raw = item[1]
                     if raw is not None:
                         text = str(raw).strip()

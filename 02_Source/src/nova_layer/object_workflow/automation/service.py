@@ -96,6 +96,19 @@ class AutomationService:
         self._operations: dict[UUID, AutomationOperation] = {}
         self._futures: dict[UUID, Future[AutomationResult]] = {}
         self._lock = threading.RLock()
+        # Builtin commands all mutate the same ObjectWorkflowService. Keep them
+        # FIFO and non-overlapping while retaining configured plugin concurrency.
+        self._workflow_pool = ThreadPoolExecutor(
+            max_workers=1,
+            thread_name_prefix="nova-auto-workflow",
+        )
+        # An interactive batch deliberately pauses workflow mutation while it
+        # waits for select/confirm input. Those two commands need a separate,
+        # ordered ingress so they can release the paused batch command.
+        self._batch_confirmation_pool = ThreadPoolExecutor(
+            max_workers=1,
+            thread_name_prefix="nova-auto-confirmation",
+        )
         self._pool = ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="nova-auto")
         self._default_timeout = default_timeout_seconds
         self._helpers: dict[str, dict[str, Any]] = {}
@@ -163,7 +176,7 @@ class AutomationService:
         perms = (
             ALL_PERMISSIONS
             if permissions is None
-            else frozenset(permissions)  # type: ignore[arg-type]
+            else frozenset(permissions)
         )
         session = AutomationSession(
             workspace=self._workspace,
@@ -235,7 +248,20 @@ class AutomationService:
         with self._lock:
             self._operations[operation.operation_id] = operation
             session.track(operation)
-            future = self._pool.submit(self._run_operation, operation.operation_id)
+            awaiting_batch_confirmation = (
+                self._batch is not None
+                and self._batch.is_awaiting_confirmation
+                and command in {"select_candidate", "confirm_candidate"}
+            )
+            if awaiting_batch_confirmation:
+                executor = self._batch_confirmation_pool
+            else:
+                executor = self._workflow_pool if spec.builtin else self._pool
+            future = executor.submit(
+                self._run_operation,
+                operation.operation_id,
+                requires_batch_confirmation=awaiting_batch_confirmation,
+            )
             self._futures[operation.operation_id] = future
         return operation
 
@@ -260,7 +286,14 @@ class AutomationService:
         with self._lock:
             future = self._futures.get(key)
             operation = self._operations.get(key)
-        if future is None or operation is None:
+        if operation is None:
+            raise invalid_state(f"unknown automation operation: {operation_id}")
+        if future is None:
+            if (
+                operation.status in {"completed", "failed", "cancelled"}
+                and operation.result is not None
+            ):
+                return operation.result
             raise invalid_state(f"unknown automation operation: {operation_id}")
         timeout = self._default_timeout if timeout_seconds is None else timeout_seconds
         try:
@@ -328,6 +361,8 @@ class AutomationService:
             self._sessions.clear()
             self._operations.clear()
             self._futures.clear()
+        self._batch_confirmation_pool.shutdown(wait=False, cancel_futures=True)
+        self._workflow_pool.shutdown(wait=False, cancel_futures=True)
         self._pool.shutdown(wait=False, cancel_futures=True)
 
     def _prune_operations_locked(self) -> None:
@@ -349,7 +384,12 @@ class AutomationService:
             self._operations.pop(op_id, None)
             self._futures.pop(op_id, None)
 
-    def _run_operation(self, operation_id: UUID) -> AutomationResult:
+    def _run_operation(
+        self,
+        operation_id: UUID,
+        *,
+        requires_batch_confirmation: bool = False,
+    ) -> AutomationResult:
         with self._lock:
             operation = self._operations[operation_id]
             session = self._sessions.get(operation.session_id)
@@ -391,6 +431,12 @@ class AutomationService:
         try:
             if operation.cancel_requested:
                 raise cancelled_error()
+            if requires_batch_confirmation and (
+                self._batch is None or not self._batch.is_awaiting_confirmation
+            ):
+                raise invalid_state(
+                    "interactive batch is no longer awaiting confirmation"
+                )
             token = _CURRENT_OPERATION.set(operation)
             try:
                 payload = self._registry.dispatch(session, operation.command, operation.params)

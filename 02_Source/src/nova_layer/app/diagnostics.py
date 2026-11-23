@@ -203,6 +203,13 @@ class StartupDiagnostics:
                 message=selection.message,
                 version="external adapter",
             )
+        if selection.mode == "mediapipe_pose":
+            return DiagnosticCheck(
+                name="Skeleton Detection",
+                status=DiagnosticStatus.PASS,
+                message=selection.message,
+                version="mediapipe pose landmarker",
+            )
         if selection.mode == "browser_bridge" and selection.adapter_spec is not None:
             try:
                 health = self._bridge_probe(selection.adapter_spec, 0.75)

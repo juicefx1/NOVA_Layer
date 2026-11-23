@@ -95,6 +95,7 @@ class BatchJob:
     queue: list[BatchQueueItem] = field(default_factory=list)
     current_item_id: UUID | None = None
     export_directory: str | None = None
+    protected_package_path: str | None = None
     host_adapter_id: str | None = None
     host_action: str | None = None
     confirmation_mode: BatchConfirmationMode = "interactive"
@@ -104,10 +105,7 @@ class BatchJob:
 
     def __post_init__(self) -> None:
         if not self.queue:
-            self.queue = [
-                BatchQueueItem(image_path=str(Path(path)))
-                for path in self.image_paths
-            ]
+            self.queue = [BatchQueueItem(image_path=str(Path(path))) for path in self.image_paths]
 
     def statistics(self) -> BatchStatistics:
         counts = {
@@ -179,6 +177,7 @@ class BatchJob:
             "skipped": stats.skipped,
             "average_time_ms": stats.average_time_ms,
             "export_directory": self.export_directory,
+            "protected_package_path": self.protected_package_path,
             "queue_metadata": [item.to_metadata() for item in self.queue],
             "failure_summary": self.failure_summary(),
         }
@@ -189,6 +188,7 @@ class BatchJob:
             "status": self.status,
             "intent_snapshot": dict(self.intent_snapshot),
             "export_directory": self.export_directory,
+            "protected_package_path": self.protected_package_path,
             "host_adapter_id": self.host_adapter_id,
             "host_action": self.host_action,
             "confirmation_mode": self.confirmation_mode,

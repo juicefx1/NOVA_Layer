@@ -234,6 +234,13 @@ class UxRecoveryTests(TestCase):
         self.assertIn("Out Of Memory", text)
         self.assertIn("Retry", text)
 
+    def test_recovery_publish_unknown_includes_retry_guidance(self) -> None:
+        text = format_user_error(
+            "RECOVERY_PUBLISH_UNKNOWN: recovered package durability is unconfirmed"
+        )
+        self.assertIn("Recovery Publish Unknown", text)
+        self.assertIn("Retry opening or saving", text)
+
     def test_workspace_load_error_is_cleared_after_ack(self) -> None:
         with TemporaryDirectory() as tmp:
             path = Path(tmp) / "workspace.json"

@@ -6,13 +6,15 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from PIL import Image
-
 from color_pipeline_fixtures import (
     install_fake_oiio,
     make_decoder,
     make_exr_sequence,
 )
+from PIL import Image
+
+from nova_layer.adapters.media.image_sequence_reader import ImageSequenceReader
+from nova_layer.app.frame_decode_service import FrameDecodeService
 from nova_layer.app.histogram_analysis import (
     HistogramAnalysisCache,
     build_histogram_cache_key,
@@ -24,8 +26,6 @@ from nova_layer.app.processing_frames import (
     ProcessingColorPolicy,
 )
 from nova_layer.app.project_controller import ProjectController
-from nova_layer.adapters.media.image_sequence_reader import ImageSequenceReader
-from nova_layer.app.frame_decode_service import FrameDecodeService
 
 
 def _png_sequence(tmp_path: Path) -> Path:

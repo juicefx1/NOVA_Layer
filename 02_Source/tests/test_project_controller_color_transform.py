@@ -12,6 +12,7 @@ from nova_layer.adapters.color.display_transform import (
 )
 from nova_layer.adapters.media.image_sequence_reader import ImageSequenceReader
 from nova_layer.app.project_controller import ProjectController
+from nova_layer.app.working_space import WorkingSpaceSettings
 
 
 class RecordingTransform(LegacyDisplayTransform):
@@ -51,6 +52,38 @@ def test_set_display_transform_without_active_shot(qapp: object) -> None:
     controller.set_display_transform(transform)
     assert controller._display_transform is transform
     assert controller.display_transform_diagnostics is transform.diagnostics
+
+
+def test_runtime_color_changes_are_blocked_while_processing(
+    qapp: object,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    del qapp
+    controller = ProjectController()
+    original_transform = controller._display_transform
+    working_space_calls: list[WorkingSpaceSettings | None] = []
+    errors: list[str] = []
+    controller.error_occurred.connect(errors.append)
+    monkeypatch.setattr(
+        type(controller._jobs),
+        "is_running",
+        property(lambda _self: True),
+    )
+    monkeypatch.setattr(
+        controller._frame_decoder,
+        "set_working_space_settings",
+        working_space_calls.append,
+    )
+
+    controller.set_display_transform(RecordingTransform())
+    controller.set_working_space_settings(WorkingSpaceSettings(enabled=True))
+
+    assert controller._display_transform is original_transform
+    assert working_space_calls == []
+    assert errors == [
+        "Wait for processing to finish before changing the display transform.",
+        "Wait for processing to finish before changing the working space.",
+    ]
 
 
 def test_controller_default_legacy_on_png_sequence(
@@ -152,11 +185,12 @@ def test_set_display_transform_keeps_reader_clears_preview_cache(
     assert controller._preview_frame_number == 0
 
     requested: list[int] = []
-    original_request = controller.request_frame
 
     def _spy_request(frame_number: int, **kwargs: object) -> bool:
+        # Observe re-request scheduling without letting an asynchronous decode
+        # repopulate the cache before the invalidation assertion below.
         requested.append(frame_number)
-        return original_request(frame_number, **kwargs)  # type: ignore[arg-type]
+        return True
 
     controller.request_frame = _spy_request  # type: ignore[method-assign]
 

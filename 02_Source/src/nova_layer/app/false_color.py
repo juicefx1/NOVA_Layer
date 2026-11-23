@@ -39,7 +39,7 @@ NAN_SAFE_COLOR = (40, 40, 40)
 FalseColorCacheKey = tuple[str, int, str, float, str]
 
 
-class FalseColorMode(str, Enum):
+class FalseColorMode(str, Enum):  # noqa: UP042 — persisted JSON values stay str-mixin
     OFF = "off"
     PREVIEW_LUMA = "preview_luma"
     SOURCE_LUMA = "source_luma"
@@ -125,7 +125,10 @@ def _require_rgb(image: NDArray[np.floating | np.integer]) -> NDArray[np.floatin
 
 
 def _rec709_luma(rgb: NDArray[np.floating]) -> NDArray[np.float64]:
-    return _LUMA_R * rgb[..., 0] + _LUMA_G * rgb[..., 1] + _LUMA_B * rgb[..., 2]
+    return np.asarray(
+        _LUMA_R * rgb[..., 0] + _LUMA_G * rgb[..., 1] + _LUMA_B * rgb[..., 2],
+        dtype=np.float64,
+    )
 
 
 def _palette_lookup(
@@ -284,10 +287,14 @@ def apply_false_color(
         # Already composites normals from base_preview / gray.
         colored = _scene_clipping_false_color(image, base_preview=base_preview)
         if base_preview is None:
-            return colored if opacity >= 1.0 else blend_false_color(
-                np.full(colored.shape, NEUTRAL_GRAY, dtype=np.uint8),
-                colored,
-                opacity=opacity,
+            return (
+                colored
+                if opacity >= 1.0
+                else blend_false_color(
+                    np.full(colored.shape, NEUTRAL_GRAY, dtype=np.uint8),
+                    colored,
+                    opacity=opacity,
+                )
             )
         base = np.ascontiguousarray(base_preview[..., :3], dtype=np.uint8)
         return blend_false_color(base, colored, opacity=opacity)
@@ -361,11 +368,7 @@ class FalseColorCache:
 
     def invalidate_preview(self) -> None:
         with self._lock:
-            keys = [
-                key
-                for key in self._items
-                if key[2] == FalseColorMode.PREVIEW_LUMA.value
-            ]
+            keys = [key for key in self._items if key[2] == FalseColorMode.PREVIEW_LUMA.value]
             for key in keys:
                 del self._items[key]
 
@@ -410,9 +413,7 @@ def get_false_color_frame_for_decoder(
     if mode is FalseColorMode.OFF:
         preview = pipeline.peek_preview(resolved, frame_number)
         if preview is None and allow_decode:
-            preview = decoder.get_preview_frame(
-                resolved, frame_number, schedule_prefetch=False
-            )
+            preview = decoder.get_preview_frame(resolved, frame_number, schedule_prefetch=False)
         return (
             None if preview is None else np.ascontiguousarray(preview),
             None,
@@ -438,9 +439,7 @@ def get_false_color_frame_for_decoder(
     preview = pipeline.peek_preview(resolved, frame_number)
     if preview is None and allow_decode:
         try:
-            preview = decoder.get_preview_frame(
-                resolved, frame_number, schedule_prefetch=False
-            )
+            preview = decoder.get_preview_frame(resolved, frame_number, schedule_prefetch=False)
         except Exception as exc:  # noqa: BLE001
             warning = f"PREVIEW unavailable: {exc}"
 

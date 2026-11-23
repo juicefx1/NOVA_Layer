@@ -36,3 +36,23 @@ def test_pyav_inspection_and_decode(tmp_path: Path) -> None:
     assert (info.width, info.height) == (64, 48)
     assert info.fingerprint.startswith("sha256:")
     assert frame.shape == (48, 64, 3)
+
+
+def test_pyav_streams_selected_range_once(tmp_path: Path, monkeypatch) -> None:
+    import nova_layer.adapters.media.pyav_reader as module
+
+    media_path = tmp_path / "sample.mp4"
+    create_test_video(media_path)
+    open_count = 0
+    original_open = module.av.open
+
+    def counted_open(*args, **kwargs):
+        nonlocal open_count
+        open_count += 1
+        return original_open(*args, **kwargs)
+
+    monkeypatch.setattr(module.av, "open", counted_open)
+    streamed = list(PyAvMediaReader().iter_frames(media_path, 2, 4))
+    assert [number for number, _ in streamed] == [2, 3, 4]
+    assert all(frame.shape == (48, 64, 3) for _, frame in streamed)
+    assert open_count == 1

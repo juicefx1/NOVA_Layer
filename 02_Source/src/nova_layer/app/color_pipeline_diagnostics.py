@@ -370,6 +370,7 @@ def build_color_pipeline_diagnostics(
     config_source: str | None = None
     fallback: str | None = None
 
+    interpretation: str | None
     if transform_diagnostics is not None:
         backend = str(transform_diagnostics.backend)
         input_cs = str(transform_diagnostics.input_color_space)
@@ -417,9 +418,7 @@ def build_color_pipeline_diagnostics(
     requested_cs = intent.requested_color_space
     resolved_cs: str | None = None
     resolution_source = intent.resolution_source
-    converter_version = (
-        intent.converter_version if intent.enabled else WORKING_CONVERTER_VERSION
-    )
+    converter_version = intent.converter_version if intent.enabled else WORKING_CONVERTER_VERSION
     working_warns = list(intent.warnings)
     working_source: str | None = None
     conversion_applied: bool | None = None
@@ -440,9 +439,7 @@ def build_color_pipeline_diagnostics(
                     working_warns.append(item)
             working_source = pipeline.last_working_source_color_space
             conversion_applied = (
-                pipeline.last_working_conversion_applied
-                if working_enabled
-                else False
+                pipeline.last_working_conversion_applied if working_enabled else False
             )
         except Exception:
             pass
@@ -484,9 +481,7 @@ def build_color_pipeline_diagnostics(
         active_backend=backend,
         active_policy=active_policy,
         transform_identity=format_transform_identity(identity),
-        transform_identity_display=format_transform_identity(
-            identity, display_safe=True
-        ),
+        transform_identity_display=format_transform_identity(identity, display_safe=True),
         input_color_space=input_cs,
         display=display,
         view=view,
@@ -566,9 +561,7 @@ def format_color_pipeline_diagnostics(
     )
     provenance = diagnostics.provenance
     identity = (
-        diagnostics.transform_identity_display
-        if display_safe
-        else diagnostics.transform_identity
+        diagnostics.transform_identity_display if display_safe else diagnostics.transform_identity
     )
     config_path = diagnostics.config_path
     if display_safe:
@@ -584,8 +577,7 @@ def format_color_pipeline_diagnostics(
         f"Display/View: {diagnostics.display or '—'} / {diagnostics.view or '—'}",
         f"Exposure: {diagnostics.exposure:g}",
         f"Transform Identity: {identity}",
-        f"Config: {config_path or '—'} "
-        f"(source={diagnostics.config_source or '—'})",
+        f"Config: {config_path or '—'} (source={diagnostics.config_source or '—'})",
         f"Fallback: {diagnostics.fallback_reason or '—'}",
         f"Shot: {diagnostics.shot_name or '—'}",
         f"Media: {diagnostics.media_path or '—'}",
@@ -594,30 +586,22 @@ def format_color_pipeline_diagnostics(
         f"Provenance: backend={provenance.backend}, config={provenance.config}, "
         f"input={provenance.input_color_space}, display={provenance.display}, "
         f"view={provenance.view}, exposure={provenance.exposure}",
-        f"Active source color space: "
-        f"{diagnostics.active_source_color_space or '—'}",
-        f"Source color space source: "
-        f"{diagnostics.source_color_space_source or '—'}",
-        f"Interpretation color space: "
-        f"{diagnostics.interpretation_color_space or '—'}",
-        f"SOURCE transform warning: "
-        f"{diagnostics.source_transform_warning or '—'}",
+        f"Active source color space: {diagnostics.active_source_color_space or '—'}",
+        f"Source color space source: {diagnostics.source_color_space_source or '—'}",
+        f"Interpretation color space: {diagnostics.interpretation_color_space or '—'}",
+        f"SOURCE transform warning: {diagnostics.source_transform_warning or '—'}",
         "",
         "SOURCE Transform:",
-        f"  Active version: "
-        f"{diagnostics.active_source_transform_version or '—'}",
-        f"  Output color space: "
-        f"{diagnostics.source_output_color_space or '—'}",
-        f"  Working color space: "
-        f"{diagnostics.source_working_color_space or '—'}",
-        f"  OCIO config identity: "
-        f"{diagnostics.source_ocio_config_identity or '—'}",
-        f"  Output resolve reason: "
-        f"{diagnostics.source_output_resolution_reason or '—'}",
-        f"  v2 fallback reason: "
-        f"{diagnostics.source_v2_fallback_reason or '—'}",
+        f"  Active version: {diagnostics.active_source_transform_version or '—'}",
+        f"  Output color space: {diagnostics.source_output_color_space or '—'}",
+        f"  Working color space: {diagnostics.source_working_color_space or '—'}",
+        f"  OCIO config identity: {diagnostics.source_ocio_config_identity or '—'}",
+        f"  Output resolve reason: {diagnostics.source_output_resolution_reason or '—'}",
+        f"  v2 fallback reason: {diagnostics.source_v2_fallback_reason or '—'}",
         f"  v2 cache hit: "
-        f"{diagnostics.source_v2_cache_hit if diagnostics.source_v2_cache_hit is not None else '—'}",
+        f"{
+            diagnostics.source_v2_cache_hit if diagnostics.source_v2_cache_hit is not None else '—'
+        }",
         "",
         "Working Space:",
         f"  Enabled: {diagnostics.working_enabled}",
@@ -627,8 +611,12 @@ def format_color_pipeline_diagnostics(
         f"  Converter version: {diagnostics.working_converter_version or '—'}",
         f"  Working source: {diagnostics.working_source_color_space or '—'}",
         f"  Conversion applied: "
-        f"{diagnostics.working_conversion_applied if diagnostics.working_conversion_applied is not None else '—'}",
-        f"  "
+        f"{
+            diagnostics.working_conversion_applied
+            if diagnostics.working_conversion_applied is not None
+            else '—'
+        }",
+        "  "
         + _format_cache_line(
             "Working Cache",
             diagnostics.working_cache,

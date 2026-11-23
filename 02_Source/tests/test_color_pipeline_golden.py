@@ -9,7 +9,6 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-
 from color_pipeline_fixtures import (
     GOLDEN_MASK,
     GOLDEN_SCENE_RGB,
@@ -19,6 +18,7 @@ from color_pipeline_fixtures import (
     make_pipeline,
     make_viewer_transform,
 )
+
 from nova_layer.adapters.color.display_transform import (
     DisplayTransformDiagnostics,
     LegacyDisplayTransform,
@@ -49,8 +49,6 @@ from nova_layer.export.smart_layer import (
 from nova_layer.ports.media import MediaReadError
 from nova_layer.ports.scene_frames import SceneFrame
 
-
-
 # ---------------------------------------------------------------------------
 # Document / constant lock
 # ---------------------------------------------------------------------------
@@ -72,7 +70,11 @@ def test_color_pipeline_doc_mentions_source_transform_version() -> None:
     assert SOURCE_TRANSFORM_VERSION in text
     assert "scene_linear=false" in text
     assert "premultiplied=false" in text
-    assert "straight alpha" in text.lower() or 'alpha_mode`="straight"' in text or "straight" in text
+    assert (
+        "straight alpha" in text.lower()
+        or 'alpha_mode`="straight"' in text
+        or "straight" in text
+    )
 
 
 

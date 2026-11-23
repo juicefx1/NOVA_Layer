@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from threading import Event
+from uuid import uuid4
 
 import numpy as np
 import pytest
@@ -17,7 +17,11 @@ from nova_layer.domain.models import (
     BoundingRegion,
     CapabilityProvenance,
     GuidancePoint,
+    LifecycleState,
     MaturityState,
+    SkeletonCorrection,
+    SkeletonGuidance,
+    SmartLayerRender,
     ValidationState,
 )
 from nova_layer.ports.capabilities import PropagationResult, VideoFrame
@@ -126,10 +130,14 @@ class SparsePropagation:
         ]
 
 
-def _confirm_shot(controller: ProjectController, frame_count: int = 8) -> None:
+def _confirm_shot(
+    controller: ProjectController, frame_count: int = 8, *, master_frame: int | None = None,
+) -> None:
     shot = controller.active_shot
     assert shot is not None
-    assert controller.update_shot_selection(0, frame_count - 1, frame_count // 2)
+    assert controller.update_shot_selection(
+        0, frame_count - 1, frame_count // 2 if master_frame is None else master_frame,
+    )
     controller.update_artist_guidance(
         [GuidancePoint(x=0.5, y=0.5, polarity="positive")],
         BoundingRegion(x=0.2, y=0.2, width=0.5, height=0.5),
@@ -203,7 +211,12 @@ def test_duplicate_mask_candidates_collapse_deterministically(tmp_path: Path) ->
     for frame, reference in sources.items():
         if frame == 2:
             continue
-        assert reference.endswith(f"dup_high_{frame:06d}.png")
+        assert reference.startswith(f"masks/frame_{frame:06d}_")
+        observation = next(
+            item for item in controller.active_shot.smart_layers[0].temporal_observations  # type: ignore[union-attr]
+            if item.frame_number == frame
+        )
+        assert observation.mask_confidence == pytest.approx(0.95)
 
 
 def test_missing_materialized_files_prevent_validation_completion(tmp_path: Path) -> None:
@@ -274,9 +287,88 @@ def test_readiness_ready_after_successful_full_range_propagation(tmp_path: Path)
         # Force-check coverage portion by ensuring no mask/coverage message.
         assert "Missing frame" not in readiness.reason
         assert "Mask file missing" not in readiness.reason
-        assert "validation" not in readiness.reason.lower() or "provider" in readiness.reason.lower()
+        assert (
+            "validation" not in readiness.reason.lower()
+            or "provider" in readiness.reason.lower()
+        )
     else:
         assert readiness.ready
+
+
+@pytest.mark.parametrize("fault", ["duplicate", "master_mismatch"])
+def test_ambiguous_temporal_source_cannot_complete_validation(
+    tmp_path: Path, fault: str,
+) -> None:
+    controller = ProjectController(media_reader=CountingMediaReader(frame_count=6))
+    try:
+        assert controller.create_project("Duplicate Source", tmp_path)
+        assert controller.import_media(tmp_path / "source.mov")
+        _confirm_shot(controller, 6)
+        assert controller.propagate_confirmed_identity()
+        shot = controller.active_shot
+        assert shot is not None and shot.smart_layers
+        layer = shot.smart_layers[0]
+        extra = layer.temporal_observations[0].model_copy(deep=True)
+        if fault == "master_mismatch":
+            extra.frame_number = shot.master_frame
+        layer.temporal_observations.append(extra)
+
+        coverage_ok, reason = controller._full_range_mask_coverage(shot, layer)
+        assert not coverage_ok
+        assert (
+            "exactly one mask per frame" if fault == "duplicate"
+            else "mask source differs from the accepted master result"
+        ) in reason
+        assert controller.set_validation_state(0, ValidationState.ACCEPTED)
+        assert controller.set_validation_state(5, ValidationState.ACCEPTED)
+        assert layer.object_identity.maturity_state is MaturityState.CONFIRMED
+    finally:
+        assert controller.shutdown()
+
+
+def test_stale_master_anchor_cannot_complete_validation(tmp_path: Path) -> None:
+    controller = ProjectController(media_reader=CountingMediaReader(frame_count=6))
+    try:
+        assert controller.create_project("Stale Anchor", tmp_path)
+        assert controller.import_media(tmp_path / "source.mov")
+        _confirm_shot(controller, 6)
+        assert controller.propagate_confirmed_identity()
+        shot = controller.active_shot
+        assert shot is not None and shot.smart_layers
+        layer = shot.smart_layers[0]
+        shot.master_frame = 2  # Simulate an out-of-band stale edit, bypassing Shot Settings.
+
+        coverage_ok, reason = controller._full_range_mask_coverage(shot, layer)
+        assert not coverage_ok and "current Start/Master/End" in reason
+        assert controller.set_validation_state(0, ValidationState.ACCEPTED)
+        assert controller.set_validation_state(5, ValidationState.ACCEPTED)
+        assert layer.object_identity.maturity_state is MaturityState.CONFIRMED
+    finally:
+        assert controller.shutdown()
+
+
+@pytest.mark.parametrize("frame_count, master_frame", [(1, 0), (2, 0), (2, 1)])
+def test_short_shot_validates_with_shared_master_endpoint(
+    tmp_path: Path, frame_count: int, master_frame: int,
+) -> None:
+    controller = ProjectController(media_reader=CountingMediaReader(frame_count=frame_count))
+    try:
+        assert controller.create_project("Short Shot", tmp_path)
+        assert controller.import_media(tmp_path / "source.mov")
+        _confirm_shot(controller, frame_count, master_frame=master_frame)
+        shot = controller.active_shot
+        assert shot is not None and shot.smart_layers
+        layer = shot.smart_layers[0]
+        if frame_count == 2:
+            assert controller.propagate_confirmed_identity()
+            assert controller.set_validation_state(1 - master_frame, ValidationState.ACCEPTED)
+        else:
+            assert controller.set_validation_state(0, ValidationState.ACCEPTED)
+
+        assert layer.object_identity.maturity_state is MaturityState.VALIDATED
+        assert controller._render_readiness(check_provider=False).ready
+    finally:
+        assert controller.shutdown()
 
 
 def test_sparse_propagation_does_not_commit_incomplete_coverage(tmp_path: Path) -> None:
@@ -289,6 +381,10 @@ def test_sparse_propagation_does_not_commit_incomplete_coverage(tmp_path: Path) 
     _confirm_shot(controller, 6)
     errors: list[str] = []
     controller.error_occurred.connect(errors.append)
+    package = tmp_path / "Sparse_Prop.nova"
+    masks_before = set((package / "masks").rglob("*.png"))
+    layer = controller.active_shot.smart_layers[0]  # type: ignore[union-attr]
+    evidence_count_before = len(layer.evidence_history)
 
     results = controller.propagate_confirmed_identity()
 
@@ -297,8 +393,9 @@ def test_sparse_propagation_does_not_commit_incomplete_coverage(tmp_path: Path) 
     assert diagnostics is not None
     assert not diagnostics.complete
     assert diagnostics.missing_frames
-    layer = controller.active_shot.smart_layers[0]  # type: ignore[union-attr]
     assert layer.temporal_observations == []
+    assert len(layer.evidence_history) == evidence_count_before
+    assert set((package / "masks").rglob("*.png")) == masks_before
     assert any("full selected range" in message.lower() for message in errors)
 
 
@@ -371,5 +468,179 @@ def test_cancellation_creates_no_committed_render(qtbot: object, tmp_path: Path)
         assert controller.start_background_removal_clip()
     assert len(layer.renders) == before
     package = tmp_path / "Cancel_Render.nova"
-    staging = list((package / "renders").glob(".staging_*")) if (package / "renders").exists() else []
+    staging = (
+        list((package / "renders").glob(".staging_*"))
+        if (package / "renders").exists()
+        else []
+    )
     assert staging == []
+
+
+@pytest.mark.parametrize("asynchronous", [False, True])
+def test_camera_cut_stops_before_propagation_provider(tmp_path, qtbot, asynchronous):
+    class CutReader(CountingMediaReader):
+        def read_frame(self, path, frame_number):
+            image = np.tile(np.linspace(0, 255, 64), (48, 1)).astype(np.uint8)
+            if frame_number >= 4:
+                image = image[:, ::-1]
+            return np.repeat(image[:, :, None], 3, axis=2)
+
+    class MustNotPropagate:
+        def propagate(self, **kwargs):
+            pytest.fail("Cross-cut frames reached the propagation provider")
+
+    controller = ProjectController(media_reader=CutReader(), propagation=MustNotPropagate())
+    controller.create_project("Cut Guard", tmp_path)
+    controller.import_media(tmp_path / "source.mov")
+    _confirm_shot(controller)
+    errors = []
+    controller.error_occurred.connect(errors.append)
+    layer = controller.active_shot.smart_layers[0]
+    before = layer.model_dump(mode="json")
+    from types import SimpleNamespace
+    controller.last_propagation_diagnostics = SimpleNamespace(complete=True)
+    if asynchronous:
+        assert controller.start_propagation()
+        qtbot.waitUntil(lambda: not controller._jobs.is_running, timeout=5000)
+    else:
+        assert controller.propagate_confirmed_identity() == []
+    assert controller.last_propagation_diagnostics is None
+    assert any("between frames 3 and 4" in error for error in errors)
+    assert layer.model_dump(mode="json") == before
+
+
+def test_moving_master_to_new_shot_requires_new_generated_hypothesis(tmp_path, qapp):
+    controller = ProjectController(media_reader=CountingMediaReader())
+    controller.create_project("Master Change", tmp_path)
+    controller.import_media(tmp_path / "source.mov")
+    _confirm_shot(controller)
+    old = controller.active_shot.smart_layers[0]
+    old_evidence = list(old.evidence_history)
+    assert controller.update_shot_selection(5, 7, 6)
+    layer = controller.active_shot.smart_layers[0]
+    assert layer.object_identity.confirmed_subject_reference is None
+    assert layer.artist_intent.master_frame == 6
+    assert layer.frame_results == []
+    assert layer.evidence_history == old_evidence
+    assert old.object_identity.confirmed_subject_reference is not None  # deep copy
+    assert controller.accept_hypothesis() is False
+    assert controller.start_propagation() is False
+    assert controller.propagate_confirmed_identity() == []
+    assert controller.generate_hypothesis() is not None
+    assert controller.accept_hypothesis()
+    assert controller.active_shot.smart_layers[0].frame_results[-1].frame_number == 6
+
+
+def test_shortening_range_with_same_master_keeps_confirmed_identity(tmp_path, qapp):
+    controller = ProjectController(media_reader=CountingMediaReader())
+    controller.create_project("Same Master", tmp_path)
+    controller.import_media(tmp_path / "source.mov")
+    _confirm_shot(controller)
+    reference = controller.active_shot.smart_layers[0].object_identity.confirmed_subject_reference
+    assert controller.update_shot_selection(0, 5, 4)
+    identity = controller.active_shot.smart_layers[0].object_identity
+    assert identity.confirmed_subject_reference == reference
+    assert identity.maturity_state == MaturityState.CONFIRMED
+    assert identity.lifecycle_state == LifecycleState.CONFIRMED
+
+
+def test_range_change_drops_active_propagation_but_keeps_master_and_history(
+    tmp_path: Path,
+) -> None:
+    controller = ProjectController(media_reader=CountingMediaReader(frame_count=8))
+    controller.create_project("Range Reset", tmp_path)
+    controller.import_media(tmp_path / "source.mov")
+    _confirm_shot(controller)
+    assert controller.propagate_confirmed_identity()
+    assert controller.set_validation_state(0, ValidationState.ACCEPTED)
+    assert controller.set_validation_state(7, ValidationState.ACCEPTED)
+    layer = controller.active_shot.smart_layers[0]  # type: ignore[union-attr]
+    evidence_before = list(layer.evidence_history)
+    reference = layer.object_identity.confirmed_subject_reference
+    layer.renders.append(
+        SmartLayerRender(version=1, frame_start=0, frame_end=7, frames=[])
+    )
+    layer.render_version_counter = 1
+    layer.skeleton_corrections.append(
+        SkeletonCorrection(
+            frame_number=3,
+            skeleton=SkeletonGuidance(),
+            evidence_id=uuid4(),
+        )
+    )
+    assert layer.temporal_observations
+    assert len(layer.frame_results) >= 3
+    assert layer.object_identity.maturity_state == MaturityState.VALIDATED
+
+    assert controller.update_shot_selection(0, 5, 4)
+
+    layer = controller.active_shot.smart_layers[0]  # type: ignore[union-attr]
+    assert layer.object_identity.confirmed_subject_reference == reference
+    assert layer.object_identity.maturity_state == MaturityState.CONFIRMED
+    assert layer.object_identity.lifecycle_state == LifecycleState.CONFIRMED
+    assert layer.evidence_history == evidence_before
+    assert len(layer.renders) == 1
+    assert layer.renders[0].frame_end == 7
+    assert layer.temporal_observations == []
+    assert layer.temporal_skeleton_observations == []
+    assert layer.skeleton_corrections == []
+    assert layer.skeleton_fusion_candidates == []
+    assert layer.extraction_previews == []
+    assert len(layer.frame_results) == 1
+    master = layer.frame_results[0]
+    assert master.direction == "master"
+    assert master.frame_number == 4
+    assert master.validation_state == ValidationState.ACCEPTED
+    assert layer.reasoning_history[-1].decision == "shot_range_changed_requires_repropagation"
+    assert controller.last_propagation_diagnostics is None
+    assert not controller.background_removal_clip_readiness().ready
+    assert controller.start_smart_layer_render() is False
+    assert controller.start_background_removal_clip() is False
+    cards = controller.propagate_confirmed_identity()
+    assert cards
+    assert controller.last_propagation_diagnostics is not None
+    assert controller.last_propagation_diagnostics.complete
+
+
+@pytest.mark.parametrize("asynchronous", [False, True])
+def test_range_change_allows_repropagation_on_new_range(tmp_path, qtbot, asynchronous):
+    controller = ProjectController(media_reader=CountingMediaReader(frame_count=8))
+    controller.create_project("Range Reprop", tmp_path)
+    controller.import_media(tmp_path / "source.mov")
+    _confirm_shot(controller)
+    assert controller.propagate_confirmed_identity()
+    assert controller.update_shot_selection(1, 6, 4)
+    layer = controller.active_shot.smart_layers[0]
+    assert layer.temporal_observations == []
+    assert layer.object_identity.maturity_state == MaturityState.CONFIRMED
+    if asynchronous:
+        assert controller.start_propagation()
+        qtbot.waitUntil(lambda: not controller._jobs.is_running, timeout=5000)
+    else:
+        assert controller.propagate_confirmed_identity()
+    layer = controller.active_shot.smart_layers[0]
+    frames = {item.frame_number for item in layer.temporal_observations}
+    assert frames == {1, 2, 3, 5, 6}
+    diagnostics = controller.last_propagation_diagnostics
+    assert diagnostics is not None
+    assert diagnostics.complete
+
+
+def test_correction_request_after_validation_revokes_active_previews(tmp_path: Path) -> None:
+    controller = ProjectController(media_reader=CountingMediaReader(frame_count=8))
+    controller.create_project("Revalidate", tmp_path)
+    controller.import_media(tmp_path / "source.mov")
+    _confirm_shot(controller)
+    assert controller.propagate_confirmed_identity()
+    assert controller.set_validation_state(0, ValidationState.ACCEPTED)
+    assert controller.set_validation_state(7, ValidationState.ACCEPTED)
+    layer = controller.active_shot.smart_layers[0]
+    assert layer.object_identity.maturity_state is MaturityState.VALIDATED
+    assert layer.extraction_previews
+
+    assert controller.set_validation_state(0, ValidationState.CORRECTION_REQUIRED)
+
+    assert layer.object_identity.maturity_state is MaturityState.CONFIRMED
+    assert layer.extraction_previews == []
+    assert layer.reasoning_history[-1].previous_maturity is MaturityState.VALIDATED
+    assert layer.reasoning_history[-1].resulting_maturity is MaturityState.CONFIRMED

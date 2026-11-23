@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+from collections.abc import Iterator
 from fractions import Fraction
 from pathlib import Path
 
@@ -78,6 +79,35 @@ class PyAvMediaReader:
         except Exception as exc:
             raise MediaReadError(f"Could not decode frame {frame_number}: {exc}") from exc
         raise MediaReadError(f"Frame {frame_number} is outside the media range.")
+
+    def iter_frames(
+        self, path: Path, start: int, end: int,
+    ) -> Iterator[tuple[int, NDArray[np.uint8]]]:
+        """Stream an inclusive frame range through one decoder and bounded memory."""
+        if start < 0 or end < start:
+            raise MediaReadError("Frame range must be non-negative and ordered.")
+        resolved = path.expanduser().resolve()
+        next_expected = start
+        try:
+            with av.open(str(resolved)) as container:
+                stream = container.streams.video[0]
+                for index, frame in enumerate(container.decode(stream)):
+                    if index < start:
+                        continue
+                    if index > end:
+                        break
+                    if index != next_expected:
+                        raise MediaReadError(
+                            f"Frame {next_expected} is missing from the media range.",
+                        )
+                    next_expected += 1
+                    yield index, np.asarray(frame.to_ndarray(format="rgb24"), dtype=np.uint8)
+        except MediaReadError:
+            raise
+        except Exception as exc:
+            raise MediaReadError(f"Could not stream frames {start}–{end}: {exc}") from exc
+        if next_expected <= end:
+            raise MediaReadError(f"Frame {next_expected} is missing from the media range.")
 
     def read_frames(
         self,

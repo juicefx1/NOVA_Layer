@@ -22,12 +22,14 @@ import sys
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 from uuid import uuid4
 
 import numpy as np
 from numpy.typing import NDArray
 
+from nova_layer.app.preview_extraction import compose_rgba
+from nova_layer.domain.models import AlphaExtractionRecipe
 from nova_layer.object_workflow.domain.binary_mask import BinaryMask
 from nova_layer.object_workflow.ports.extraction_provider import ExtractionRuntimeConfig
 from nova_layer.object_workflow.ports.precision_extraction import (
@@ -54,6 +56,7 @@ class FrameExtractionOutput:
     frame_number: int
     rgba: NDArray[np.uint8]
     diagnostics: dict[str, Any] = field(default_factory=dict)
+    effective_recipe: AlphaExtractionRecipe | None = None
 
 
 class VideoExtractionError(RuntimeError):
@@ -63,16 +66,69 @@ class VideoExtractionError(RuntimeError):
         self.message = message
 
 
+class FrameExtractor(Protocol):
+    def extract_frame(
+        self,
+        item: FrameExtractionInput,
+        *,
+        should_cancel: CancelChecker | None = None,
+        provider_options: dict[str, Any] | None = None,
+    ) -> FrameExtractionOutput: ...
+
+
+class DirectMaskExtractionService:
+    """Copy RGB and grayscale alpha unchanged; no binary conversion or model."""
+
+    def extract_frame(
+        self,
+        item: FrameExtractionInput,
+        *,
+        should_cancel: CancelChecker | None = None,
+        provider_options: dict[str, Any] | None = None,
+    ) -> FrameExtractionOutput:
+        if should_cancel is not None and should_cancel():
+            raise VideoExtractionError("CANCELLED", "extraction cancelled")
+        if provider_options and "extraction_settings" in provider_options:
+            raise VideoExtractionError(
+                "MODE_MISMATCH", "Direct mask composition cannot execute a matting recipe.",
+            )
+        rgba = compose_rgba(item.rgb, item.mask)
+        if should_cancel is not None and should_cancel():
+            raise VideoExtractionError("CANCELLED", "extraction cancelled")
+        return FrameExtractionOutput(
+            item.frame_number, rgba,
+            {"algorithm": "direct_mask_rgba_v1", "provider_id": "nova.compose_rgba",
+             "provider_version": "1", "backend": "numpy"},
+            effective_recipe=AlphaExtractionRecipe(),
+        )
+
+
 def resolve_background_removal_engine_path(
     *,
     start: Path | None = None,
 ) -> Path:
-    """Locate plugins/nova_background_removal/engine.py without Plugin SDK changes."""
-    here = (start or Path(__file__)).resolve()
-    for parent in [here, *here.parents]:
-        candidate = parent / "plugins" / "nova_background_removal" / "engine.py"
-        if candidate.is_file():
-            return candidate
+    """Locate plugins/nova_background_removal/engine.py without Plugin SDK changes.
+
+    Search order:
+    1. Walk ``start`` (default: this file) for a checkout ``plugins/`` tree.
+    2. The installed ``nova_layer`` package (wheel-bundled plugin).
+    """
+    origins = [(start or Path(__file__)).resolve()]
+    try:
+        import nova_layer
+    except ImportError:
+        pass
+    else:
+        origins.append(Path(nova_layer.__file__).resolve())
+    seen: set[Path] = set()
+    for origin in origins:
+        for parent in [origin, *origin.parents]:
+            candidate = parent / "plugins" / "nova_background_removal" / "engine.py"
+            if candidate in seen:
+                continue
+            seen.add(candidate)
+            if candidate.is_file():
+                return candidate
     raise VideoExtractionError(
         "PLUGIN_MISSING",
         "Background Removal plugin engine.py not found under plugins/",

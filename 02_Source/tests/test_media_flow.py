@@ -2,18 +2,25 @@ from pathlib import Path
 
 import numpy as np
 
-from nova_layer.app.project_controller import ProjectController
+from nova_layer.adapters.persistence.directory_lease import ACTIVE_DIRECTORY_LOCK_NAME
+from nova_layer.adapters.persistence.mask_store import MaskStoreError
+from nova_layer.app.project_controller import ProjectController, ProjectSaveOutcome
 from nova_layer.benchmark_dataset import review_dataset_case
+from nova_layer.benchmark_reference import MODEL_SEEDED_HUMAN_CORRECTED
 from nova_layer.domain.models import (
     BoundingRegion,
     CapabilityProvenance,
+    FrameResult,
     GuidancePoint,
     LifecycleState,
+    MaskCorrection,
     MaturityState,
     MediaLinkState,
+    ReasoningDecision,
     SkeletonBone,
     SkeletonGuidance,
     SkeletonJoint,
+    SmartLayerRender,
     ValidationState,
 )
 from nova_layer.ports.capabilities import PropagationResult, VideoFrame
@@ -21,9 +28,13 @@ from nova_layer.ports.media import MediaInfo
 
 
 class FakeMediaReader:
-    def __init__(self, fingerprint: str = "sha256:fake", frame_count: int = 24) -> None:
+    def __init__(
+        self, fingerprint: str = "sha256:fake", frame_count: int = 24,
+        width: int = 320,
+    ) -> None:
         self.fingerprint = fingerprint
         self.frame_count = frame_count
+        self.width = width
 
     def inspect(self, path: Path) -> MediaInfo:
         return MediaInfo(
@@ -31,7 +42,7 @@ class FakeMediaReader:
             fingerprint=self.fingerprint,
             frame_count=self.frame_count,
             frame_rate=24.0,
-            width=320,
+            width=self.width,
             height=180,
             time_base="1/12288",
             pixel_format="yuv420p",
@@ -106,6 +117,32 @@ class IntermediatePropagation:
         ]
 
 
+class RecordingCorrectionPropagation(IntermediatePropagation):
+    def __init__(self) -> None:
+        self.received_corrections: list[dict[int, np.ndarray]] = []
+
+    def propagate_with_corrections(
+        self,
+        *,
+        master_frame: int,
+        target_frames: list[int],
+        reference_mask: str,
+        reference_mask_data: np.ndarray,
+        frames: list[VideoFrame],
+        correction_masks: dict[int, np.ndarray],
+    ) -> list[PropagationResult]:
+        self.received_corrections.append(
+            {frame: mask.copy() for frame, mask in correction_masks.items()}
+        )
+        return super().propagate(
+            master_frame=master_frame,
+            target_frames=target_frames,
+            reference_mask=reference_mask,
+            reference_mask_data=reference_mask_data,
+            frames=frames,
+        )
+
+
 def test_import_creates_single_sequence_and_shot(tmp_path: Path) -> None:
     controller = ProjectController(media_reader=FakeMediaReader())
     assert controller.create_project("Media Test", tmp_path) is not None
@@ -165,7 +202,7 @@ def test_artist_guidance_creates_smart_layer_and_persists(tmp_path: Path) -> Non
     assert layer.artist_intent.points == points
     assert layer.artist_intent.bounding_region == region
     package = tmp_path / "Guidance_Test.nova"
-    restored = controller._store.load(package)
+    restored = controller._store.load(package, lease=controller._package_lease)
     restored_layer = restored.sequences[0].shots[0].smart_layers[0]
     assert restored_layer.object_identity.id == layer.object_identity.id
     assert restored_layer.artist_intent == layer.artist_intent
@@ -208,7 +245,10 @@ def test_skeleton_only_guidance_generates_object_hypothesis(tmp_path: Path) -> N
     )
     start_result = next(item for item in layer.frame_results if item.frame_number == 0)
     assert start_result.confidence == identity_observation.confidence
-    restored = controller._store.load(tmp_path / "Skeleton_Guidance_Test.nova")
+    restored = controller._store.load(
+        tmp_path / "Skeleton_Guidance_Test.nova",
+        lease=controller._package_lease,
+    )
     restored_layer = restored.sequences[0].shots[0].smart_layers[0]
     assert restored_layer.temporal_skeleton_observations == layer.temporal_skeleton_observations
 
@@ -253,7 +293,10 @@ def test_skeleton_fusion_requires_artist_review_before_master_update(tmp_path: P
     assert candidate.status == "accepted"
     assert layer.artist_intent.skeleton_guidance == candidate.fused_skeleton
     assert layer.artist_intent.skeleton_guidance.joints[0].id == shoulder.id
-    restored = controller._store.load(tmp_path / "Skeleton_Fusion_Test.nova")
+    restored = controller._store.load(
+        tmp_path / "Skeleton_Fusion_Test.nova",
+        lease=controller._package_lease,
+    )
     restored_candidate = (
         restored.sequences[0].shots[0].smart_layers[0].skeleton_fusion_candidates[0]
     )
@@ -367,7 +410,10 @@ def test_artist_skeleton_correction_replaces_tracked_pose_and_persists(
         neighbor_after_skeleton_only.skeleton.joints[0].x,
         corrected.joints[0].x + 0.002,
     )
-    restored = controller._store.load(tmp_path / "Skeleton_Correction_Test.nova")
+    restored = controller._store.load(
+        tmp_path / "Skeleton_Correction_Test.nova",
+        lease=controller._package_lease,
+    )
     restored_layer = restored.sequences[0].shots[0].smart_layers[0]
     assert restored_layer.skeleton_corrections == [correction]
     assert controller.remove_skeleton_correction(0)
@@ -379,7 +425,10 @@ def test_artist_skeleton_correction_replaces_tracked_pose_and_persists(
     assert restored_observation == correction.replaced_observation
     restored_identity = next(item for item in layer.temporal_observations if item.frame_number == 0)
     assert restored_identity.skeleton_confidence == restored_observation.confidence
-    removed_project = controller._store.load(tmp_path / "Skeleton_Correction_Test.nova")
+    removed_project = controller._store.load(
+        tmp_path / "Skeleton_Correction_Test.nova",
+        lease=controller._package_lease,
+    )
     removed_layer = removed_project.sequences[0].shots[0].smart_layers[0]
     assert removed_layer.skeleton_corrections == []
 
@@ -433,7 +482,9 @@ def test_hypothesis_generation_and_confirmation(tmp_path: Path) -> None:
     )
     assert corrected is not None
     assert corrected.validation_state == ValidationState.PENDING
-    assert corrected.mask_reference == "masks/correction_000000.png"
+    assert corrected.mask_reference.startswith("masks/correction_000000_")
+    assert corrected.mask_reference.endswith(".png")
+    assert (tmp_path / "Hypothesis_Test.nova" / corrected.mask_reference).is_file()
     assert layer.version == 2
     assert layer.reasoning_history[-1].decision == "artist_correction_recomputed_backward_region"
     assert controller.set_validation_state(0, ValidationState.ACCEPTED)
@@ -450,6 +501,244 @@ def test_hypothesis_generation_and_confirmation(tmp_path: Path) -> None:
 
     previews = controller.validation_previews()
     assert [result.frame_number for result, _, _ in previews] == [0, 11, 23]
+
+
+def test_repropagation_preserves_active_artist_mask_correction(tmp_path: Path) -> None:
+    propagation = RecordingCorrectionPropagation()
+    controller = ProjectController(media_reader=FakeMediaReader(), propagation=propagation)
+    assert controller.create_project("Correction Rerun", tmp_path) is not None
+    assert controller.import_media(tmp_path / "source.mov") is not None
+    controller.update_artist_guidance(
+        [GuidancePoint(x=0.5, y=0.5, polarity="positive")],
+        BoundingRegion(x=0.2, y=0.2, width=0.5, height=0.5),
+    )
+    assert controller.generate_hypothesis() is not None
+    assert controller.accept_hypothesis()
+    assert controller.propagate_confirmed_identity()
+    assert propagation.received_corrections == [{}]
+    layer = controller.active_shot.smart_layers[0]  # type: ignore[union-attr]
+    corrected = controller.apply_frame_correction(
+        0,
+        [GuidancePoint(x=0.45, y=0.55, polarity="positive")],
+        BoundingRegion(x=0.15, y=0.15, width=0.55, height=0.6),
+    )
+    assert corrected is not None
+    correction_reference = corrected.mask_reference
+    correction_evidence = tuple(corrected.evidence_ids)
+    original_mask = controller._mask_store.load(controller._package_path, correction_reference)
+    corrected_end = controller.apply_frame_correction(
+        23,
+        [GuidancePoint(x=0.55, y=0.5, polarity="positive")],
+        BoundingRegion(x=0.2, y=0.2, width=0.5, height=0.5),
+    )
+    assert corrected_end is not None
+    end_mask = controller._mask_store.load(controller._package_path, corrected_end.mask_reference)
+    corrected_middle = controller.apply_frame_correction(
+        5,
+        [GuidancePoint(x=0.5, y=0.5, polarity="positive")],
+        BoundingRegion(x=0.2, y=0.2, width=0.5, height=0.5),
+    )
+    assert isinstance(corrected_middle, MaskCorrection)
+    middle_mask = controller._mask_store.load(
+        controller._package_path, corrected_middle.mask_reference
+    )
+    assert {item.frame_number for item in layer.frame_results} == {0, 11, 23}
+    assert [item.frame_number for item in layer.mask_corrections] == [5]
+    assert dict(controller.smart_layer_frame_sources())[5] == corrected_middle.mask_reference
+    assert controller.set_validation_state(0, ValidationState.ACCEPTED)
+    assert controller.set_validation_state(23, ValidationState.ACCEPTED)
+    assert layer.object_identity.maturity_state == MaturityState.VALIDATED
+
+    assert controller.propagate_confirmed_identity()
+    assert len(propagation.received_corrections) == 2
+    assert set(propagation.received_corrections[1]) == {0, 5, 23}
+    assert np.array_equal(propagation.received_corrections[1][0], original_mask)
+    assert np.array_equal(propagation.received_corrections[1][5], middle_mask)
+    assert np.array_equal(propagation.received_corrections[1][23], end_mask)
+
+    active = next(item for item in layer.frame_results if item.frame_number == 0)
+    observation = next(item for item in layer.temporal_observations if item.frame_number == 0)
+    assert active.mask_reference == correction_reference
+    assert observation.mask_reference == correction_reference
+    assert (
+        next(item for item in layer.temporal_observations if item.frame_number == 5).mask_reference
+        == corrected_middle.mask_reference
+    )
+    assert (
+        next(item for item in layer.frame_results if item.frame_number == 23).mask_reference
+        == corrected_end.mask_reference
+    )
+    assert active.evidence_ids == list(correction_evidence)
+    assert active.validation_state == ValidationState.PENDING
+    assert layer.object_identity.maturity_state == MaturityState.CONFIRMED
+    assert layer.extraction_previews == []
+    restored = controller._store.load(controller._package_path, lease=controller._package_lease)
+    persisted = restored.sequences[0].shots[0].smart_layers[0]
+    assert persisted.mask_corrections[0].mask_reference == corrected_middle.mask_reference
+    assert np.array_equal(
+        controller._mask_store.load(controller._package_path, active.mask_reference),
+        original_mask,
+    )
+    assert controller.last_propagation_diagnostics.complete
+
+    # An absent correction is a failed rerun, not permission to substitute SAM output.
+    (controller._package_path / correction_reference).unlink()
+    assert controller.propagate_confirmed_identity() == []
+    assert (
+        next(item for item in layer.frame_results if item.frame_number == 0).mask_reference
+        == correction_reference
+    )
+    assert controller.last_propagation_diagnostics is None
+
+
+def test_interior_correction_save_failure_restores_active_state(
+    tmp_path: Path, monkeypatch
+) -> None:
+    controller = ProjectController(media_reader=FakeMediaReader(frame_count=5))
+    assert controller.create_project("Interior Rollback", tmp_path) is not None
+    assert controller.import_media(tmp_path / "source.mov") is not None
+    controller.update_artist_guidance([GuidancePoint(x=0.5, y=0.5, polarity="positive")], None)
+    assert controller.generate_hypothesis() is not None
+    assert controller.accept_hypothesis()
+    assert controller.propagate_confirmed_identity()
+    prior_sources = controller.smart_layer_frame_sources()
+    monkeypatch.setattr(controller, "_save_current", lambda **_: ProjectSaveOutcome(False))
+
+    assert (
+        controller.apply_frame_correction(
+            1, [GuidancePoint(x=0.45, y=0.5, polarity="positive")], None
+        )
+        is None
+    )
+
+    shot = controller.active_shot
+    assert shot is not None
+    layer = shot.smart_layers[0]
+    assert layer.mask_corrections == []
+    assert controller.smart_layer_frame_sources() == prior_sources
+    assert not list(controller._package_path.glob("masks/correction_000001_*.png"))
+
+
+def test_removing_interior_correction_restores_original_mask_and_history(
+    tmp_path: Path, monkeypatch
+) -> None:
+    propagation = RecordingCorrectionPropagation()
+    controller = ProjectController(
+        media_reader=FakeMediaReader(frame_count=5), propagation=propagation
+    )
+    assert controller.create_project("Interior Undo", tmp_path) is not None
+    assert controller.import_media(tmp_path / "source.mov") is not None
+    controller.update_artist_guidance([GuidancePoint(x=0.5, y=0.5, polarity="positive")], None)
+    assert controller.generate_hypothesis() is not None
+    assert controller.accept_hypothesis()
+    assert controller.propagate_confirmed_identity()
+    original_reference = dict(controller.smart_layer_frame_sources())[1]
+
+    first = controller.apply_frame_correction(
+        1, [GuidancePoint(x=0.4, y=0.5, polarity="positive")], None
+    )
+    second = controller.apply_frame_correction(
+        1, [GuidancePoint(x=0.6, y=0.5, polarity="positive")], None
+    )
+    assert isinstance(first, MaskCorrection)
+    assert isinstance(second, MaskCorrection)
+    assert second.replaced_observation is not None
+    assert second.replaced_observation.mask_reference == original_reference
+    assert dict(controller.smart_layer_frame_sources())[1] == second.mask_reference
+    assert controller.propagate_confirmed_identity()
+    assert set(propagation.received_corrections[-1]) == {1}
+    persisted = controller._store.load(
+        controller._package_path, lease=controller._package_lease
+    )
+    persisted_correction = persisted.sequences[0].shots[0].smart_layers[0].mask_corrections[0]
+    assert persisted_correction.replaced_observation is not None
+    assert persisted_correction.replaced_observation.mask_reference == original_reference
+    saved_load = controller._mask_store.load
+
+    def missing_original(package: Path, reference: str) -> np.ndarray:
+        if reference == original_reference:
+            raise MaskStoreError("Original tracked mask is missing")
+        return saved_load(package, reference)
+
+    monkeypatch.setattr(controller._mask_store, "load", missing_original)
+    assert not controller.remove_interior_mask_correction(1)
+    assert dict(controller.smart_layer_frame_sources())[1] == second.mask_reference
+    monkeypatch.setattr(controller._mask_store, "load", saved_load)
+    saved = controller._save_current
+    monkeypatch.setattr(controller, "_save_current", lambda **_: ProjectSaveOutcome(False))
+    assert not controller.remove_interior_mask_correction(1)
+    assert dict(controller.smart_layer_frame_sources())[1] == second.mask_reference
+    monkeypatch.setattr(controller, "_save_current", saved)
+
+    assert controller.remove_interior_mask_correction(1)
+    shot = controller.active_shot
+    assert shot is not None
+    layer = shot.smart_layers[0]
+    assert layer.mask_corrections == []
+    assert dict(controller.smart_layer_frame_sources())[1] == original_reference
+    assert layer.reasoning_history[-1].decision == "artist_removed_interior_mask_correction"
+    assert (controller._package_path / first.mask_reference).is_file()
+    assert (controller._package_path / second.mask_reference).is_file()
+    assert controller.propagate_confirmed_identity()
+    assert propagation.received_corrections[-1] == {}
+
+
+def test_interior_mask_changes_require_both_endpoint_reviews(tmp_path: Path) -> None:
+    controller = ProjectController(media_reader=FakeMediaReader(frame_count=5))
+    assert controller.create_project("Interior Revalidation", tmp_path) is not None
+    assert controller.import_media(tmp_path / "source.mov") is not None
+    controller.update_artist_guidance([GuidancePoint(x=0.5, y=0.5, polarity="positive")], None)
+    assert controller.generate_hypothesis() is not None
+    assert controller.accept_hypothesis()
+    assert controller.propagate_confirmed_identity()
+    assert controller.set_validation_state(0, ValidationState.ACCEPTED)
+    assert controller.set_validation_state(4, ValidationState.ACCEPTED)
+    shot = controller.active_shot
+    assert shot is not None
+    layer = shot.smart_layers[0]
+    assert layer.object_identity.maturity_state == MaturityState.VALIDATED
+
+    assert controller.apply_frame_correction(
+        1, [GuidancePoint(x=0.45, y=0.5, polarity="positive")], None
+    ) is not None
+    assert {
+        item.frame_number for item in layer.frame_results
+        if item.validation_state == ValidationState.PENDING
+    } == {0, 4}
+    assert layer.object_identity.maturity_state == MaturityState.CONFIRMED
+    assert layer.extraction_previews == []
+    assert controller.set_validation_state(0, ValidationState.ACCEPTED)
+    assert layer.object_identity.maturity_state == MaturityState.CONFIRMED
+    assert controller.set_validation_state(4, ValidationState.ACCEPTED)
+    assert layer.object_identity.maturity_state == MaturityState.VALIDATED
+
+    assert controller.remove_interior_mask_correction(1)
+    assert {
+        item.frame_number for item in layer.frame_results
+        if item.validation_state == ValidationState.PENDING
+    } == {0, 4}
+    assert layer.object_identity.maturity_state == MaturityState.CONFIRMED
+
+
+def test_rejecting_after_acceptance_revokes_confirmation(tmp_path: Path) -> None:
+    controller = ProjectController(media_reader=FakeMediaReader())
+    controller.create_project("Reject Confirmed", tmp_path)
+    controller.import_media(tmp_path / "source.mov")
+    controller.update_artist_guidance(
+        [GuidancePoint(x=0.5, y=0.5, polarity="positive")],
+        None,
+    )
+    assert controller.generate_hypothesis() is not None
+    assert controller.accept_hypothesis()
+
+    assert controller.reject_hypothesis()
+
+    layer = controller.active_shot.smart_layers[0]  # type: ignore[union-attr]
+    assert layer.frame_results[-1].validation_state is ValidationState.REJECTED
+    assert layer.object_identity.maturity_state is MaturityState.HYPOTHESIS
+    assert layer.object_identity.lifecycle_state is LifecycleState.CANDIDATE
+    assert layer.object_identity.confirmed_subject_reference is None
+    assert controller.propagate_confirmed_identity() == []
 
 
 def test_hypothesis_can_run_as_background_job(qtbot: object, tmp_path: Path) -> None:
@@ -479,6 +768,7 @@ def test_missing_media_requires_relink(qtbot: object, tmp_path: Path) -> None:
     controller.import_media(source)
     package = tmp_path / "Relink_Test.nova"
     source.unlink()
+    assert controller.shutdown()
 
     reopened = ProjectController(media_reader=FakeMediaReader())
     with qtbot.waitSignal(reopened.media_link_state_changed) as blocker:  # type: ignore[attr-defined]
@@ -509,6 +799,106 @@ def test_changed_media_requires_explicit_confirmation(tmp_path: Path) -> None:
     assert controller.active_shot.media.fingerprint == "sha256:replacement"
 
 
+def test_changed_media_relink_invalidates_active_layer_without_deleting_history(
+    tmp_path: Path,
+) -> None:
+    source = tmp_path / "source.mov"
+    replacement = tmp_path / "replacement.mov"
+    source.touch()
+    replacement.touch()
+    controller = ProjectController(media_reader=FakeMediaReader("sha256:original"))
+    try:
+        assert controller.create_project("Changed Approval", tmp_path)
+        assert controller.import_media(source)
+        assert controller.update_artist_guidance([], None) is not None
+        shot = controller.active_shot
+        assert shot is not None
+        layer = shot.smart_layers[0]
+        layer.object_identity.maturity_state = MaturityState.VALIDATED
+        layer.object_identity.confirmed_subject_reference = "masks/master.png"
+        layer.frame_results.append(
+            FrameResult(
+                frame_number=shot.master_frame, direction="master",
+                mask_reference="masks/master.png", confidence=0.9,
+                validation_state=ValidationState.ACCEPTED,
+                provenance=CapabilityProvenance(
+                    capability="interactive_segmentation", adapter="test", adapter_version="1",
+                ),
+            )
+        )
+        render = SmartLayerRender(version=1, frame_start=0, frame_end=23, frames=[])
+        layer.renders.append(render)
+        original_version = layer.version
+
+        controller._media_reader = FakeMediaReader("sha256:replacement")
+        assert controller.relink_media(replacement, accept_changed=True)
+        current = controller.active_shot.smart_layers[0]
+        assert current.object_identity.maturity_state is MaturityState.HYPOTHESIS
+        assert current.object_identity.confirmed_subject_reference is None
+        assert current.frame_results == []
+        assert current.renders == [render]
+        assert current.version == original_version + 1
+        assert current.reasoning_history[-1].decision is (
+            ReasoningDecision.MEDIA_CHANGED_REQUIRES_NEW_HYPOTHESIS
+        )
+    finally:
+        controller.shutdown()
+
+
+def test_same_fingerprint_changed_geometry_requires_confirmation(tmp_path: Path) -> None:
+    source = tmp_path / "source.mov"
+    replacement = tmp_path / "replacement.mov"
+    source.touch()
+    replacement.touch()
+    controller = ProjectController(media_reader=FakeMediaReader())
+    try:
+        assert controller.create_project("Geometry Review", tmp_path)
+        assert controller.import_media(source)
+        assert controller.update_artist_guidance([], None) is not None
+        shot = controller.active_shot
+        assert shot is not None
+        layer = shot.smart_layers[0]
+        layer.object_identity.maturity_state = MaturityState.VALIDATED
+        layer.object_identity.confirmed_subject_reference = "masks/master.png"
+        original_version = layer.version
+
+        controller._media_reader = FakeMediaReader(width=640)
+        assert controller.validate_media_link() is MediaLinkState.CHANGED
+        assert not controller.relink_media(replacement)
+        assert layer.object_identity.maturity_state is MaturityState.VALIDATED
+        assert controller.relink_media(replacement, accept_changed=True)
+        assert layer.object_identity.maturity_state is MaturityState.HYPOTHESIS
+        assert layer.version == original_version + 1
+        assert shot.media.width == 640
+    finally:
+        controller.shutdown()
+
+
+def test_changed_media_relink_save_failure_restores_approval(
+    tmp_path: Path, monkeypatch,
+) -> None:
+    source = tmp_path / "source.mov"
+    replacement = tmp_path / "replacement.mov"
+    source.touch()
+    replacement.touch()
+    controller = ProjectController(media_reader=FakeMediaReader("sha256:original"))
+    try:
+        assert controller.create_project("Failed Relink", tmp_path)
+        assert controller.import_media(source)
+        assert controller.update_artist_guidance([], None) is not None
+        layer = controller.active_shot.smart_layers[0]
+        layer.object_identity.maturity_state = MaturityState.VALIDATED
+        layer.object_identity.confirmed_subject_reference = "masks/master.png"
+        before = controller.project.model_copy(deep=True)
+        controller._media_reader = FakeMediaReader("sha256:replacement")
+        monkeypatch.setattr(controller, "_save_current", lambda **_: ProjectSaveOutcome(False))
+
+        assert not controller.relink_media(replacement, accept_changed=True)
+        assert controller.project == before
+    finally:
+        controller.shutdown()
+
+
 def test_short_replacement_is_rejected(tmp_path: Path) -> None:
     source = tmp_path / "source.mov"
     replacement = tmp_path / "short.mov"
@@ -534,6 +924,7 @@ def test_controller_restores_recovery_journal(qtbot: object, tmp_path: Path) -> 
         recovered.model_dump_json(indent=2),
         encoding="utf-8",
     )
+    assert controller.shutdown()
 
     reopened = ProjectController(media_reader=FakeMediaReader())
     with qtbot.waitSignal(reopened.recovery_available):  # type: ignore[attr-defined]
@@ -685,12 +1076,18 @@ def test_full_shot_masks_are_persisted_without_extra_validation_cards(
     dataset_manifest = dataset_export.manifest_path.read_text(encoding="utf-8")
     assert '"annotation_source": "artist_validated_smart_layer"' in dataset_manifest
     assert '"annotation_status": "candidate"' in dataset_manifest
+    package = controller.package_path
+    assert package is not None
+    unsafe_dataset = package / "benchmark_dataset"
+    assert controller.export_benchmark_case(unsafe_dataset, "unsafe-inside-package") is None
+    assert not unsafe_dataset.exists()
     review_dataset_case(
         dataset_export.manifest_path,
         dataset_export.case_id,
         status="approved",
         reviewer="Test Artist",
         notes="Edges checked at 200%.",
+        reference_authorship=MODEL_SEEDED_HUMAN_CORRECTED,
     )
     reviewed_manifest = dataset_export.manifest_path.read_text(encoding="utf-8")
     assert '"annotation_status": "approved"' in reviewed_manifest
@@ -704,6 +1101,8 @@ def test_full_shot_masks_are_persisted_without_extra_validation_cards(
     assert len(render.checksums) == 5
     assert len(layer.renders) == 1
     assert all((package / item.image_reference).exists() for item in render.frames)
+    render_path = package / Path(render.frames[0].image_reference).parent
+    assert not (render_path / ACTIVE_DIRECTORY_LOCK_NAME).exists()
     assert controller.verify_smart_layer_render(1).valid
 
     with qtbot.waitSignal(controller.smart_layer_render_ready) as second_ready:  # type: ignore[attr-defined]

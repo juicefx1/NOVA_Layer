@@ -261,9 +261,7 @@ def test_validation_and_extraction_use_decoder_not_direct_reader(
     assert isinstance(controller._media_reader, ImageSequenceReader)
 
     # Drain import-time async decode/prefetch so counts stay deterministic.
-    from PySide6.QtCore import QThreadPool
-
-    QThreadPool.globalInstance().waitForDone(5_000)
+    controller._frame_decoder.thread_pool.waitForDone(5_000)
     controller._frame_decoder.clear()
     controller._frame_decoder._prefetch_count = 0
 
@@ -376,9 +374,7 @@ def test_viewer_validation_share_oiio_decode(
     shot.smart_layers = [layer]
     controller._mask_store.save(package, "masks/m0.png", mask)
 
-    from PySide6.QtCore import QThreadPool
-
-    QThreadPool.globalInstance().waitForDone(5_000)
+    controller._frame_decoder.thread_pool.waitForDone(5_000)
     media = Path(shot.media.source_path)
     controller._frame_decoder.clear()
     controller._frame_decoder._prefetch_count = 0
@@ -399,9 +395,15 @@ def test_preview_methods_have_no_direct_media_reader_read_frame() -> None:
     source = inspect.getsource(ProjectController)
     tree = ast.parse(source)
     class_body = next(
-        node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == "ProjectController"
+        node
+        for node in tree.body
+        if isinstance(node, ast.ClassDef) and node.name == "ProjectController"
     )
-    targets = {"validation_previews", "_create_extraction_previews", "start_background_removal_preview"}
+    targets = {
+        "validation_previews",
+        "_create_extraction_previews",
+        "start_background_removal_preview",
+    }
     for item in class_body.body:
         if not isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)):
             continue

@@ -140,17 +140,20 @@ def decode_frame_range(
                 if should_cancel is not None and should_cancel():
                     break
                 decoder_opens += 1
-                image = decoder.get_processing_frame(
+                processing_frame = decoder.get_processing_frame(
                     resolved,
                     frame_number,
                     policy=ProcessingColorPolicy.SOURCE,
                 )
-                if not isinstance(image, np.ndarray) or image.dtype != np.uint8:
+                if (
+                    not isinstance(processing_frame, np.ndarray)
+                    or processing_frame.dtype != np.uint8
+                ):
                     raise MediaReadError(
                         f"SOURCE range frame {frame_number} must be uint8 RGB, "
-                        f"got {type(image).__name__}"
+                        f"got {type(processing_frame).__name__}"
                     )
-                frames[frame_number] = image
+                frames[frame_number] = processing_frame
                 decoded_frames += 1
                 if report_progress is not None:
                     report_progress(

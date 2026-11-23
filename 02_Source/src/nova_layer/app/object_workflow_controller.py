@@ -6,7 +6,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from threading import Thread
-from typing import Any
+from typing import Any, cast
 from uuid import UUID
 
 import numpy as np
@@ -55,6 +55,7 @@ from nova_layer.object_workflow.plugin_sdk.package.errors import PluginPackageEr
 from nova_layer.object_workflow.ports.extraction_provider import (
     ExtractionProviderDescriptor,
     ExtractionRuntimeConfig,
+    MattingBackendId,
 )
 from nova_layer.object_workflow.ports.host_delivery import (
     HostAdapterCapabilities,
@@ -778,7 +779,7 @@ class ObjectWorkflowController(QObject):
                         "INVALID_PROVIDER_CONFIG",
                         f"unsupported matting backend: {matting_backend!r}",
                     )
-                backend = normalized  # type: ignore[assignment]
+                backend = cast(MattingBackendId, normalized)
             config = self._extraction_runtime_config.with_refinement(
                 edge_blur_radius=edge_blur_radius,
                 feather_radius=feather_radius,
@@ -1431,6 +1432,7 @@ class ObjectWorkflowController(QObject):
     def create_project(self, name: str) -> None:
         try:
             self._service.create_project(name.strip())
+            self._workspace.set_active_project(None)
             self._runtime_caches.clear()
             self._source_frame = None
             self._mask_overlay = None
@@ -2011,24 +2013,32 @@ class ObjectWorkflowController(QObject):
 
     def save_project(self, package_path: Path) -> None:
         try:
-            self._service.save_project(package_path)
-            self._workspace.set_active_project(package_path)
-            self._status = f"Saved: {package_path.name}"
+            saved_path = self._service.save_project(package_path)
+            self._workspace.set_active_project(saved_path)
+            self._status = f"Saved: {saved_path.name}"
             self.state_changed.emit()
         except ApplicationError as exc:
+            if exc.code == "SAVE_COMMIT_UNKNOWN":
+                active_path = self._service.active_package_path
+                if active_path is not None:
+                    self._workspace.set_active_project(active_path)
             self.error_occurred.emit(f"{exc.code}: {exc.message}")
 
-    def load_project(self, package_path: Path) -> None:
+    def load_project(self, package_path: Path) -> bool:
         try:
             project = self._service.load_project(package_path)
             self._runtime_caches.clear()
             self._restore_visualization()
-            self._workspace.set_active_project(package_path)
+            active_path = self._service.active_package_path
+            assert active_path is not None
+            self._workspace.set_active_project(active_path)
             self._status = f"Loaded project '{project.name}'."
             self.state_changed.emit()
+            return True
         except ApplicationError as exc:
             self.error_occurred.emit(f"{exc.code}: {exc.message}")
             self.state_changed.emit()
+            return False
 
     # --- Feature 10 workspace session helpers (RC Sprint 1) ---
 
@@ -2057,20 +2067,19 @@ class ObjectWorkflowController(QObject):
         self.state_changed.emit()
 
     def restore_active_project(self) -> bool:
-        """Restore the workspace active project if the package still exists."""
+        """Restore the workspace active project or its interrupted-save backup."""
         active = self._workspace.active_project()
         if not active:
             return False
         path = Path(active)
-        if not path.exists():
+        if not self._project_or_recovery_backup_exists(path):
             self._workspace.remove_project_reference(path)
             self._status = f"Active project missing; removed reference: {path.name}"
             self.state_changed.emit()
             return False
         try:
-            self.load_project(path)
-            return True
-        except Exception:  # noqa: BLE001
+            return self.load_project(path)
+        except Exception:  # noqa: BLE001 - startup restore must not abort the UI
             return False
 
     def reopen_last_project(self) -> bool:
@@ -2078,17 +2087,27 @@ class ObjectWorkflowController(QObject):
         recent = self._workspace.recent_projects()
         for item in recent:
             path = Path(item)
-            if path.exists():
-                self.load_project(path)
-                return True
+            if self._project_or_recovery_backup_exists(path):
+                return self.load_project(path)
             self._workspace.remove_project_reference(path)
         self._status = "No recent projects available."
         self.state_changed.emit()
         return False
 
+    @staticmethod
+    def _project_or_recovery_backup_exists(path: Path) -> bool:
+        backup = path.with_name(f"{path.name}.backup")
+        return os.path.lexists(path) or os.path.lexists(backup)
+
     def shutdown(self) -> None:
         """Coordinated application shutdown — no resource leaks."""
         if getattr(self, "_shut_down", False):
+            # The service deliberately retries any lease release whose first
+            # close could not be confirmed.
+            try:
+                self._service.shutdown()
+            except Exception:  # noqa: BLE001
+                pass
             return
         self._shut_down = True
         try:

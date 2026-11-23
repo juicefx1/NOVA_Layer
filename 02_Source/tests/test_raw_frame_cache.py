@@ -4,7 +4,6 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
-import pytest
 
 from nova_layer.app.raw_frame_cache import RawFrameCache
 from nova_layer.ports.scene_frames import SceneFrame

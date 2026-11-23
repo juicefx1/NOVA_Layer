@@ -39,3 +39,25 @@ def test_job_cancellation_discards_result(qtbot: object) -> None:
 
     assert cancelled.args == ["cancel_job"]
     assert not service.is_running
+
+
+def test_job_cancellation_exception_reports_cancelled(qtbot: object) -> None:
+    service = ProcessingJobService()
+    started = Event()
+    failures: list[tuple[str, str]] = []
+    service.failed.connect(lambda name, message: failures.append((name, message)))
+
+    def operation(cancel: Event, report: ProgressCallback) -> object:
+        report(0, 1, "started")
+        started.set()
+        assert cancel.wait(timeout=2)
+        raise RuntimeError("extraction cancelled")
+
+    with qtbot.waitSignal(service.cancelled, timeout=3000) as cancelled:  # type: ignore[attr-defined]
+        assert service.start("cancel_raising_job", operation)
+        assert started.wait(timeout=2)
+        assert service.cancel()
+
+    assert cancelled.args == ["cancel_raising_job"]
+    assert failures == []
+    assert not service.is_running

@@ -18,7 +18,6 @@ from nova_layer.adapters.color.ocio_adapter import (
     resolve_ocio_config_path,
 )
 
-
 MINIMAL_OCIO_CONFIG = """ocio_profile_version: 2
 
 environment:

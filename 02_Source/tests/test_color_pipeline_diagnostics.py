@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import FrozenInstanceError
 from pathlib import Path
 
 import numpy as np
@@ -37,7 +38,6 @@ from nova_layer.app.render_color_metadata import (
     write_render_color_metadata,
 )
 from nova_layer.domain.models import ExtractionPreview, SmartLayerRender
-from dataclasses import FrozenInstanceError
 
 
 def _fake_oiio(monkeypatch: pytest.MonkeyPatch, counter: list[int]) -> None:

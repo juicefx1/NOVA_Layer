@@ -5,6 +5,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from threading import Lock
+from typing import TYPE_CHECKING, cast
 
 import numpy as np
 from numpy.typing import NDArray
@@ -41,15 +42,17 @@ from nova_layer.app.raw_frame_cache import (
 )
 from nova_layer.app.working_scene_cache import WorkingSceneCache
 from nova_layer.app.working_space import (
-    WORKING_CONVERTER_VERSION,
     ResolvedWorkingSpace,
     WorkingSpaceSettings,
     WorkingTransformIdentity,
     resolve_working_source_color_space,
     resolve_working_space,
 )
-from nova_layer.ports.media import MediaReadError, MediaReader
+from nova_layer.ports.media import MediaReader, MediaReadError
 from nova_layer.ports.scene_frames import SceneFrame, WorkingSceneFrame
+
+if TYPE_CHECKING:
+    from nova_layer.app.color_pipeline_diagnostics import ColorPipelineDiagnostics
 
 # Entry-count soft cap (legacy ``preview_cache_size`` / ``cache_size``).
 DEFAULT_PREVIEW_CACHE_SIZE = 32
@@ -341,9 +344,7 @@ class PreviewPipeline:
     ) -> None:
         self._reader = reader
         self._display_transform = display_transform or LegacyDisplayTransform()
-        self._session_transform_id = TransformIdentity.from_transform(
-            self._display_transform
-        )
+        self._session_transform_id = TransformIdentity.from_transform(self._display_transform)
         self._interpretation_color_space = self._session_transform_id.input_color_space
         if raw_cache is not None:
             self._raw_cache = raw_cache
@@ -568,9 +569,7 @@ class PreviewPipeline:
                 self._session_transform_id.config_source,
             )
             self._display_transform = transform or LegacyDisplayTransform()
-            self._session_transform_id = TransformIdentity.from_transform(
-                self._display_transform
-            )
+            self._session_transform_id = TransformIdentity.from_transform(self._display_transform)
             new_ics = self._session_transform_id.input_color_space
             new_config = (
                 self._session_transform_id.config_path,
@@ -583,9 +582,7 @@ class PreviewPipeline:
                 self._working_cache.clear()
             if config_changed:
                 self._resolved_working = self._resolve_working_unlocked()
-            self._working_preview_transform = (
-                self._build_working_preview_transform_unlocked()
-            )
+            self._working_preview_transform = self._build_working_preview_transform_unlocked()
             self._transform_id = self._effective_preview_identity_unlocked()
             self._working_warnings = self._resolved_working.warnings
             self._preview_cache.clear()
@@ -600,9 +597,7 @@ class PreviewPipeline:
         with self._lock:
             self._working_settings = settings or WorkingSpaceSettings()
             self._resolved_working = self._resolve_working_unlocked()
-            self._working_preview_transform = (
-                self._build_working_preview_transform_unlocked()
-            )
+            self._working_preview_transform = self._build_working_preview_transform_unlocked()
             self._transform_id = self._effective_preview_identity_unlocked()
             self._working_warnings = self._resolved_working.warnings
             self._working_cache.clear()
@@ -661,12 +656,12 @@ class PreviewPipeline:
                     ) from exc
             else:
                 scene = self._get_or_load_scene(reader, resolved, frame_number)
+                if scene is None:
+                    raise RuntimeError("Scene frame was not admitted to the processing cache.")
                 try:
                     preview = transform.apply(scene.pixels)
                 except (TypeError, ValueError) as exc:
-                    raise RuntimeError(
-                        f"Could not display-transform scene frame: {exc}"
-                    ) from exc
+                    raise RuntimeError(f"Could not display-transform scene frame: {exc}") from exc
             self._preview_generations += 1
         else:
             preview = reader.read_frame(resolved, frame_number)
@@ -703,9 +698,7 @@ class PreviewPipeline:
             )
         scene = self._get_or_load_scene(reader, resolved, frame_number)
         if scene is None:
-            raise MediaReadError(
-                f"Could not load scene frame {frame_number} from {resolved}."
-            )
+            raise MediaReadError(f"Could not load scene frame {frame_number} from {resolved}.")
         return scene
 
     def get_working_scene_frame(
@@ -812,9 +805,7 @@ class PreviewPipeline:
             source_u8 = np.ascontiguousarray(raster, dtype=np.uint8)
 
         if source_u8.ndim != 3 or source_u8.shape[2] != 3:
-            raise MediaReadError(
-                f"SOURCE frame must be HxWx3 RGB, got shape {source_u8.shape}"
-            )
+            raise MediaReadError(f"SOURCE frame must be HxWx3 RGB, got shape {source_u8.shape}")
         with self._lock:
             self._source_cache.put(key, source_u8, allow_eviction=True)
         return source_u8.copy()
@@ -841,9 +832,7 @@ class PreviewPipeline:
             raster = reader.read_frame(resolved, frame_number)
             source_u8 = np.ascontiguousarray(raster, dtype=np.uint8)
             if source_u8.ndim != 3 or source_u8.shape[2] != 3:
-                raise MediaReadError(
-                    f"SOURCE frame must be HxWx3 RGB, got shape {source_u8.shape}"
-                )
+                raise MediaReadError(f"SOURCE frame must be HxWx3 RGB, got shape {source_u8.shape}")
             with self._lock:
                 self._active_source_transform_version = SOURCE_TRANSFORM_VERSION_V2
                 self._source_output_color_space = SOURCE_RASTER_OUTPUT_COLOR_SPACE
@@ -889,9 +878,7 @@ class PreviewPipeline:
             )
 
             config_path = (
-                Path(resolved_working.config_path)
-                if resolved_working.config_path
-                else None
+                Path(resolved_working.config_path) if resolved_working.config_path else None
             )
             output_cs, resolve_reason = resolve_source_output_color_space(
                 config_path=config_path,
@@ -947,9 +934,7 @@ class PreviewPipeline:
             return _fallback_or_raise(f"SOURCE v2 encode failed: {exc}")
 
         if source_u8.ndim != 3 or source_u8.shape[2] != 3:
-            raise MediaReadError(
-                f"SOURCE v2 frame must be HxWx3 RGB, got shape {source_u8.shape}"
-            )
+            raise MediaReadError(f"SOURCE v2 frame must be HxWx3 RGB, got shape {source_u8.shape}")
         self._source_generations += 1
         with self._lock:
             self._source_cache.put(key, source_u8, allow_eviction=True)
@@ -1216,18 +1201,12 @@ class PreviewPipeline:
                 "Working scene frames require an enabled, resolved working color space."
             )
         if not resolved_working.ocio_config_identity:
-            raise MediaReadError(
-                "Working scene frames require an OCIO config identity."
-            )
+            raise MediaReadError("Working scene frames require an OCIO config identity.")
         if not _is_scene_frame_source(reader):
-            raise MediaReadError(
-                "Working scene frames require a SceneFrameSource media reader."
-            )
+            raise MediaReadError("Working scene frames require a SceneFrameSource media reader.")
         scene = self._get_or_load_scene(reader, resolved, frame_number)
         if scene is None:
-            raise MediaReadError(
-                f"Could not load scene frame {frame_number} from {resolved}."
-            )
+            raise MediaReadError(f"Could not load scene frame {frame_number} from {resolved}.")
 
         source_cs, source_warnings = resolve_working_source_color_space(
             scene.color_space,
@@ -1270,11 +1249,7 @@ class PreviewPipeline:
 
             converter_type = OcioColorSpaceConverter
 
-        config_path = (
-            Path(resolved_working.config_path)
-            if resolved_working.config_path
-            else None
-        )
+        config_path = Path(resolved_working.config_path) if resolved_working.config_path else None
         try:
             converter = converter_type(
                 config_path=config_path,
@@ -1324,7 +1299,12 @@ class PreviewPipeline:
             cached = self._raw_cache.get(resolved, frame_number)
             if cached is not None:
                 return cached
-            scene = reader.read_scene_frame(resolved, frame_number)  # type: ignore[attr-defined]
+            scene = cast(
+                "SceneFrame",
+                reader.read_scene_frame(  # type: ignore[attr-defined]
+                    resolved, frame_number
+                ),
+            )
             self._raw_decodes += 1
             admitted = self._raw_cache.put(scene, allow_eviction=allow_eviction)
             if admitted:
@@ -1332,7 +1312,6 @@ class PreviewPipeline:
             if allow_eviction:
                 return scene
             return None
-
 
     def _frame_is_exr_candidate(
         self,

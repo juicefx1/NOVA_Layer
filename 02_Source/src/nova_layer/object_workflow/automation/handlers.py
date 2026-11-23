@@ -65,13 +65,15 @@ class BuiltinCommandHandlers:
     def open_project(self, session: AutomationSession, params: Mapping[str, Any]) -> dict[str, Any]:
         path = _require_path(params, "package_path")
         project = self._workflow.load_project(path)
-        session.workspace.set_active_project(path)
-        self._emit_project_changed(session, action="open", package_path=str(path))
+        active_path = self._workflow.active_package_path
+        assert active_path is not None
+        session.workspace.set_active_project(active_path)
+        self._emit_project_changed(session, action="open", package_path=str(active_path))
         self._emit_workspace_changed(session)
         return {
             "project_id": str(project.id),
             "name": project.name,
-            "package_path": str(path),
+            "package_path": str(active_path),
             "summary": self._workflow.get_project_summary(),
         }
 
@@ -186,7 +188,7 @@ class BuiltinCommandHandlers:
         timeout = float(params.get("timeout_seconds", self._default_timeout))
         settings = params.get("settings")
         op_id = self._workflow.start_generate_extraction(
-            settings if isinstance(settings, Mapping) else None
+            dict(settings) if isinstance(settings, Mapping) else None
         )
         _bind_workflow_operation(op_id)
         snapshot = self._wait_workflow_operation(

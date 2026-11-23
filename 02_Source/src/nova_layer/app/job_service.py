@@ -26,6 +26,7 @@ class JobResult[ResultT]:
 class JobWorkerSignals(QObject):
     progress = Signal(str, int, int, str)
     completed = Signal(object)
+    discarded = Signal(object)
     cancelled = Signal(str)
     failed = Signal(str, str)
 
@@ -46,9 +47,15 @@ class JobWorker[ResultT](QRunnable):
         try:
             value = self.operation(self.cancel_event, report)
         except Exception as exc:
-            self.signals.failed.emit(self.name, str(exc))
+            if self.cancel_event.is_set():
+                # Cancellation-aware providers may raise while unwinding. Treat
+                # the requested cancel as the terminal job state, not a failure.
+                self.signals.cancelled.emit(self.name)
+            else:
+                self.signals.failed.emit(self.name, str(exc))
             return
         if self.cancel_event.is_set():
+            self.signals.discarded.emit(JobResult(self.name, value))
             self.signals.cancelled.emit(self.name)
             return
         self.signals.completed.emit(JobResult(self.name, value))
@@ -58,6 +65,7 @@ class ProcessingJobService(QObject):
     started = Signal(str)
     progress = Signal(str, int, int, str)
     completed = Signal(object)
+    discarded = Signal(object)
     cancelled = Signal(str)
     failed = Signal(str, str)
 
@@ -93,6 +101,7 @@ class ProcessingJobService(QObject):
         worker = JobWorker(name, operation, cancel_event)
         worker.signals.progress.connect(self.progress)
         worker.signals.completed.connect(self._completed)
+        worker.signals.discarded.connect(self.discarded)
         worker.signals.cancelled.connect(self._cancelled)
         worker.signals.failed.connect(self._failed)
         self._worker = worker
@@ -133,8 +142,14 @@ class ProcessingJobService(QObject):
     def _completed(self, result: JobResult[object]) -> None:
         if self._worker is None and not self._shutting_down:
             return
+        # Cancellation may arrive after the worker emitted its result but before
+        # this queued callback runs on the GUI thread. Honor it before committing.
+        cancelled = self._cancel_event is not None and self._cancel_event.is_set()
         self._clear_active()
-        if not self._shutting_down:
+        if cancelled or self._shutting_down:
+            self.discarded.emit(result)
+            self.cancelled.emit(result.name)
+        elif not self._shutting_down:
             self.completed.emit(result)
 
     def _cancelled(self, name: str) -> None:
@@ -146,8 +161,11 @@ class ProcessingJobService(QObject):
     def _failed(self, name: str, message: str) -> None:
         if self._worker is None and not self._shutting_down:
             return
+        cancelled = self._cancel_event is not None and self._cancel_event.is_set()
         self._clear_active()
-        if not self._shutting_down:
+        if cancelled or self._shutting_down:
+            self.cancelled.emit(name)
+        else:
             self.failed.emit(name, message)
 
     def _clear_active(self) -> None:
