@@ -5,7 +5,7 @@ from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any
 
-CURRENT_SCHEMA_VERSION = "1.1"
+CURRENT_SCHEMA_VERSION = "1.4"
 Manifest = dict[str, Any]
 Migration = Callable[[Manifest], Manifest]
 
@@ -50,11 +50,35 @@ def migrate_1_0_to_1_1(manifest: Manifest) -> Manifest:
     return migrated
 
 
+def migrate_1_1_to_1_2(manifest: Manifest) -> Manifest:
+    """Default future extraction to mask refine; historical recipes stay unknown."""
+    migrated = deepcopy(manifest)
+    migrated["schema_version"] = "1.2"
+    return migrated
+
+
+def migrate_1_2_to_1_3(manifest: Manifest) -> Manifest:
+    """Reserve a typed decision for invalidation after changed-source relink."""
+    migrated = deepcopy(manifest)
+    migrated["schema_version"] = "1.3"
+    return migrated
+
+
+def migrate_1_3_to_1_4(manifest: Manifest) -> Manifest:
+    """Add optional active interior mask corrections; absent means none."""
+    migrated = deepcopy(manifest)
+    migrated["schema_version"] = "1.4"
+    return migrated
+
+
 class MigrationRegistry:
     def __init__(self) -> None:
         self._migrations: dict[str, tuple[str, Migration]] = {
             "0.9": ("1.0", migrate_0_9_to_1_0),
             "1.0": ("1.1", migrate_1_0_to_1_1),
+            "1.1": ("1.2", migrate_1_1_to_1_2),
+            "1.2": ("1.3", migrate_1_2_to_1_3),
+            "1.3": ("1.4", migrate_1_3_to_1_4),
         }
 
     def migrate(self, manifest: Manifest) -> MigrationResult:

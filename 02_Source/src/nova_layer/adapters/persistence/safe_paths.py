@@ -6,6 +6,7 @@ leave a trusted package (or export destination) root.
 
 from __future__ import annotations
 
+import os
 import re
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
@@ -15,6 +16,7 @@ __all__ = [
     "sanitize_path_segment",
     "sanitize_export_stem",
     "assert_path_within_root",
+    "assert_path_outside_root",
 ]
 
 
@@ -42,8 +44,7 @@ def sanitize_path_segment(name: str, *, field: str = "path segment") -> str:
         raise UnsafePackagePathError(f"{field} contains control characters.")
     if not _SAFE_SEGMENT.match(candidate):
         raise UnsafePackagePathError(
-            f"Invalid {field}: {candidate!r}. "
-            "Use letters, digits, and limited punctuation only."
+            f"Invalid {field}: {candidate!r}. Use letters, digits, and limited punctuation only."
         )
     return candidate
 
@@ -108,20 +109,14 @@ def resolve_within_root(
     try:
         target = candidate.resolve(strict=False)
     except OSError as exc:
-        raise UnsafePackagePathError(
-            f"Could not resolve package path: {relative_text!r}"
-        ) from exc
+        raise UnsafePackagePathError(f"Could not resolve package path: {relative_text!r}") from exc
 
     try:
         if not target.is_relative_to(root_resolved):
-            raise UnsafePackagePathError(
-                f"Path escapes package root: {relative_text!r}"
-            )
+            raise UnsafePackagePathError(f"Path escapes package root: {relative_text!r}")
     except AttributeError:  # pragma: no cover - Python <3.9 compatibility guard
         if root_resolved not in target.parents and target != root_resolved:
-            raise UnsafePackagePathError(
-                f"Path escapes package root: {relative_text!r}"
-            ) from None
+            raise UnsafePackagePathError(f"Path escapes package root: {relative_text!r}") from None
 
     if target == root_resolved:
         raise UnsafePackagePathError(
@@ -133,9 +128,7 @@ def resolve_within_root(
 
     if target.exists():
         if expect == "file" and not target.is_file():
-            raise UnsafePackagePathError(
-                f"Expected a file inside the package: {relative_text!r}"
-            )
+            raise UnsafePackagePathError(f"Expected a file inside the package: {relative_text!r}")
         if expect == "dir" and not target.is_dir():
             raise UnsafePackagePathError(
                 f"Expected a directory inside the package: {relative_text!r}"
@@ -148,8 +141,37 @@ def assert_path_within_root(root: Path, path: Path, *, label: str = "path") -> P
     try:
         root_resolved = root.expanduser().resolve(strict=False)
         target = path.expanduser().resolve(strict=False)
-    except OSError as exc:
+    except (OSError, RuntimeError) as exc:
         raise UnsafePackagePathError(f"Could not resolve {label}: {path}") from exc
     if not target.is_relative_to(root_resolved):
         raise UnsafePackagePathError(f"{label} escapes containment root: {path}")
     return target
+
+
+def assert_path_outside_root(root: Path, path: Path, *, label: str = "path") -> Path:
+    """Resolve ``path`` and require both its lexical and resolved forms outside ``root``.
+
+    Checking both forms rejects a path spelled inside the root through an outward
+    symlink as well as an outside symlink that resolves back into the root.
+    """
+    try:
+        root_expanded = root.expanduser()
+        path_expanded = path.expanduser()
+        resolved_path = path_expanded.resolve(strict=False)
+        roots = {
+            Path(os.path.abspath(root_expanded)),
+            root_expanded.resolve(strict=False),
+        }
+        candidates = {
+            Path(os.path.abspath(path_expanded)),
+            resolved_path,
+        }
+    except (OSError, RuntimeError) as exc:
+        raise UnsafePackagePathError(f"Could not resolve {label}: {path}") from exc
+    if any(
+        candidate == root_candidate or candidate.is_relative_to(root_candidate)
+        for candidate in candidates
+        for root_candidate in roots
+    ):
+        raise UnsafePackagePathError(f"{label} must be outside the active project package: {path}")
+    return resolved_path

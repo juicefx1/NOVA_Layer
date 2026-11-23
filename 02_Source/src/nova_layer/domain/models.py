@@ -45,6 +45,38 @@ class ValidationState(StrEnum):
     REJECTED = "rejected"
 
 
+class ReasoningDecision(StrEnum):
+    MEDIA_CHANGED_REQUIRES_NEW_HYPOTHESIS = (
+        "media_changed_requires_new_hypothesis"
+    )
+    MASTER_FRAME_CHANGED_REQUIRES_NEW_HYPOTHESIS = (
+        "master_frame_changed_requires_new_hypothesis"
+    )
+    SHOT_RANGE_CHANGED_REQUIRES_REPROPAGATION = (
+        "shot_range_changed_requires_repropagation"
+    )
+    ARTIST_ACCEPTED_OBJECT_HYPOTHESIS = "artist_accepted_object_hypothesis"
+    ARTIST_REJECTED_OBJECT_HYPOTHESIS = "artist_rejected_object_hypothesis"
+    ARTIST_ACCEPTED_VALIDATION_FRAME = "artist_accepted_validation_frame"
+    ARTIST_REQUESTED_FRAME_CORRECTION = "artist_requested_frame_correction"
+    ARTIST_CORRECTION_RECOMPUTED_MASTER_REGION = (
+        "artist_correction_recomputed_master_region"
+    )
+    ARTIST_CORRECTION_RECOMPUTED_BACKWARD_REGION = (
+        "artist_correction_recomputed_backward_region"
+    )
+    ARTIST_CORRECTION_RECOMPUTED_FORWARD_REGION = (
+        "artist_correction_recomputed_forward_region"
+    )
+    ARTIST_CORRECTION_RECOMPUTED_INTERIOR_REGION = (
+        "artist_correction_recomputed_interior_region"
+    )
+    ARTIST_REMOVED_INTERIOR_MASK_CORRECTION = "artist_removed_interior_mask_correction"
+    SMART_LAYER_PROMOTED_TO_PRODUCTION_READY = (
+        "smart_layer_promoted_to_production_ready"
+    )
+
+
 class MediaLinkState(StrEnum):
     LINKED = "linked"
     MISSING = "missing"
@@ -148,7 +180,7 @@ class EvidenceRecord(DomainModel):
 class ReasoningRecord(DomainModel):
     id: UUID = Field(default_factory=uuid4)
     evidence_ids: list[UUID]
-    decision: str
+    decision: ReasoningDecision
     confidence: Annotated[float, Field(ge=0.0, le=1.0)]
     previous_maturity: MaturityState
     resulting_maturity: MaturityState
@@ -194,6 +226,27 @@ class SkeletonCorrection(DomainModel):
     created_at: datetime = Field(default_factory=utc_now)
 
 
+class MaskCorrection(DomainModel):
+    """Active artist correction on a non-validation frame; older masks stay in evidence."""
+
+    frame_number: NonNegativeFrame
+    mask_reference: str
+    confidence: Annotated[float, Field(ge=0.0, le=1.0)]
+    provenance: CapabilityProvenance
+    evidence_ids: list[UUID]
+    replaced_observation: TemporalIdentityObservation | None = None
+    created_at: datetime = Field(default_factory=utc_now)
+
+    @model_validator(mode="after")
+    def original_matches_frame(self) -> MaskCorrection:
+        if (
+            self.replaced_observation is not None
+            and self.replaced_observation.frame_number != self.frame_number
+        ):
+            raise ValueError("original tracked observation belongs to a different frame")
+        return self
+
+
 class SkeletonFusionCandidate(DomainModel):
     id: UUID = Field(default_factory=uuid4)
     frame_number: NonNegativeFrame
@@ -218,14 +271,43 @@ class ExtractionPreview(DomainModel):
     created_at: datetime = Field(default_factory=utc_now)
 
 
+AlphaExtractionMode = Literal["mask_refine", "color_affinity", "neural_onnx"]
+
+
+class AlphaExtractionRecipe(DomainModel):
+    """Portable requested settings; runtime model locations are resolved externally."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True, allow_inf_nan=False)
+    recipe_version: Literal[1] = 1
+    mode: AlphaExtractionMode = "mask_refine"
+    matting_unknown_radius: int = Field(default=8, ge=0, le=64)
+    matting_refinement_strength: float = Field(default=1.0, ge=0.0, le=1.0)
+    matting_preserve_known_regions: bool = True
+
+
+class AlphaExtractionRecord(DomainModel):
+    """Effective render provenance; absent on historical renders with unknown settings."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    recipe: AlphaExtractionRecipe
+    algorithm: str
+    provider_id: str
+    provider_version: str
+    backend: str | None = None
+    model_fingerprint: str | None = None
+
+
 class SmartLayerRender(DomainModel):
     version: int = Field(ge=1)
+    operation_id: UUID | None = None
+    input_fingerprint: str | None = None
     source_layer_version: int = Field(default=1, ge=1)
     frame_start: NonNegativeFrame
     frame_end: NonNegativeFrame
     frames: list[ExtractionPreview]
     checksums: dict[str, str] = Field(default_factory=dict)
     protected: bool = False
+    alpha_extraction: AlphaExtractionRecord | None = None
     created_at: datetime = Field(default_factory=utc_now)
 
 
@@ -237,21 +319,51 @@ class ObjectIdentity(DomainModel):
     confidence: Annotated[float, Field(ge=0.0, le=1.0)] = 0.0
 
 
+class AIBackgroundVariant(DomainModel):
+    """Unapproved, single-frame generated background and original-foreground composite."""
+
+    frame_number: NonNegativeFrame
+    foreground_reference: str
+    background_reference: str
+    composite_reference: str
+    prompt: str
+    provider: str
+    model: str
+    request_id: str = ""
+    status: Literal["candidate"] = "candidate"
+    created_at: datetime = Field(default_factory=utc_now)
+
+
+class RelightPassSet(DomainModel):
+    """Imported single-frame PNG passes; paths are package-relative."""
+
+    frame_number: NonNegativeFrame
+    base_color: str
+    normal: str
+    alpha: str
+    normal_convention: Literal["opengl"] = "opengl"
+    created_at: datetime = Field(default_factory=utc_now)
+
+
 class SmartLayer(DomainModel):
     id: UUID = Field(default_factory=uuid4)
     name: str = "Smart Layer 1"
     object_identity: ObjectIdentity = Field(default_factory=ObjectIdentity)
     artist_intent: ArtistIntent
+    alpha_extraction_recipe: AlphaExtractionRecipe = Field(default_factory=AlphaExtractionRecipe)
     evidence_history: list[EvidenceRecord] = Field(default_factory=list)
     reasoning_history: list[ReasoningRecord] = Field(default_factory=list)
     frame_results: list[FrameResult] = Field(default_factory=list)
     temporal_observations: list[TemporalIdentityObservation] = Field(default_factory=list)
     temporal_skeleton_observations: list[TemporalSkeletonObservation] = Field(default_factory=list)
     skeleton_corrections: list[SkeletonCorrection] = Field(default_factory=list)
+    mask_corrections: list[MaskCorrection] = Field(default_factory=list)
     skeleton_fusion_candidates: list[SkeletonFusionCandidate] = Field(default_factory=list)
     extraction_previews: list[ExtractionPreview] = Field(default_factory=list)
     renders: list[SmartLayerRender] = Field(default_factory=list)
     render_version_counter: int = Field(default=0, ge=0)
+    relight_passes: list[RelightPassSet] = Field(default_factory=list)
+    ai_backgrounds: list[AIBackgroundVariant] = Field(default_factory=list)
     version: int = Field(default=1, ge=1)
 
 
@@ -312,7 +424,7 @@ class ProjectColorSettings(DomainModel):
 
 
 class Project(DomainModel):
-    schema_version: Literal["1.1"] = "1.1"
+    schema_version: Literal["1.4"] = "1.4"
     id: UUID = Field(default_factory=uuid4)
     name: str
     created_at: datetime = Field(default_factory=utc_now)

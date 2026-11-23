@@ -12,6 +12,7 @@ from PySide6.QtCore import QCoreApplication
 from nova_layer.adapters.persistence.mask_store import MaskStoreError, PngMaskStore
 from nova_layer.adapters.persistence.safe_paths import (
     UnsafePackagePathError,
+    assert_path_outside_root,
     assert_path_within_root,
     resolve_within_root,
     sanitize_export_stem,
@@ -94,9 +95,7 @@ def test_resolve_allows_root_symlink(tmp_path: Path) -> None:
         linked_root.symlink_to(real, target_is_directory=True)
     except OSError:
         pytest.skip("symlinks unavailable")
-    resolved = resolve_within_root(
-        linked_root, "masks/a.png", must_exist=True, expect="file"
-    )
+    resolved = resolve_within_root(linked_root, "masks/a.png", must_exist=True, expect="file")
     assert resolved.resolve() == mask.resolve()
 
 
@@ -105,6 +104,43 @@ def test_sanitize_export_stem_and_segments() -> None:
     for bad in ("", ".", "..", "a/b", "a\\b", "has space", "bad\nname"):
         with pytest.raises(UnsafePackagePathError):
             sanitize_path_segment(bad)
+
+
+def test_external_destination_rejects_package_and_descendants(tmp_path: Path) -> None:
+    package = tmp_path / "Project.nova"
+    package.mkdir()
+    sibling = tmp_path / "exports"
+
+    with pytest.raises(UnsafePackagePathError, match="outside the active project"):
+        assert_path_outside_root(package, package, label="Export destination")
+    with pytest.raises(UnsafePackagePathError, match="outside the active project"):
+        assert_path_outside_root(
+            package,
+            package / "missing" / "exports",
+            label="Export destination",
+        )
+    assert assert_path_outside_root(package, sibling) == sibling.resolve()
+
+
+def test_external_destination_rejects_symlinks_across_package_boundary(
+    tmp_path: Path,
+) -> None:
+    package = tmp_path / "Project.nova"
+    package.mkdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    outside_to_package = tmp_path / "package-alias"
+    package_to_outside = package / "outside-alias"
+    try:
+        outside_to_package.symlink_to(package, target_is_directory=True)
+        package_to_outside.symlink_to(outside, target_is_directory=True)
+    except OSError:
+        pytest.skip("symlinks unavailable")
+
+    with pytest.raises(UnsafePackagePathError, match="outside the active project"):
+        assert_path_outside_root(package, outside_to_package / "exports")
+    with pytest.raises(UnsafePackagePathError, match="outside the active project"):
+        assert_path_outside_root(package, package_to_outside)
 
 
 def test_mask_store_rejects_traversal(tmp_path: Path) -> None:
@@ -186,6 +222,36 @@ def test_export_rejects_malicious_export_stem(tmp_path: Path) -> None:
         )
     assert not (tmp_path / "evil").exists()
     assert list(dest.iterdir()) == []
+
+
+def test_smart_layer_export_rejects_destination_inside_source_package(
+    tmp_path: Path,
+) -> None:
+    package = tmp_path / "Project.nova"
+    package.mkdir()
+    render = SmartLayerRender(
+        version=1,
+        frame_start=0,
+        frame_end=0,
+        frames=[],
+        checksums={},
+    )
+
+    with pytest.raises(SmartLayerExportError, match="outside the active project"):
+        export_smart_layer_assets(
+            package_path=package,
+            destination_directory=package,
+            export_stem="safe_stem",
+            render=render,
+            format=ExportFormat.PNG_SEQUENCE,
+            project={"id": "p", "name": "P"},
+            shot={"id": "s", "name": "S"},
+            smart_layer={"id": "l", "name": "L"},
+            frame_rate=24.0,
+        )
+
+    assert not (package / "safe_stem").exists()
+    assert not list(package.glob(".safe_stem.staging_*"))
 
 
 def test_export_failure_cleanup_stays_inside_destination(tmp_path: Path) -> None:

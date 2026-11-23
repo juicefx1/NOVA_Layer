@@ -13,7 +13,34 @@ class ProjectStoreError(RuntimeError):
         self.message = message
 
 
-class ProjectStore(Protocol):
-    def save(self, project: Project, package_path: Path, assets: dict[str, bytes]) -> None: ...
+class ProjectStoreSession(Protocol):
+    """Opaque, store-owned lease for one canonical project package slot."""
 
-    def load(self, package_path: Path) -> tuple[Project, dict[str, bytes]]: ...
+    @property
+    def package_path(self) -> Path: ...
+
+    def matches(self, package_path: Path) -> bool: ...
+
+    def close(self) -> bool:
+        """Release ownership; false means ownership may remain and must be retried."""
+        ...
+
+
+class ProjectStore(Protocol):
+    def acquire_session(self, package_path: Path) -> ProjectStoreSession: ...
+
+    def save(
+        self,
+        project: Project,
+        package_path: Path,
+        assets: dict[str, bytes],
+        *,
+        session: ProjectStoreSession | None = None,
+    ) -> None: ...
+
+    def load(
+        self,
+        package_path: Path,
+        *,
+        session: ProjectStoreSession | None = None,
+    ) -> tuple[Project, dict[str, bytes]]: ...

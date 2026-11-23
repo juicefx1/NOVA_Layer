@@ -14,7 +14,10 @@ from nova_layer.adapters.persistence.json_store import JsonProjectStore, Project
 from nova_layer.domain.models import (
     ArtistIntent,
     BoundingRegion,
+    CapabilityProvenance,
     GuidancePoint,
+    LifecycleState,
+    MaskCorrection,
     MediaReference,
     Project,
     Sequence,
@@ -23,6 +26,7 @@ from nova_layer.domain.models import (
     SkeletonGuidance,
     SkeletonJoint,
     SmartLayer,
+    TemporalIdentityObservation,
 )
 
 
@@ -52,6 +56,29 @@ def make_project() -> Project:
 
 
 class DomainTests(TestCase):
+    def test_mask_correction_original_must_match_its_frame(self) -> None:
+        provenance = CapabilityProvenance(
+            capability="temporal_propagation", adapter="test", adapter_version="1"
+        )
+        original = TemporalIdentityObservation(
+            frame_number=4,
+            lifecycle_state=LifecycleState.TRACKED,
+            confidence=0.8,
+            visible=True,
+            area_ratio=1.0,
+            mask_reference="masks/frame_000004.png",
+            provenance=provenance,
+        )
+        with self.assertRaises(ValidationError):
+            MaskCorrection(
+                frame_number=5,
+                mask_reference="masks/correction_000005.png",
+                confidence=0.9,
+                provenance=provenance,
+                evidence_ids=[],
+                replaced_observation=original,
+            )
+
     def test_artist_skeleton_guidance_preserves_connected_normalized_joints(self) -> None:
         shoulder = SkeletonJoint(x=0.4, y=0.3, label="shoulder")
         elbow = SkeletonJoint(x=0.55, y=0.5, label="elbow")
@@ -168,11 +195,11 @@ class DomainTests(TestCase):
 
             restored = store.load(package)
 
-            self.assertEqual(restored.schema_version, "1.1")
+            self.assertEqual(restored.schema_version, "1.4")
             self.assertEqual(len(restored.sequences[0].shots), 1)
             self.assertEqual(
                 store.last_migration_steps,
-                ("0.9 → 1.0", "1.0 → 1.1"),
+                ("0.9 → 1.0", "1.0 → 1.1", "1.1 → 1.2", "1.2 → 1.3", "1.3 → 1.4"),
             )
             self.assertIsNone(restored.color_settings)
             source_after_load = json.loads(manifest_path.read_text(encoding="utf-8"))

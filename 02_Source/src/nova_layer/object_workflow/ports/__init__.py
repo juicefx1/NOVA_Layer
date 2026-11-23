@@ -26,7 +26,11 @@ from nova_layer.object_workflow.ports.precision_extraction import (
     PrecisionExtractionSuccess,
     RgbaImage,
 )
-from nova_layer.object_workflow.ports.project_store import ProjectStore, ProjectStoreError
+from nova_layer.object_workflow.ports.project_store import (
+    ProjectStore,
+    ProjectStoreError,
+    ProjectStoreSession,
+)
 from nova_layer.object_workflow.ports.provider_registry import (
     ProviderCapabilities,
     ProviderDescriptor,
@@ -53,6 +57,7 @@ __all__ = [
     "PrecisionExtractionSuccess",
     "ProjectStore",
     "ProjectStoreError",
+    "ProjectStoreSession",
     "ProviderCapabilities",
     "ProviderDescriptor",
     "ProviderRuntimeConfig",
