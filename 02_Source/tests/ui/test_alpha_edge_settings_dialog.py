@@ -27,6 +27,20 @@ def test_dialog_keeps_mode_and_builds_validated_recipe(qtbot):
     assert original.matting_unknown_radius == 8
 
 
+def test_dialog_toggles_edge_colour_estimation(qtbot):
+    original = AlphaExtractionRecipe(mode="neural_onnx")
+    dialog = AlphaEdgeSettingsDialog(original)
+    qtbot.addWidget(dialog)
+    assert not dialog.estimate_foreground.isChecked()
+    dialog.estimate_foreground.setChecked(True)
+    selected = dialog.selected_recipe()
+    assert selected.foreground_color == "estimated"
+    assert selected.mode == "neural_onnx"
+    reopened = AlphaEdgeSettingsDialog(selected)
+    qtbot.addWidget(reopened)
+    assert reopened.estimate_foreground.isChecked()
+
+
 def test_dialog_does_not_round_untouched_recipe_strength(qtbot):
     original = AlphaExtractionRecipe(
         mode="color_affinity", matting_refinement_strength=0.333333

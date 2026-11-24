@@ -6,6 +6,10 @@ from typing import Any, Protocol
 import numpy as np
 from numpy.typing import NDArray
 
+from nova_layer.object_workflow.adapters.foreground_estimation import (
+    ForegroundEstimationCancelled,
+    decontaminate_rgb,
+)
 from nova_layer.object_workflow.adapters.neural_matting import (
     BACKEND_ID as NEURAL_BACKEND_ID,
 )
@@ -132,6 +136,9 @@ class _Cancelled(Exception):
     pass
 
 
+FOREGROUND_COLOR_POLICIES = ("source", "estimated")
+
+
 class LocalMattingExtractionEngine:
     """Real local alpha-matting Precision Extraction provider."""
 
@@ -147,6 +154,7 @@ class LocalMattingExtractionEngine:
         matting_background_threshold: float = 0.05,
         matting_refinement_strength: float = 1.0,
         matting_preserve_known_regions: bool = True,
+        foreground_color: str = "source",
         matting_backend: str = COLOR_AFFINITY_BACKEND_ID,
         matting_onnx_model_path: str | None = None,
         backend: MattingBackend | None = None,
@@ -158,6 +166,8 @@ class LocalMattingExtractionEngine:
             raise ValueError("matting_refinement_strength must be in 0..1")
         if matting_background_threshold >= matting_foreground_threshold:
             raise ValueError("matting thresholds are unordered")
+        if foreground_color not in FOREGROUND_COLOR_POLICIES:
+            raise ValueError(f"unsupported foreground_color: {foreground_color!r}")
         if matting_backend not in {COLOR_AFFINITY_BACKEND_ID, NEURAL_BACKEND_ID}:
             raise ValueError(f"unsupported matting_backend: {matting_backend!r}")
         self.edge_blur_radius = float(edge_blur_radius)
@@ -169,6 +179,7 @@ class LocalMattingExtractionEngine:
         self.matting_background_threshold = float(matting_background_threshold)
         self.matting_refinement_strength = float(matting_refinement_strength)
         self.matting_preserve_known_regions = bool(matting_preserve_known_regions)
+        self.foreground_color = str(foreground_color)
         self.matting_backend_id = str(matting_backend)
         self.matting_onnx_model_path = matting_onnx_model_path
         self._injected_backend = backend
@@ -349,6 +360,16 @@ class LocalMattingExtractionEngine:
             alpha = np.clip(alpha, 0.0, 1.0)
             # Soft thresholds only for metadata diagnostics; do not hard-binarise.
             alpha_u8 = np.rint(alpha * 255.0).astype(np.uint8)
+            foreground_info: dict[str, Any] | None = None
+            if settings["foreground_color"] == "estimated":
+                try:
+                    rgb, foreground_info = decontaminate_rgb(
+                        rgb,
+                        alpha_u8.astype(np.float32) / 255.0,
+                        should_cancel=should_cancel,
+                    )
+                except ForegroundEstimationCancelled:
+                    return _cancelled(request.request_id)
             rgba = np.empty((height, width, 4), dtype=np.uint8)
             if settings["premultiply_alpha"]:
                 scale = alpha_u8.astype(np.float32) / 255.0
@@ -412,11 +433,8 @@ class LocalMattingExtractionEngine:
                     "resized": bool(backend_meta.get("resized_for_inference", False)),
                     "padded": False,
                     "crop_mode": "full_source",
-                    "rgb_policy": (
-                        "premultiply_source"
-                        if settings["premultiply_alpha"]
-                        else "preserve_source"
-                    ),
+                    "rgb_policy": _rgb_policy(settings),
+                    "foreground_estimation": foreground_info,
                     "alpha_policy": str(algorithm),
                     "quality_mode": "alpha_matting",
                 },
@@ -559,6 +577,9 @@ def _resolve_settings(
                     engine.matting_preserve_known_regions,
                 )
             ),
+            "foreground_color": _foreground_color(
+                raw.get("foreground_color", engine.foreground_color)
+            ),
             "matting_backend": str(
                 raw.get("matting_backend", engine.matting_backend_id)
             ),
@@ -578,6 +599,7 @@ def _resolve_settings(
         "matting_background_threshold": engine.matting_background_threshold,
         "matting_refinement_strength": engine.matting_refinement_strength,
         "matting_preserve_known_regions": engine.matting_preserve_known_regions,
+        "foreground_color": engine.foreground_color,
         "matting_backend": engine.matting_backend_id,
         "feather_radius": 0.0,
         "remove_small_regions": False,
@@ -585,6 +607,20 @@ def _resolve_settings(
         "crop_mode": "full_source",
         "crop_padding": 0,
     }
+
+
+def _foreground_color(value: Any) -> str:
+    text = str(value)
+    if text not in FOREGROUND_COLOR_POLICIES:
+        raise ValueError(f"unsupported foreground_color: {text!r}")
+    return text
+
+
+def _rgb_policy(settings: dict[str, Any]) -> str:
+    estimated = settings["foreground_color"] == "estimated"
+    if settings["premultiply_alpha"]:
+        return "premultiply_estimated_foreground" if estimated else "premultiply_source"
+    return "estimated_foreground" if estimated else "preserve_source"
 
 
 def _validate_request(

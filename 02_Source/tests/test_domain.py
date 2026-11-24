@@ -195,11 +195,14 @@ class DomainTests(TestCase):
 
             restored = store.load(package)
 
-            self.assertEqual(restored.schema_version, "1.4")
+            self.assertEqual(restored.schema_version, "1.5")
             self.assertEqual(len(restored.sequences[0].shots), 1)
             self.assertEqual(
                 store.last_migration_steps,
-                ("0.9 → 1.0", "1.0 → 1.1", "1.1 → 1.2", "1.2 → 1.3", "1.3 → 1.4"),
+                (
+                    "0.9 → 1.0", "1.0 → 1.1", "1.1 → 1.2", "1.2 → 1.3", "1.3 → 1.4",
+                    "1.4 → 1.5",
+                ),
             )
             self.assertIsNone(restored.color_settings)
             source_after_load = json.loads(manifest_path.read_text(encoding="utf-8"))

@@ -283,6 +283,9 @@ class AlphaExtractionRecipe(DomainModel):
     matting_unknown_radius: int = Field(default=8, ge=0, le=64)
     matting_refinement_strength: float = Field(default=1.0, ge=0.0, le=1.0)
     matting_preserve_known_regions: bool = True
+    # Matting modes only. "estimated" replaces edge RGB with decontaminated foreground
+    # colour; absent in Schema <= 1.4 projects, which used source RGB.
+    foreground_color: Literal["source", "estimated"] = "source"
 
 
 class AlphaExtractionRecord(DomainModel):
@@ -424,7 +427,7 @@ class ProjectColorSettings(DomainModel):
 
 
 class Project(DomainModel):
-    schema_version: Literal["1.4"] = "1.4"
+    schema_version: Literal["1.5"] = "1.5"
     id: UUID = Field(default_factory=uuid4)
     name: str
     created_at: datetime = Field(default_factory=utc_now)

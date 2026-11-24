@@ -838,12 +838,17 @@ class HeadlessHostSession:
             source = resolve_within_root(path, reference, must_exist=True, expect="file")
             with source.open("rb") as stream:
                 masks.append((number, reference, file_digest(stream, "sha256").hexdigest()))
+        recipe = layer.alpha_extraction_recipe.model_dump(mode="json")
+        # Schema 1.5 added foreground_color; omit its legacy value so fingerprints of
+        # unchanged recipes stay identical to those recorded before the upgrade.
+        if recipe.get("foreground_color") == "source":
+            recipe.pop("foreground_color")
         data = {
             "shot_id": str(shot.id), "layer_id": str(layer.id),
             "layer_version": layer.version,
             "frame_start": shot.range_start, "frame_end": shot.range_end,
             "media_fingerprint": shot.media.fingerprint,
-            "recipe": layer.alpha_extraction_recipe.model_dump(mode="json"),
+            "recipe": recipe,
             "masks": masks,
         }
         encoded = json.dumps(data, sort_keys=True, separators=(",", ":")).encode("utf-8")

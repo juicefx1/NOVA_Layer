@@ -59,6 +59,16 @@ class AlphaEdgeSettingsDialog(QDialog):
         self.preserve_known.setObjectName("mattingPreserveKnown")
         self.preserve_known.setChecked(recipe.matting_preserve_known_regions)
         form.addRow("Known regions", self.preserve_known)
+
+        self.estimate_foreground = QCheckBox("Remove background colour from edges")
+        self.estimate_foreground.setObjectName("mattingEstimateForeground")
+        self.estimate_foreground.setChecked(recipe.foreground_color == "estimated")
+        self.estimate_foreground.setToolTip(
+            "Re-estimate the subject's colour in semi-transparent edge pixels so the old "
+            "background does not show as a halo over a new background. Opaque pixels keep "
+            "their exact source values."
+        )
+        form.addRow("Edge colour", self.estimate_foreground)
         layout.addLayout(form)
 
         buttons = QDialogButtonBox(
@@ -78,6 +88,9 @@ class AlphaEdgeSettingsDialog(QDialog):
                 else self._original.matting_refinement_strength
             ),
             matting_preserve_known_regions=self.preserve_known.isChecked(),
+            foreground_color=(
+                "estimated" if self.estimate_foreground.isChecked() else "source"
+            ),
         )
         return AlphaExtractionRecipe.model_validate(values)
 

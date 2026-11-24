@@ -11,7 +11,7 @@ Smart Layer 작업 화면에서 기존 영상 선택·확정·전파 결과를 �
 | 선택 | 동작 | 준비 사항 |
 |---|---|---|
 | Alpha: Mask refine | 기존 마스크 기반 작업. 기본 Render는 기존 마스크 렌더를 유지하며, Advanced Background Removal은 기존 플러그인의 보정 경로를 사용합니다. | 추가 모델 불필요 |
-| Alpha: Color matting | 확인된 마스크의 경계 주변에서 RGB 전경/배경 색을 이용해 0–255 사이의 연속 알파를 추정합니다. | 추가 모델 불필요, CPU 처리 |
+| Alpha: Color matting | 확인된 마스크 경계의 전경·배경 RGB 통계와 색 혼합 비율을 이용해 연속 알파를 추정합니다. 주변 색 변화와 잡음에 따라 경계를 국소적으로 정제하며, 내부·외부의 확정 픽셀은 유지합니다. | 추가 모델 불필요, CPU 처리 |
 | Alpha: Neural matting | 기존 Neural ONNX 매팅 엔진을 사용합니다. | 호환 ONNX 모델과 onnxruntime 필요 |
 
 Neural 모델이 없으면 사용 불가 이유를 표시하며 Color Matting이나 가짜 추론으로 대체하지 않습니다. 모델은 `NOVA_MATTING_ONNX_MODEL` 또는 기존 매팅 모델 검색 경로로 지정할 수 있습니다. 임의의 ONNX 파일이 모두 호환되는 것은 아닙니다.
@@ -91,3 +91,32 @@ Accept 전에 마스크를 확인하고, Region을 대상 주변으로 좁힌 �
 새 범위에서 Propagate 후 필요한 프레임을 다시 검토해야 Render할 수 있다.
 렌더 목록에는 저장된 프레임 범위가 표시되며 현재 범위와 다르면 Historical이
 붙는다. Historical 렌더의 Verify/Export는 저장 당시 범위의 결과를 사용한다.
+
+## 2026-11 경계 품질 개선: 고해상도 타일 매팅과 가장자리 색 제거
+
+### Neural 매팅 타일 처리 (자동)
+
+ViTMatte처럼 입력 크기가 고정된 모델은 이전에 프레임 전체를 512 안에 축소해
+알파를 계산했다(1080p → 512×288). 이제 경계(unknown) 영역만 원본 해상도의
+512 조각으로 나눠 추론하고 겹치는 부분을 부드럽게 합친다. 머리카락과 얇은 경계의
+디테일이 원본 해상도로 남는다. 프레임 크기로만 결정되므로 한 샷은 항상 같은
+방식이며, 이 방식의 렌더 기록에는 `neural_onnx_matting_tiled_v1`이 남는다.
+
+- 조각 수만큼 추론하므로 CPU에서는 프레임당 시간이 늘어난다.
+- 조각이 32개를 넘으면 필요한 만큼만 처리 해상도를 낮춘다(이전 방식보다 낮아지지 않음).
+- 이전 방식: 환경 변수 `NOVA_MATTING_TILE_MODE=global`. 항상 타일: `tiled`.
+
+### 가장자리 색 제거 (Matte Edge Settings → Edge colour)
+
+반투명 경계 픽셀에는 원래 배경색이 섞여 있어, 새 배경에 합성하면 테두리가 비친다
+(halo). **Remove background colour from edges**를 켜면 경계 픽셀의 피사체 색을
+다시 추정해(Fast Multi-Level Foreground Estimation, 선형 광에서 계산) 원래 배경색을
+뺀다.
+
+- Color/Neural 매팅 모드에만 적용된다. Mask refine 모드에서는 효과가 없다.
+- 완전 불투명 픽셀은 원본 값 그대로, 완전 투명 픽셀은 원본 RGB 그대로 둔다.
+- 출력은 계속 straight alpha다. Nuke 등에서는 기존처럼 Premult 후 합성한다.
+- 1080p 기준 프레임당 약 0.3초, 4K 약 1.5초(피사체 크기에 따라 다름).
+- 설정은 레시피에 저장된다(Project Schema 1.5). 1.4 이하 프로젝트는 자동으로
+  열리며 기존 레시피는 원본 RGB(`source`)로 유지된다. 기존 렌더는 바뀌지 않으니
+  새로 렌더해 비교한다.
