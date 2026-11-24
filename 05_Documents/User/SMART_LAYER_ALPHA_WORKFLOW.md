@@ -165,7 +165,11 @@ python 02_Source/tools/prepare_birefnet_onnx.py \
 ONNX 출력을 비교해 오차가 0.01을 넘으면 실패한다(2026-11-24 lite 변환: 최대 1.8e-5).
 `[ai]` 의존성(torch)과 BiRefNet 저장소의 requirements(timm, einops, kornia)가 필요하다.
 
-- 렌더 기록 알고리즘: `birefnet_crop_matting_v1`, 모델 지문이 함께 저장된다.
+- 렌더 기록 알고리즘: `birefnet_crop_matting_v2`, 모델 지문이 함께 저장된다.
+- 경계 영역 밖을 바로 0으로 자르지 않고, 같은 폭(Edge region 값)만큼 거리에 따라 서서히
+  0으로 줄인다. 밴드보다 길게 뻗은 머리카락이 직선으로 잘리지 않는다.
+- **머리카락 샷 권장 설정:** Edge region 48px 안팎 + Edge colour(가장자리 색 제거) 켜기.
+  블루/그린스크린의 머리카락 스필(색 반사)은 매트가 아니라 합성 단계의 despill로 처리한다.
 - 속도: lite 모델, CPU 기준 프레임당 약 5~6초(검증 VM). Mac에서는 별도로 측정한다.
 - 가장자리 색 제거(Edge colour)와 함께 쓰면 경계 halo까지 정리된다.
 - 첫 실측(07_Build first-shot 프레임 2): 색상 매팅보다 반투명 픽셀이 적게(2,818 대 10,555)

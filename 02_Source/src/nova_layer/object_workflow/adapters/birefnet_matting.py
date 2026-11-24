@@ -7,8 +7,10 @@ confirmed, so the backend:
 1. crops the frame around the confirmed object (trimap foreground + unknown band)
    with context, so the target dominates what the model sees;
 2. runs the model at its native square resolution on that crop;
-3. returns the alpha; the extraction engine keeps trimap-known regions, so other
-   salient objects outside the confirmed object's edge band cannot leak in.
+3. returns the alpha; the extraction engine keeps the definite foreground and, instead
+   of cutting alpha to zero at the edge band's outer limit, fades it to zero over a
+   further ``unknown_radius`` pixels (``apply_outer_falloff``). Strands that reach past
+   the band end naturally, while distant salient objects still cannot leak in.
 
 The ONNX model is produced by ``tools/prepare_birefnet_onnx.py`` (input ``image``
 [1,3,S,S] ImageNet-normalised RGB, output ``alpha`` [1,1,S,S] in 0..1).
@@ -38,7 +40,7 @@ from nova_layer.object_workflow.adapters.neural_matting import (
 from nova_layer.object_workflow.adapters.trimap import TRIMAP_BACKGROUND, Trimap
 
 BACKEND_ID = "birefnet_onnx"
-ALGORITHM_NAME = "birefnet_crop_matting_v1"
+ALGORITHM_NAME = "birefnet_crop_matting_v2"
 ENV_BIREFNET_ONNX_MODEL = "NOVA_BIREFNET_ONNX_MODEL"
 MODEL_FILENAME = "birefnet_lite_matting_1024.onnx"
 IMAGENET_MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32)
@@ -93,7 +95,10 @@ def probe_birefnet_availability(
 
 
 def crop_box(
-    labels: NDArray[np.uint8], *, context_fraction: float = CONTEXT_FRACTION
+    labels: NDArray[np.uint8],
+    *,
+    context_fraction: float = CONTEXT_FRACTION,
+    min_margin: int = MIN_CONTEXT_PIXELS,
 ) -> tuple[int, int, int, int] | None:
     """(y0, x0, y1, x1) around the non-background trimap region plus context."""
     ys, xs = np.nonzero(labels != TRIMAP_BACKGROUND)
@@ -102,11 +107,67 @@ def crop_box(
     height, width = labels.shape
     top, bottom = int(ys.min()), int(ys.max()) + 1
     left, right = int(xs.min()), int(xs.max()) + 1
-    margin = max(MIN_CONTEXT_PIXELS, int(round(context_fraction * max(bottom - top, right - left))))
+    margin = max(
+        min_margin, int(round(context_fraction * max(bottom - top, right - left)))
+    )
     return (
         max(0, top - margin), max(0, left - margin),
         min(height, bottom + margin), min(width, right + margin),
     )
+
+
+def outside_distance(region: NDArray[np.bool_], limit: int) -> NDArray[np.float32]:
+    """Approximate Euclidean distance (octagonal chamfer) from ``region``, capped at limit.
+
+    Alternates 3x3 square and cross dilations, the classic octagonal approximation, so
+    fades stay close to round instead of square. Pixels inside ``region`` are 0.
+    """
+    distance = np.full(region.shape, float(limit), dtype=np.float32)
+    distance[region] = 0.0
+    reached = region.copy()
+    for step in range(1, max(0, int(limit)) + 1):
+        grown = reached.copy()
+        grown[1:, :] |= reached[:-1, :]
+        grown[:-1, :] |= reached[1:, :]
+        grown[:, 1:] |= reached[:, :-1]
+        grown[:, :-1] |= reached[:, 1:]
+        if step % 2 == 0:  # diagonal neighbours every other step → octagon
+            grown[1:, 1:] |= reached[:-1, :-1]
+            grown[1:, :-1] |= reached[:-1, 1:]
+            grown[:-1, 1:] |= reached[1:, :-1]
+            grown[:-1, :-1] |= reached[1:, 1:]
+        new = grown & ~reached
+        if not new.any():
+            break
+        distance[new] = float(step)
+        reached = grown
+    return distance
+
+
+def apply_outer_falloff(
+    alpha: NDArray[np.float32], labels: NDArray[np.uint8], falloff: int
+) -> NDArray[np.float32]:
+    """Fade background-labelled alpha to zero over ``falloff`` px past the edge band."""
+    result = alpha.copy()
+    background = labels == TRIMAP_BACKGROUND
+    if falloff <= 0 or not background.any():
+        result[background] = 0.0
+        return result
+    candidates = background & (alpha > 0.0)
+    if not candidates.any():
+        return result
+    ys, xs = np.nonzero(candidates)
+    pad = falloff + 1
+    y0, y1 = max(0, int(ys.min()) - pad), min(labels.shape[0], int(ys.max()) + 1 + pad)
+    x0, x1 = max(0, int(xs.min()) - pad), min(labels.shape[1], int(xs.max()) + 1 + pad)
+    region = ~background[y0:y1, x0:x1]
+    weight = np.clip(1.0 - outside_distance(region, falloff) / float(falloff), 0.0, 1.0)
+    window = result[y0:y1, x0:x1]
+    window[background[y0:y1, x0:x1]] *= weight[background[y0:y1, x0:x1]]
+    outside = np.ones_like(background)
+    outside[y0:y1, x0:x1] = False
+    result[outside & background] = 0.0
+    return result
 
 
 def _model_size(session: OnnxInferenceSession) -> tuple[int, int]:
@@ -184,7 +245,10 @@ class BiRefNetMattingBackend:
         model_h, model_w = _model_size(session)
         labels = trimap.as_array()
         alpha = np.zeros((height, width), dtype=np.float32)
-        box = crop_box(labels)
+        # Context must cover the outer falloff (one more unknown_radius past the band).
+        box = crop_box(
+            labels, min_margin=max(MIN_CONTEXT_PIXELS, 2 * int(trimap.unknown_radius))
+        )
         if box is None:
             self._record(started, None, (model_w, model_h), width, height)
             return alpha

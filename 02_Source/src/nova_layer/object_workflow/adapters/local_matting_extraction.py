@@ -11,6 +11,7 @@ from nova_layer.object_workflow.adapters.birefnet_matting import (
 )
 from nova_layer.object_workflow.adapters.birefnet_matting import (
     BiRefNetMattingBackend,
+    apply_outer_falloff,
 )
 from nova_layer.object_workflow.adapters.foreground_estimation import (
     ForegroundEstimationCancelled,
@@ -341,9 +342,15 @@ class LocalMattingExtractionEngine:
                 return _cancelled(request.request_id)
 
             labels = trimap.as_array()
+            outer_falloff = 0
             if settings["matting_preserve_known_regions"]:
                 alpha = alpha.copy()
-                alpha[labels == TRIMAP_BACKGROUND] = 0.0
+                if isinstance(backend, BiRefNetMattingBackend):
+                    # Fade instead of cutting so hair strands past the band end smoothly.
+                    outer_falloff = int(trimap.unknown_radius)
+                    alpha = apply_outer_falloff(alpha, labels, outer_falloff)
+                else:
+                    alpha[labels == TRIMAP_BACKGROUND] = 0.0
                 alpha[labels == TRIMAP_FOREGROUND] = 1.0
 
             strength = float(settings["matting_refinement_strength"])
@@ -364,7 +371,10 @@ class LocalMattingExtractionEngine:
                 )
                 alpha = np.clip(alpha, 0.0, 1.0)
                 if settings["matting_preserve_known_regions"]:
-                    alpha[labels == TRIMAP_BACKGROUND] = 0.0
+                    if outer_falloff:
+                        alpha = apply_outer_falloff(alpha, labels, outer_falloff)
+                    else:
+                        alpha[labels == TRIMAP_BACKGROUND] = 0.0
                     alpha[labels == TRIMAP_FOREGROUND] = 1.0
 
             alpha = np.clip(alpha, 0.0, 1.0)
@@ -424,6 +434,7 @@ class LocalMattingExtractionEngine:
                     ),
                     "inference_ms": backend_meta.get("inference_ms"),
                     "matting_tiling": backend_meta.get("tiling"),
+                    "outer_falloff_pixels": outer_falloff,
                     "trimap_algorithm": trimap.algorithm,
                     "unknown_region_radius": trimap.unknown_radius,
                     "trimap_counts": counts,

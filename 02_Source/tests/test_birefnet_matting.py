@@ -13,7 +13,9 @@ from nova_layer.domain.models import AlphaExtractionRecipe
 from nova_layer.object_workflow.adapters.birefnet_matting import (
     ALGORITHM_NAME,
     BiRefNetMattingBackend,
+    apply_outer_falloff,
     crop_box,
+    outside_distance,
     probe_birefnet_availability,
     resolve_birefnet_model,
 )
@@ -53,8 +55,9 @@ class RedChannelSession:
 
 
 class LabelTrimap:
-    def __init__(self, labels):
+    def __init__(self, labels, unknown_radius: int = 4):
         self.labels = labels
+        self.unknown_radius = unknown_radius
 
     def as_array(self):
         return self.labels
@@ -168,3 +171,58 @@ def test_recipe_and_mode_registry_include_birefnet(monkeypatch):
     monkeypatch.setenv("NOVA_BIREFNET_ONNX_MODEL", "/does/not/exist.onnx")
     available, message = matting_availability("birefnet_onnx")
     assert not available and "MODEL_MISSING" in message
+
+
+def test_crop_margin_covers_outer_falloff():
+    _, labels = _scene()
+    assert crop_box(labels, min_margin=40) == (0, 6, 120, 154)
+
+
+def test_outside_distance_is_close_to_round():
+    region = np.zeros((101, 101), dtype=bool)
+    region[50, 50] = True
+    distance = outside_distance(region, 40)
+    assert distance[50, 50] == 0
+    assert distance[50, 80] == pytest.approx(30, abs=1)  # axis
+    diagonal = distance[50 + 21, 50 + 21]  # true distance 29.7
+    assert 27 <= diagonal <= 33  # square kernels would give 21, cross kernels 42
+    assert distance[0, 0] == 40  # capped
+
+
+def test_outer_falloff_fades_instead_of_cutting():
+    labels = np.full((20, 60), TRIMAP_BACKGROUND, dtype=np.uint8)
+    labels[:, :20] = TRIMAP_UNKNOWN
+    alpha = np.full(labels.shape, 0.8, dtype=np.float32)
+    faded = apply_outer_falloff(alpha, labels, falloff=10)
+    row = faded[10]
+    assert np.allclose(row[:20], 0.8)  # band untouched
+    assert 0.0 < row[22] < row[21] < 0.8  # gradual fade just outside the band
+    assert np.all(row[30:] == 0.0)  # fully faded beyond the falloff
+    hard = apply_outer_falloff(alpha, labels, falloff=0)
+    assert np.all(hard[:, 20:] == 0.0)
+
+
+def test_engine_reports_outer_falloff_for_birefnet(monkeypatch, tmp_path):
+    model = tmp_path / "birefnet.onnx"
+    model.write_bytes(b"x" * 64)
+    monkeypatch.setenv("NOVA_BIREFNET_ONNX_MODEL", str(model))
+    rgb, labels = _scene()
+    rgb[:, :, 0] = 200  # model alpha ~0.78 everywhere, including far background
+    height, width = labels.shape
+    binary = BinaryMask.from_pixels(
+        width, height, (np.where(labels == TRIMAP_FOREGROUND, 255, 0)).astype(np.uint8).tobytes()
+    )
+    engine = LocalMattingExtractionEngine(
+        matting_backend="birefnet_onnx", matting_unknown_radius=6,
+        neural_session_factory=lambda _p: RedChannelSession(),
+    )
+    result = engine.extract(PrecisionExtractionRequest(
+        request_id=str(uuid4()), source_width=width, source_height=height,
+        source_rgb=rgb.tobytes(), mask=binary,
+    ))
+    assert result.diagnostics["outer_falloff_pixels"] == 6
+    rgba = np.frombuffer(result.image.data, dtype=np.uint8).reshape(height, width, 4)
+    row = rgba[60, :, 3].astype(int)
+    edge = 54 - 6  # band starts 6 px outside the definite foreground
+    assert row[edge] > row[edge - 2] > row[edge - 5] > 0 == row[edge - 6]  # gradual fade
+    assert row[5] == 0  # far background stays transparent

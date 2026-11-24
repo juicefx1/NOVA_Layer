@@ -56,6 +56,36 @@ the statistical colour matting from that review. Composites are in
 Both inputs are composited deliveries with burn-ins, not clean plates; the GIFT band
 comes from the letterbox and should be rechecked on an original plate.
 
+## Hair test on a blue-screen plate (2026-11-25)
+
+Plate: `04_Assets/LIE_101_012_0070_main1_v001_veloz_publish_plate_v001.mov` (1920×1080,
+ProRes 10-bit, 256 frames), long wind-blown hair. Frames 128 and 192. Masks: SAM 2.1
+small image predictor with a box plus include/exclude points (`hair_plate/sam_prompts.json`).
+Outputs and scripts: `06_Test/reports/birefnet_trial/hair_plate/`.
+
+| Setup | Result |
+|---|---|
+| Statistical matting, band 48 | Hair turned into grey translucent noise with blocky tiles; unusable |
+| BiRefNet, band 12 | Solid hair mass with correct colour; stair-step cut edges; fine strands lost |
+| BiRefNet, band 48 (v1) | Strands recovered, but cut along straight/rectangular lines at the band limit (square trimap dilation) and blue screen colour on strands |
+| BiRefNet, band 48 + outer falloff + edge colour estimation (v2, committed) | Strands fade out naturally with no cut lines; blue cast reduced |
+
+Remaining issues:
+
+- Strands keep some blue spill. This is light spill on the hair itself; despill belongs in
+  compositing (for example Nuke), not in the matte.
+- Frame 192: BiRefNet lite gives ~0.5 alpha to blue screen visible in the gap between the
+  neck and the flying hair (outside the SAM mask, so not a mask error). A larger BiRefNet
+  model or an artist exclusion is needed there.
+- The trimap band itself is built with square kernels, which causes rectangular band
+  shapes in every matting mode. The falloff hides it for BiRefNet; a round band is a
+  separate change.
+
+Negative result: a "screen guard" that capped alpha near the measured screen colour
+detected the screen correctly (on for the blue-screen plate, off for LIE_103/GIFT_106)
+but on this flat, log-like plate removed 76–83% of edge alpha including hair and parts of
+the face. It was not adopted (`screen_guard_proto.py`, `screen_guard_192.jpg`).
+
 ## Decision
 
 No temporal stabilisation is needed for BiRefNet on this shot. Next checks:
