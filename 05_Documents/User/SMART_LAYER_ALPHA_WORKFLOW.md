@@ -179,6 +179,10 @@ ONNX 출력을 비교해 오차가 0.01을 넘으면 실패한다(2026-11-24 lit
   나와 경계가 더 또렷했다. 품질 우열은 아직 육안 검토 전이다
   (`06_Test/reports/birefnet_trial/birefnet_vs_color_frame2.png`).
 
+
+경계 밴드 양쪽 끝은 잘라내지 않고 부드럽게 이어 붙인다. 바깥쪽은 밴드 폭만큼 0으로, 안쪽(확실한
+전경)은 밴드 폭의 1/4만큼 1로 서서히 바뀐다. 그래서 빠르게 움직여 흐려진 머리 윗부분에 호 모양
+경계가 생기지 않고, 반투명 머리카락 속에 흰 조각이 박히지 않는다(provider 1.4.0).
 ### 매팅 가속 (CoreML / CUDA)
 
 Neural·BiRefNet 매팅은 ONNX Runtime으로 실행된다. 기본값(`auto`)은 NVIDIA GPU가 있으면

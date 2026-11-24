@@ -162,7 +162,22 @@ with Edge region 48 px and Edge colour on. Files: `06_Test/reports/birefnet_tria
   (f129 ~850 px-equivalent, f131 ~550) and f131 has ~875 px of holes inside: motion blur.
 - Flicker 60–133: Farneback 0.0615 → 0.0593 (Standard) → 0.0569 (Strong); DIS (optimistic)
   0.0257 → 0.0215 → 0.0173. Worst pairs at the tilt (f131–133).
-- Visual review of `crowd_review.jpg` (f60/115/129/131/133) is pending.
+- Visual review (`crowd_review.jpg`): f60/f115 clean. At the fast tilt (f129/f131) the
+  motion-blurred hair top is soft *inside* the SAM mask (BiRefNet alpha 0.09 → 0.89 over
+  the top 50 px, source luma between the dark coat and the hair core, i.e. plausible
+  blur), but clamping definite foreground to 1 left a visible arc (jump up to 0.106).
+
+### Inner falloff (birefnet_crop_matting_v3, provider 1.4.0)
+
+Definite-foreground alpha now eases to 1 over a quarter of the edge band (12 px at 48)
+instead of being clamped: the model's transparency is scaled by `1 - depth/falloff`, so
+alpha is continuous at the band edge and never below the model's value. Boundary jumps
+on f129/f131 drop from max 0.106/0.094 to 0.020 and the arc disappears
+(`crowd_LIE_103/inner_falloff_check.jpg`). On the hair plate the same change removes the
+hard white shards (definite-foreground pockets forced to 1 inside semi-transparent hair)
+seen since the first sequence trial (`hair_plate/inner_falloff_hair_check.jpg`); f192 is
+unchanged, f193/f194 change 1850/1012 px, all inside definite foreground. Known remaining
+issue: a slight dark teal tint where Edge colour estimation meets the dark coat at f129.
 
 ## Decision
 

@@ -13,8 +13,10 @@ from nova_layer.domain.models import AlphaExtractionRecipe
 from nova_layer.object_workflow.adapters.birefnet_matting import (
     ALGORITHM_NAME,
     BiRefNetMattingBackend,
+    apply_inner_falloff,
     apply_outer_falloff,
     crop_box,
+    inner_falloff_pixels,
     outside_distance,
     probe_birefnet_availability,
     resolve_birefnet_model,
@@ -221,8 +223,35 @@ def test_engine_reports_outer_falloff_for_birefnet(monkeypatch, tmp_path):
         source_rgb=rgb.tobytes(), mask=binary,
     ))
     assert result.diagnostics["outer_falloff_pixels"] == 6
+    assert result.diagnostics["inner_falloff_pixels"] == 1
     rgba = np.frombuffer(result.image.data, dtype=np.uint8).reshape(height, width, 4)
     row = rgba[60, :, 3].astype(int)
     edge = 54 - 6  # band starts 6 px outside the definite foreground
     assert row[edge] > row[edge - 2] > row[edge - 5] > 0 == row[edge - 6]  # gradual fade
     assert row[5] == 0  # far background stays transparent
+
+
+def test_inner_falloff_eases_into_definite_foreground():
+    labels = np.full((20, 60), TRIMAP_FOREGROUND, dtype=np.uint8)
+    labels[:, :20] = TRIMAP_UNKNOWN
+    alpha = np.full(labels.shape, 0.8, dtype=np.float32)
+    eased = apply_inner_falloff(alpha, labels, falloff=8)
+    row = eased[10]
+    assert np.allclose(row[:20], 0.8)  # band untouched
+    assert 0.8 < row[20] < row[21] < row[23] < 1.0  # continuous, no step at the band edge
+    assert np.all(row[28:] == 1.0)  # solid from the falloff depth on
+    assert np.all(apply_inner_falloff(alpha, labels, falloff=0)[:, 20:] == 1.0)
+
+
+def test_inner_falloff_never_lowers_alpha():
+    labels = np.full((10, 30), TRIMAP_FOREGROUND, dtype=np.uint8)
+    labels[:, :10] = TRIMAP_UNKNOWN
+    alpha = np.ones(labels.shape, dtype=np.float32)
+    alpha[:, 12] = 0.2  # model hole right inside the definite foreground
+    eased = apply_inner_falloff(alpha, labels, falloff=8)
+    assert np.all(eased >= alpha)
+    assert np.all(eased[:, 13:] == 1.0)
+
+
+def test_inner_falloff_scales_with_band():
+    assert [inner_falloff_pixels(r) for r in (0, 3, 8, 48)] == [0, 1, 2, 12]

@@ -11,7 +11,9 @@ from nova_layer.object_workflow.adapters.birefnet_matting import (
 )
 from nova_layer.object_workflow.adapters.birefnet_matting import (
     BiRefNetMattingBackend,
+    apply_inner_falloff,
     apply_outer_falloff,
+    inner_falloff_pixels,
 )
 from nova_layer.object_workflow.adapters.foreground_estimation import (
     ForegroundEstimationCancelled,
@@ -44,7 +46,7 @@ from nova_layer.object_workflow.ports.precision_extraction import (
 )
 
 PROVIDER_ID = "local.matting"
-PROVIDER_VERSION = "1.3.0"  # 1.3.0: round trimap band (round_band_v2)
+PROVIDER_VERSION = "1.4.0"  # 1.4.0: BiRefNet inner falloff; 1.3.0: round band
 COLOR_AFFINITY_BACKEND_ID = "color_affinity"
 CancelChecker = Callable[[], bool]
 
@@ -343,15 +345,19 @@ class LocalMattingExtractionEngine:
 
             labels = trimap.as_array()
             outer_falloff = 0
+            inner_falloff = 0
             if settings["matting_preserve_known_regions"]:
                 alpha = alpha.copy()
                 if isinstance(backend, BiRefNetMattingBackend):
-                    # Fade instead of cutting so hair strands past the band end smoothly.
+                    # Fade instead of cutting at both band edges: hair strands past the
+                    # band end smoothly, and blurred edges ease into the solid interior.
                     outer_falloff = int(trimap.unknown_radius)
+                    inner_falloff = inner_falloff_pixels(trimap.unknown_radius)
                     alpha = apply_outer_falloff(alpha, labels, outer_falloff)
+                    alpha = apply_inner_falloff(alpha, labels, inner_falloff)
                 else:
                     alpha[labels == TRIMAP_BACKGROUND] = 0.0
-                alpha[labels == TRIMAP_FOREGROUND] = 1.0
+                    alpha[labels == TRIMAP_FOREGROUND] = 1.0
 
             strength = float(settings["matting_refinement_strength"])
             if strength < 1.0:
@@ -373,9 +379,10 @@ class LocalMattingExtractionEngine:
                 if settings["matting_preserve_known_regions"]:
                     if outer_falloff:
                         alpha = apply_outer_falloff(alpha, labels, outer_falloff)
+                        alpha = apply_inner_falloff(alpha, labels, inner_falloff)
                     else:
                         alpha[labels == TRIMAP_BACKGROUND] = 0.0
-                    alpha[labels == TRIMAP_FOREGROUND] = 1.0
+                        alpha[labels == TRIMAP_FOREGROUND] = 1.0
 
             alpha = np.clip(alpha, 0.0, 1.0)
             # Soft thresholds only for metadata diagnostics; do not hard-binarise.
@@ -435,6 +442,7 @@ class LocalMattingExtractionEngine:
                     "inference_ms": backend_meta.get("inference_ms"),
                     "matting_tiling": backend_meta.get("tiling"),
                     "outer_falloff_pixels": outer_falloff,
+                    "inner_falloff_pixels": inner_falloff,
                     "trimap_algorithm": trimap.algorithm,
                     "unknown_region_radius": trimap.unknown_radius,
                     "trimap_counts": counts,

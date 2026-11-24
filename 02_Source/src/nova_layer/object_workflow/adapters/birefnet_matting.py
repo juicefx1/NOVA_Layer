@@ -39,12 +39,13 @@ from nova_layer.object_workflow.adapters.neural_matting import (
 )
 from nova_layer.object_workflow.adapters.trimap import (
     TRIMAP_BACKGROUND,
+    TRIMAP_FOREGROUND,
     Trimap,
     chamfer_distance,
 )
 
 BACKEND_ID = "birefnet_onnx"
-ALGORITHM_NAME = "birefnet_crop_matting_v2"
+ALGORITHM_NAME = "birefnet_crop_matting_v3"  # v3: inner falloff into definite foreground
 ENV_BIREFNET_ONNX_MODEL = "NOVA_BIREFNET_ONNX_MODEL"
 MODEL_FILENAME = "birefnet_lite_matting_1024.onnx"
 IMAGENET_MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32)
@@ -118,6 +119,47 @@ def crop_box(
         max(0, top - margin), max(0, left - margin),
         min(height, bottom + margin), min(width, right + margin),
     )
+
+
+def inner_falloff_pixels(unknown_radius: int) -> int:
+    """Depth over which definite-foreground alpha eases to 1 (a quarter of the band)."""
+    return max(1, int(unknown_radius) // 4) if unknown_radius > 0 else 0
+
+
+def apply_inner_falloff(
+    alpha: NDArray[np.float32], labels: NDArray[np.uint8], falloff: int
+) -> NDArray[np.float32]:
+    """Ease foreground-labelled alpha to 1 over ``falloff`` px instead of clamping.
+
+    Clamping definite foreground to 1 leaves a visible step where the model's alpha at
+    the band's inner edge is below 1 (motion-blurred hair over a similar dark
+    background). Inside the definite foreground, the model's transparency is scaled by
+    ``1 - depth / falloff``: continuous at the band edge, exactly 1 from ``falloff`` px
+    deep. Alpha is never lowered.
+    """
+    result = alpha.copy()
+    foreground = labels == TRIMAP_FOREGROUND
+    if falloff <= 0 or not foreground.any():
+        result[foreground] = 1.0
+        return result
+    candidates = foreground & (alpha < 1.0)
+    if not candidates.any():
+        result[foreground] = 1.0
+        return result
+    ys, xs = np.nonzero(candidates)
+    pad = falloff + 1
+    y0, y1 = max(0, int(ys.min()) - pad), min(labels.shape[0], int(ys.max()) + 1 + pad)
+    x0, x1 = max(0, int(xs.min()) - pad), min(labels.shape[1], int(xs.max()) + 1 + pad)
+    window_fg = foreground[y0:y1, x0:x1]
+    depth = outside_distance(~window_fg, falloff)
+    keep = np.clip(1.0 - depth / float(falloff), 0.0, 1.0)
+    window = result[y0:y1, x0:x1]
+    eased = 1.0 - (1.0 - np.clip(window, 0.0, 1.0)) * keep
+    window[window_fg] = np.maximum(window[window_fg], eased[window_fg])
+    outside = np.ones_like(foreground)
+    outside[y0:y1, x0:x1] = False
+    result[outside & foreground] = 1.0
+    return result
 
 
 def outside_distance(region: NDArray[np.bool_], limit: int) -> NDArray[np.float32]:
