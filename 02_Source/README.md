@@ -127,6 +127,7 @@ Editable installation provides these official commands:
 - `nova-video-benchmark`
 - `nova-real-benchmark`
 - `nova-sequence-quality`
+- `nova-temporal-stability`
 - `nova-dataset-export`
 - `nova-dataset-review`
 - `nova-review-assets`

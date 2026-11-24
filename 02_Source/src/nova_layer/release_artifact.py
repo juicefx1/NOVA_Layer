@@ -17,6 +17,7 @@ EXPECTED_COMMANDS = {
     "nova-video-benchmark",
     "nova-real-benchmark",
     "nova-sequence-quality",
+    "nova-temporal-stability",
     "nova-dataset-export",
     "nova-dataset-review",
     "nova-review-assets",

@@ -109,6 +109,16 @@ BiRefNet v2 with band 48 and edge colour estimation (~6–9 s/frame). Outputs:
   nearby, so the orange cast stayed, while the synthetic halo test lost accuracy.
   Guidance changed: on screen plates keep source colour and despill in compositing.
 
+## Motion-compensated flicker (2026-11-25)
+
+`nova-temporal-stability` (optical-flow warp error) separates motion from flicker.
+On the hair plate, raw edge change 0.224 dropped to 0.062 after compensation, so most
+change was motion. A brightness-consistent proxy matte on the same pairs gives the
+metric's floor for this footage, 0.033 (3.8% strong changes); BiRefNet measured 0.060
+(15.9%) on those pairs, so BiRefNet does flicker on fast, thin hair beyond flow error.
+On the slow first-shot footage BiRefNet (0.011) remains steadier than colour matting
+(0.019). Temporal stabilisation is therefore worth considering for fast hair.
+
 ## Decision
 
 No temporal stabilisation is needed for BiRefNet on this shot. Next checks:

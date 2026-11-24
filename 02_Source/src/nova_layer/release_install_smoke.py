@@ -19,6 +19,7 @@ SMOKE_MODULES = (
     "nova_layer.sam2_video_benchmark",
     "nova_layer.real_footage_benchmark",
     "nova_layer.sequence_quality",
+    "nova_layer.temporal_stability",
     "nova_layer.benchmark_dataset",
     "nova_layer.benchmark_review",
     "nova_layer.benchmark_review_assets",

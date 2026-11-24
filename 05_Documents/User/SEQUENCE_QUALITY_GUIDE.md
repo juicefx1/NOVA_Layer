@@ -116,3 +116,37 @@ the models differ, not which one is correct. Reports are under
    Record it as `model_seeded_human_corrected`. Fully manual roto is `independent_human_authored`.
 4. Keep the reference read-only and versioned. Re-running the tool records both SHA-256 digests.
 5. Run each NOVA build or provider setting against the same references and compare reports.
+
+## Motion-compensated flicker (no reference needed)
+
+`nova-temporal-stability` scores how much a matte changes over time **after removing
+real motion**. It estimates optical flow between consecutive source frames, warps the
+previous alpha into the current frame, and measures the remaining difference on the
+matte's edge region. Pixels where the flow is unreliable (forward/backward mismatch or
+a brightness mismatch after warping, such as occlusions) are skipped.
+
+```bash
+nova-temporal-stability --source shot010/frames --alpha shot010/NOVA_Smart_Layer_1_v0003_png_sequence \
+  --suite shot010_v0003
+```
+
+Requires OpenCV (installed with the `[depth]` or `[pose]` extras). The report lists, per
+frame pair, the motion-compensated flicker, the share of edge pixels changing by more
+than 0.1, the raw (uncompensated) change and the share of edge pixels with reliable flow.
+
+Reading the result:
+
+- Compare candidates on the **same shot**. Flow error itself adds a floor that depends on
+  the footage: about 0.03 on fast, low-contrast hair; much lower on slow shots.
+- A low "reliable flow" share (for example under 40%) means fast or thin motion; treat
+  the number as indicative only.
+- `nova-sequence-quality`'s dtSSD needs a reference matte; this tool does not.
+
+Measured examples (2026-11-25, `06_Test/reports/birefnet_trial/temporal/`):
+
+| Shot | Matte | Flicker | Strong changes | Reliable flow |
+|---|---|---:|---:|---:|
+| First-shot, slow, 33 frames | Colour matting | 0.0190 | 4.5% | 99% |
+| First-shot, slow, 33 frames | BiRefNet | 0.0110 | 1.5% | 98% |
+| Hair plate, fast wind, 24 frames | BiRefNet | 0.0622 | 17.0% | 27% |
+| Hair plate, metric floor (brightness-consistent proxy matte) | — | 0.0331 | 3.8% | 50% |
