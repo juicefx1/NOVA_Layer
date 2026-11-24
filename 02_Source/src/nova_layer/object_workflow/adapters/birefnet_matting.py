@@ -37,7 +37,11 @@ from nova_layer.object_workflow.adapters.neural_matting import (
     model_fingerprint,
     onnx_runtime_available,
 )
-from nova_layer.object_workflow.adapters.trimap import TRIMAP_BACKGROUND, Trimap
+from nova_layer.object_workflow.adapters.trimap import (
+    TRIMAP_BACKGROUND,
+    Trimap,
+    chamfer_distance,
+)
 
 BACKEND_ID = "birefnet_onnx"
 ALGORITHM_NAME = "birefnet_crop_matting_v2"
@@ -117,31 +121,8 @@ def crop_box(
 
 
 def outside_distance(region: NDArray[np.bool_], limit: int) -> NDArray[np.float32]:
-    """Approximate Euclidean distance (octagonal chamfer) from ``region``, capped at limit.
-
-    Alternates 3x3 square and cross dilations, the classic octagonal approximation, so
-    fades stay close to round instead of square. Pixels inside ``region`` are 0.
-    """
-    distance = np.full(region.shape, float(limit), dtype=np.float32)
-    distance[region] = 0.0
-    reached = region.copy()
-    for step in range(1, max(0, int(limit)) + 1):
-        grown = reached.copy()
-        grown[1:, :] |= reached[:-1, :]
-        grown[:-1, :] |= reached[1:, :]
-        grown[:, 1:] |= reached[:, :-1]
-        grown[:, :-1] |= reached[:, 1:]
-        if step % 2 == 0:  # diagonal neighbours every other step → octagon
-            grown[1:, 1:] |= reached[:-1, :-1]
-            grown[1:, :-1] |= reached[:-1, 1:]
-            grown[:-1, 1:] |= reached[1:, :-1]
-            grown[:-1, :-1] |= reached[1:, 1:]
-        new = grown & ~reached
-        if not new.any():
-            break
-        distance[new] = float(step)
-        reached = grown
-    return distance
+    """Octagonal chamfer distance from ``region``, capped at ``limit``."""
+    return np.minimum(chamfer_distance(region, limit), float(limit)).astype(np.float32)
 
 
 def apply_outer_falloff(

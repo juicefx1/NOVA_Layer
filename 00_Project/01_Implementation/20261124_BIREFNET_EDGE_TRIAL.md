@@ -77,9 +77,11 @@ Remaining issues:
 - Frame 192: BiRefNet lite gives ~0.5 alpha to blue screen visible in the gap between the
   neck and the flying hair (outside the SAM mask, so not a mask error). A larger BiRefNet
   model or an artist exclusion is needed there.
-- The trimap band itself is built with square kernels, which causes rectangular band
-  shapes in every matting mode. The falloff hides it for BiRefNet; a round band is a
-  separate change.
+- The trimap band was built with square kernels (band 1.4x wider on diagonals). It is now
+  a round band (`round_band_v2`, matting provider 1.3.0). On the hair plate the visible
+  change is small: for BiRefNet the falloff already hid it (frame 192: 21,512 px changed
+  by more than 8/255; frame 128: 1,584 px), and the large rectangles in statistical
+  matting come from that algorithm, not from the trimap (`statistical_round_vs_square.jpg`).
 
 Negative result: a "screen guard" that capped alpha near the measured screen colour
 detected the screen correctly (on for the blue-screen plate, off for LIE_103/GIFT_106)

@@ -12,6 +12,7 @@ TrimapLabel = Literal["background", "unknown", "foreground"]
 TRIMAP_BACKGROUND = 0
 TRIMAP_UNKNOWN = 128
 TRIMAP_FOREGROUND = 255
+TRIMAP_ALGORITHM = "round_band_v2"
 
 
 @dataclass(frozen=True, slots=True)
@@ -42,11 +43,15 @@ def build_trimap_from_binary_mask(
     binary_foreground: NDArray[np.bool_],
     unknown_radius: int,
 ) -> Trimap:
-    """Derive a trimap by eroding/dilating the confirmed binary foreground.
+    """Derive a trimap from the confirmed binary foreground with a round edge band.
 
-    - outside dilated region → definite background
-    - inside eroded region → definite foreground
+    - farther than ``unknown_radius`` outside the foreground → definite background
+    - farther than ``unknown_radius`` inside the foreground → definite foreground
     - remaining band → unknown
+
+    Distances use an octagonal chamfer metric (``chamfer_distance``), so the band keeps
+    an even width around curves and corners. The image border is not treated as
+    background, matching the previous edge-padded behaviour.
     """
     if binary_foreground.shape != (height, width):
         raise ValueError("binary_foreground shape must match width/height")
@@ -62,22 +67,52 @@ def build_trimap_from_binary_mask(
             width=width,
             height=height,
             data=labels.tobytes(),
-            algorithm="erode_dilate_band_v1",
+            algorithm=TRIMAP_ALGORITHM,
             unknown_radius=0,
         )
 
-    definite_fg = _morphological_erode(foreground, unknown_radius)
-    dilated = _morphological_dilate(foreground, unknown_radius)
+    near_foreground = chamfer_distance(foreground, unknown_radius) <= unknown_radius
+    definite_fg = chamfer_distance(~foreground, unknown_radius) > unknown_radius
     labels = np.full((height, width), TRIMAP_BACKGROUND, dtype=np.uint8)
-    labels[dilated] = TRIMAP_UNKNOWN
+    labels[near_foreground] = TRIMAP_UNKNOWN
     labels[definite_fg] = TRIMAP_FOREGROUND
     return Trimap(
         width=width,
         height=height,
         data=labels.tobytes(),
-        algorithm="erode_dilate_band_v1",
+        algorithm=TRIMAP_ALGORITHM,
         unknown_radius=unknown_radius,
     )
+
+
+def chamfer_distance(region: NDArray[np.bool_], limit: int) -> NDArray[np.float32]:
+    """Approximate Euclidean distance (octagonal chamfer) from ``region``.
+
+    Pixels inside ``region`` are 0; pixels farther than ``limit`` (or unreachable) are
+    ``limit + 1``. Alternating 3x3 cross and square growth steps give an octagon,
+    within about 8% of the Euclidean distance, instead of the square of a box filter.
+    """
+    limit = max(0, int(limit))
+    distance = np.full(region.shape, float(limit + 1), dtype=np.float32)
+    reached = np.asarray(region, dtype=bool).copy()
+    distance[reached] = 0.0
+    for step in range(1, limit + 1):
+        grown = reached.copy()
+        grown[1:, :] |= reached[:-1, :]
+        grown[:-1, :] |= reached[1:, :]
+        grown[:, 1:] |= reached[:, :-1]
+        grown[:, :-1] |= reached[:, 1:]
+        if step % 2 == 0:
+            grown[1:, 1:] |= reached[:-1, :-1]
+            grown[1:, :-1] |= reached[:-1, 1:]
+            grown[:-1, 1:] |= reached[1:, :-1]
+            grown[:-1, :-1] |= reached[1:, 1:]
+        new = grown & ~reached
+        if not new.any():
+            break
+        distance[new] = float(step)
+        reached = grown
+    return distance
 
 
 def trimap_region_counts(trimap: Trimap) -> dict[str, int]:

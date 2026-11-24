@@ -44,7 +44,7 @@ from nova_layer.object_workflow.ports.precision_extraction import (
 )
 
 PROVIDER_ID = "local.matting"
-PROVIDER_VERSION = "1.2.0"
+PROVIDER_VERSION = "1.3.0"  # 1.3.0: round trimap band (round_band_v2)
 COLOR_AFFINITY_BACKEND_ID = "color_affinity"
 CancelChecker = Callable[[], bool]
 
