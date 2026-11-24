@@ -193,6 +193,25 @@ Edge colour off (source RGB) composites naturally on f129/f131
 with heavy motion blur. A colour-side guard was already tried and rejected; the next
 lever is alpha accuracy (BiRefNet HR weights).
 
+## BiRefNet HR (Swin-L) vs lite (2026-11-25)
+
+HR weights (`BiRefNet-matting-epoch_100.pth`) run through the same NOVA path (crop, outer
+and inner falloff, Edge colour on, Edge region 48) via a torch session wrapper, then
+exported to ONNX (parity max 8.3e-5). `06_Test/reports/birefnet_trial/lite_vs_hr.jpg`.
+
+| Frame | Soft px lite → HR | Notes |
+|---|---|---|
+| LIE_103 f115 (clean) | 21,977 → 20,319 | nearly identical |
+| LIE_103 f129 (fast tilt) | 40,862 → 26,621 | HR: solid blurred hair top, no haze or teal patch |
+| LIE_103 f131 | 36,544 → 26,349 | same |
+| Hair plate f192 | 233,482 → 278,802 | HR: strands near-opaque, blue gaps transparent |
+| Hair plate f194 | 306,708 → 292,707 | lite grey mush with blue; HR separates strands/gaps |
+
+HR resolves the alpha under-estimation behind the motion-blur colour artefacts. Cost:
+~30–38 s/frame on 2 CPU cores (≈5× lite), ~6 GB peak with basic ORT graph optimisation
+(full optimisation exceeded 7 GB). NOVA now prefers the HR file when installed.
+Pending: Mac timing/CoreML parity for HR, and flicker on the LIE_103/hair sequences.
+
 ## Decision
 
 No temporal stabilisation is needed for BiRefNet on this shot. Next checks:

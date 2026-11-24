@@ -255,3 +255,16 @@ def test_inner_falloff_never_lowers_alpha():
 
 def test_inner_falloff_scales_with_band():
     assert [inner_falloff_pixels(r) for r in (0, 3, 8, 48)] == [0, 1, 2, 12]
+
+
+def test_installed_hr_model_is_preferred_over_lite(monkeypatch, tmp_path):
+    folder = tmp_path / ".nova_layer" / "models" / "matting"
+    folder.mkdir(parents=True)
+    monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
+    lite = folder / "birefnet_lite_matting_1024.onnx"
+    lite.write_bytes(b"x" * 64)
+    assert resolve_birefnet_model(environ={}) == lite.resolve()
+    hr = folder / "birefnet_hr_matting_1024.onnx"
+    hr.write_bytes(b"x" * 64)
+    assert resolve_birefnet_model(environ={}) == hr.resolve()
+    assert resolve_birefnet_model(environ={"NOVA_BIREFNET_ONNX_MODEL": str(lite)}) == lite.resolve()

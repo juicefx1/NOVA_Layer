@@ -48,6 +48,9 @@ BACKEND_ID = "birefnet_onnx"
 ALGORITHM_NAME = "birefnet_crop_matting_v3"  # v3: inner falloff into definite foreground
 ENV_BIREFNET_ONNX_MODEL = "NOVA_BIREFNET_ONNX_MODEL"
 MODEL_FILENAME = "birefnet_lite_matting_1024.onnx"
+# Swin-L "BiRefNet-matting" export; preferred when installed. Sharper hair separation and
+# far less alpha under-estimation in motion blur than lite, at roughly 5x the CPU time.
+HR_MODEL_FILENAME = "birefnet_hr_matting_1024.onnx"
 IMAGENET_MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32)
 IMAGENET_STD = np.array([0.229, 0.224, 0.225], dtype=np.float32)
 MIN_CONTEXT_PIXELS = 32
@@ -56,7 +59,8 @@ CancelChecker = Callable[[], bool]
 
 
 def _application_candidates() -> list[Path]:
-    return [Path.home() / ".nova_layer" / "models" / "matting" / MODEL_FILENAME]
+    folder = Path.home() / ".nova_layer" / "models" / "matting"
+    return [folder / HR_MODEL_FILENAME, folder / MODEL_FILENAME]
 
 
 def resolve_birefnet_model(
@@ -64,7 +68,7 @@ def resolve_birefnet_model(
     explicit: str | Path | None = None,
     environ: Mapping[str, str] | None = None,
 ) -> Path | None:
-    """Explicit path → NOVA_BIREFNET_ONNX_MODEL → ~/.nova_layer/models/matting/."""
+    """Explicit path → NOVA_BIREFNET_ONNX_MODEL → ~/.nova_layer/models/matting/ (HR, then lite)."""
     env = environ if environ is not None else os.environ
     if explicit is not None and str(explicit).strip():
         candidate = Path(str(explicit)).expanduser()
@@ -91,7 +95,8 @@ def probe_birefnet_availability(
         return (
             "unavailable",
             "MODEL_MISSING: no BiRefNet ONNX model configured "
-            f"(set {ENV_BIREFNET_ONNX_MODEL} or place {MODEL_FILENAME} under "
+            f"(set {ENV_BIREFNET_ONNX_MODEL} or place {HR_MODEL_FILENAME} or "
+            f"{MODEL_FILENAME} under "
             "~/.nova_layer/models/matting; create it with tools/prepare_birefnet_onnx.py)",
         )
     if resolved.suffix.lower() != ".onnx" or resolved.stat().st_size < 16:

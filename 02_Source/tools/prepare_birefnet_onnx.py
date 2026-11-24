@@ -20,6 +20,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import importlib
+import importlib.metadata
 import json
 import re
 import shutil
@@ -102,9 +103,6 @@ def main() -> None:
     if args.size < 256 or args.size % 32:
         raise SystemExit("Size must be a multiple of 32, at least 256.")
 
-    import torch
-
-    torch.set_num_threads(max(1, min(8, torch.get_num_threads())))
     building = args.output.with_suffix(".building.onnx")
     reference_path = args.output.with_suffix(".reference.npz")
     if args.stage in ("all", "export"):
@@ -116,6 +114,8 @@ def main() -> None:
 def _export(args: argparse.Namespace, building: Path, reference_path: Path) -> None:
     import numpy as np
     import torch
+
+    torch.set_num_threads(max(1, min(8, torch.get_num_threads())))
 
     with tempfile.TemporaryDirectory(prefix="nova_birefnet_") as temporary:
         repo = Path(temporary) / "BiRefNet"
@@ -163,12 +163,26 @@ def _verify(args: argparse.Namespace, building: Path, reference_path: Path) -> N
     import numpy as np
     import onnx
     import onnxruntime as ort
-    import torch
 
+    # No torch here: importing it costs memory the parity session needs.
     if not building.is_file() or not reference_path.is_file():
         raise SystemExit("Run the export stage first.")
     saved = np.load(reference_path)
     sample, reference = saved["sample"], saved["alpha"]
+    # Parity first, in a lean session: loading the ONNX graph into Python as well would
+    # exceed 7 GB for large backbones (Swin-L at 1024).
+    options = ort.SessionOptions()
+    options.enable_cpu_mem_arena = False
+    options.enable_mem_pattern = False
+    options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_BASIC
+    session = ort.InferenceSession(
+        str(building), sess_options=options, providers=["CPUExecutionProvider"]
+    )
+    actual = session.run(None, {"image": sample})[0]
+    del session
+    difference = np.abs(actual - reference)
+    if not np.isfinite(actual).all() or float(difference.max()) > 0.01:
+        raise SystemExit(f"ONNX parity failed: maximum difference {difference.max()}")
     graph = onnx.load(building)
     onnx.helper.set_model_props(graph, {
         "nova.input_contract": "rgb01_imagenet_normalized_nchw",
@@ -182,11 +196,7 @@ def _verify(args: argparse.Namespace, building: Path, reference_path: Path) -> N
     })
     onnx.checker.check_model(graph)
     onnx.save(graph, building)
-    session = ort.InferenceSession(str(building), providers=["CPUExecutionProvider"])
-    actual = session.run(None, {"image": sample})[0]
-    difference = np.abs(actual - reference)
-    if not np.isfinite(actual).all() or float(difference.max()) > 0.01:
-        raise SystemExit(f"ONNX parity failed: maximum difference {difference.max()}")
+    del graph
     building.replace(args.output)
     reference_path.unlink()
     report = {
@@ -195,7 +205,8 @@ def _verify(args: argparse.Namespace, building: Path, reference_path: Path) -> N
         "backbone": args.backbone, "size": args.size, "onnx_sha256": sha256(args.output),
         "max_parity_error": float(difference.max()),
         "mean_parity_error": float(difference.mean()),
-        "torch": torch.__version__, "onnxruntime": ort.__version__, "status": "passed",
+        "torch": importlib.metadata.version("torch"), "onnxruntime": ort.__version__,
+        "status": "passed",
     }
     report_path = args.output.with_suffix(".json")
     report_path.write_text(json.dumps(report, indent=2) + "\n")

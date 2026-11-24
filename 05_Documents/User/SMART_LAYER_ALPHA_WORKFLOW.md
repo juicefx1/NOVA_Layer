@@ -165,6 +165,25 @@ python 02_Source/tools/prepare_birefnet_onnx.py \
 ONNX 출력을 비교해 오차가 0.01을 넘으면 실패한다(2026-11-24 lite 변환: 최대 1.8e-5).
 `[ai]` 의존성(torch)과 BiRefNet 저장소의 requirements(timm, einops, kornia)가 필요하다.
 
+**HR 모델(권장).** BiRefNet 원본 matting 가중치(Swin-L, `BiRefNet-matting-epoch_100.pth`)를
+변환한 `birefnet_hr_matting_1024.onnx`(930MB)가 `03_AI/models/birefnet/`에 있다.
+`~/.nova_layer/models/matting/`에 복사하면 lite보다 **우선 사용**된다(둘 다 있으면 HR).
+
+```bash
+cp 03_AI/models/birefnet/birefnet_hr_matting_1024.onnx ~/.nova_layer/models/matting/
+```
+
+- 2026-11-25 비교(`06_Test/reports/birefnet_trial/lite_vs_hr.jpg`): 빠른 움직임으로 흐려진
+  머리 윗부분(LIE_103 f129/f131)을 lite는 반투명하게 낮춰 잡아 얼룩·청록 기운이 생겼지만,
+  HR은 깨끗하게 분리했다. 블루스크린 머리카락은 가닥(불투명)과 틈(투명)을 훨씬 분명하게
+  나눈다. 깨끗한 프레임은 lite와 거의 같다.
+- 비용: CPU 2코어 기준 프레임당 약 30~38초(lite의 약 5배), 메모리 약 6GB.
+  Mac에서는 CoreML 벤치마크로 확인하고, Windows 3090에서는 CUDA로 실행된다.
+- HR로 렌더하면 빠른 움직임 샷의 Edge colour 문제(위 항목)도 줄어든다.
+- 직접 변환: 위 명령에서 `--weights .../BiRefNet-matting-epoch_100.pth --backbone swin_v1_l
+  --output ~/.nova_layer/models/matting/birefnet_hr_matting_1024.onnx`. 메모리 7GB 환경에서도
+  `--stage export` 후 `--stage verify`로 나눠 실행하면 된다(최대 오차 8.3e-5).
+
 - 렌더 기록 알고리즘: `birefnet_crop_matting_v3`, 모델 지문이 함께 저장된다.
 - 경계 영역 밖을 바로 0으로 자르지 않고, 같은 폭(Edge region 값)만큼 거리에 따라 서서히
   0으로 줄인다. 밴드보다 길게 뻗은 머리카락이 직선으로 잘리지 않는다.
