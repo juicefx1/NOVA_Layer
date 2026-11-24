@@ -22,6 +22,13 @@ from nova_layer.object_workflow.adapters.trimap import (
 
 BACKEND_ID = "neural_onnx"
 ALGORITHM_NAME = "neural_onnx_matting_v1"
+TILED_ALGORITHM_NAME = "neural_onnx_matting_tiled_v1"
+ENV_MATTING_TILE_MODE = "NOVA_MATTING_TILE_MODE"
+TILE_MODES = ("auto", "global", "tiled")
+# Auto mode tiles when whole-frame inference would shrink the image below this scale.
+AUTO_TILE_MIN_SCALE = 0.9
+DEFAULT_MAX_TILES = 32
+TILE_CONTEXT_PIXELS = 32
 ENV_MATTING_ONNX_MODEL = "NOVA_MATTING_ONNX_MODEL"
 CancelChecker = Callable[[], bool]
 
@@ -215,6 +222,8 @@ class NeuralMattingBackend:
         session_factory: Callable[[Path], OnnxInferenceSession] | None = None,
         inference_max_side: int = 1024,
         environ: Mapping[str, str] | None = None,
+        tile_mode: str | None = None,
+        max_tiles: int = DEFAULT_MAX_TILES,
     ) -> None:
         self._configured_model = (
             Path(str(model_path)).expanduser() if model_path is not None else None
@@ -227,6 +236,8 @@ class NeuralMattingBackend:
         self._resolved_model: Path | None = None
         self._fingerprint: str | None = None
         self._execution_provider = "CPUExecutionProvider"
+        self._tile_mode = resolve_tile_mode(tile_mode, environ)
+        self._max_tiles = max(1, int(max_tiles))
         self.last_run_metadata: dict[str, Any] = {}
 
     def ensure_session(self) -> OnnxInferenceSession:
@@ -291,49 +302,243 @@ class NeuralMattingBackend:
             raise MattingCancelled()
 
         labels = trimap.as_array()
-        work_rgb, work_labels, scale = _downscale_for_inference(
-            source_rgb,
-            labels,
-            max_side=self._inference_max_side,
+        tile_h, tile_w = _native_tile_shape(session, self._inference_max_side)
+        global_scale = min(tile_h / height, tile_w / width, 1.0)
+        use_tiles = self._tile_mode == "tiled" or (
+            self._tile_mode == "auto" and global_scale < AUTO_TILE_MIN_SCALE
         )
-        work_rgb, work_labels, content_shape = _fit_session_input(work_rgb, work_labels, session)
-        tensor, input_name = _build_rgb_trimap_tensor(work_rgb, work_labels, session)
-        if should_cancel():
-            raise MattingCancelled()
-        try:
-            outputs = session.run(None, {input_name: tensor})
-        except MattingCancelled:
-            raise
-        except Exception as exc:  # noqa: BLE001
-            raise MattingBackendError("INFERENCE_FAILED", str(exc)) from exc
-        if should_cancel():
-            raise MattingCancelled()
-        if not outputs:
-            raise MattingBackendError("INFERENCE_FAILED", "ONNX session returned no outputs")
-        alpha_small = _extract_alpha_map(outputs[0], work_rgb.shape[0], work_rgb.shape[1])
-        alpha_small = alpha_small[: content_shape[0], : content_shape[1]]
-        if alpha_small.shape != (height, width):
-            alpha = _resize_alpha(alpha_small, height=height, width=width)
+        tiling: dict[str, Any]
+        if use_tiles:
+            alpha, tiling = _estimate_tiled(
+                session,
+                source_rgb,
+                labels,
+                tile_shape=(tile_h, tile_w),
+                min_scale=global_scale,
+                max_tiles=self._max_tiles,
+                should_cancel=should_cancel,
+            )
+            processing_scale = float(tiling["processing_scale"])
+            inference_resolution = [
+                max(1, round(width * processing_scale)),
+                max(1, round(height * processing_scale)),
+            ]
+            resized = processing_scale != 1.0
         else:
-            alpha = alpha_small
+            alpha, inference_resolution, resized = self._estimate_global(
+                session, source_rgb, labels, should_cancel
+            )
+            tiling = {
+                "mode": "global",
+                "tile_count": 1,
+                "tile_size": [tile_w, tile_h],
+                "processing_scale": round(global_scale, 6),
+            }
         # Preserve known regions at source resolution.
         alpha = alpha.copy()
         alpha[labels == TRIMAP_FOREGROUND] = 1.0
         alpha[labels == TRIMAP_BACKGROUND] = 0.0
         elapsed_ms = (time.perf_counter() - started) * 1000.0
+        self.algorithm_name = TILED_ALGORITHM_NAME if use_tiles else ALGORITHM_NAME
         self.last_run_metadata = {
             "backend_id": self.backend_id,
             "runtime": "onnxruntime" if not isinstance(session, FakeOnnxSession) else "fake",
             "execution_provider": self._execution_provider,
             "model_fingerprint": self._fingerprint,
             "model_name": None if self._resolved_model is None else self._resolved_model.name,
-            "inference_resolution": [int(work_rgb.shape[1]), int(work_rgb.shape[0])],
+            "inference_resolution": inference_resolution,
             "source_resolution": [width, height],
             "inference_ms": round(elapsed_ms, 3),
-            "resized_for_inference": scale != 1.0 or content_shape != (height, width),
-            "content_resolution": [content_shape[1], content_shape[0]],
+            "resized_for_inference": resized,
+            "content_resolution": inference_resolution,
+            "tiling": tiling,
         }
         return np.clip(alpha.astype(np.float32), 0.0, 1.0)
+
+
+    def _estimate_global(
+        self,
+        session: OnnxInferenceSession,
+        source_rgb: NDArray[np.uint8],
+        labels: NDArray[np.uint8],
+        should_cancel: CancelChecker,
+    ) -> tuple[NDArray[np.float32], list[int], bool]:
+        """Whole-frame inference: downscale/letterbox into the model input, then upsample."""
+        height, width = labels.shape
+        work_rgb, work_labels, scale = _downscale_for_inference(
+            source_rgb,
+            labels,
+            max_side=self._inference_max_side,
+        )
+        alpha_small, content_shape = _run_session(session, work_rgb, work_labels, should_cancel)
+        if alpha_small.shape != (height, width):
+            alpha = _resize_alpha(alpha_small, height=height, width=width)
+        else:
+            alpha = alpha_small
+        resized = scale != 1.0 or content_shape != (height, width)
+        return alpha, [int(content_shape[1]), int(content_shape[0])], resized
+
+
+def resolve_tile_mode(
+    tile_mode: str | None, environ: Mapping[str, str] | None = None
+) -> str:
+    env = environ if environ is not None else os.environ
+    value = tile_mode if tile_mode is not None else env.get(ENV_MATTING_TILE_MODE, "auto")
+    value = str(value).strip().lower() or "auto"
+    if value not in TILE_MODES:
+        raise MattingBackendError(
+            "MODEL_INVALID",
+            f"matting tile mode must be one of {', '.join(TILE_MODES)}, got {value!r}",
+        )
+    return value
+
+
+def _native_tile_shape(session: OnnxInferenceSession, max_side: int) -> tuple[int, int]:
+    """Model input size for fixed models; the bounded inference side for dynamic ones."""
+    inputs = list(session.get_inputs())
+    shape = list(getattr(inputs[0], "shape", [])) if inputs else []
+    fixed_h = shape[2] if len(shape) == 4 and isinstance(shape[2], int) and shape[2] > 0 else None
+    fixed_w = shape[3] if len(shape) == 4 and isinstance(shape[3], int) and shape[3] > 0 else None
+    return int(fixed_h or max_side), int(fixed_w or max_side)
+
+
+def _run_session(
+    session: OnnxInferenceSession,
+    rgb: NDArray[np.uint8],
+    labels: NDArray[np.uint8],
+    should_cancel: CancelChecker,
+) -> tuple[NDArray[np.float32], tuple[int, int]]:
+    """Run one inference and return alpha cropped to the unpadded content."""
+    fitted_rgb, fitted_labels, content_shape = _fit_session_input(rgb, labels, session)
+    tensor, input_name = _build_rgb_trimap_tensor(fitted_rgb, fitted_labels, session)
+    if should_cancel():
+        raise MattingCancelled()
+    try:
+        outputs = session.run(None, {input_name: tensor})
+    except MattingCancelled:
+        raise
+    except Exception as exc:  # noqa: BLE001
+        raise MattingBackendError("INFERENCE_FAILED", str(exc)) from exc
+    if should_cancel():
+        raise MattingCancelled()
+    if not outputs:
+        raise MattingBackendError("INFERENCE_FAILED", "ONNX session returned no outputs")
+    alpha = _extract_alpha_map(outputs[0], fitted_rgb.shape[0], fitted_rgb.shape[1])
+    return alpha[: content_shape[0], : content_shape[1]], content_shape
+
+
+def _tile_starts(low: int, high: int, size: int, limit: int, stride: int) -> list[int]:
+    """Tile origins covering [low, high) with tiles of ``size`` inside [0, limit)."""
+    last = min(max(high - size, low), limit - size)
+    starts = list(range(low, last + 1, stride))
+    if not starts or starts[-1] != last:
+        starts.append(last)
+    return sorted({max(0, min(start, limit - size)) for start in starts})
+
+
+def plan_tiles(
+    unknown: NDArray[np.bool_],
+    tile_shape: tuple[int, int],
+    *,
+    context: int = TILE_CONTEXT_PIXELS,
+) -> list[tuple[int, int, int, int]]:
+    """Overlapping (y0, x0, y1, x1) tiles that cover every unknown pixel."""
+    height, width = unknown.shape
+    ys, xs = np.nonzero(unknown)
+    if ys.size == 0:
+        return []
+    tile_h, tile_w = min(tile_shape[0], height), min(tile_shape[1], width)
+    top, bottom = max(0, int(ys.min()) - context), min(height, int(ys.max()) + 1 + context)
+    left, right = max(0, int(xs.min()) - context), min(width, int(xs.max()) + 1 + context)
+    stride_y = max(1, tile_h - tile_h // 4)
+    stride_x = max(1, tile_w - tile_w // 4)
+    integral = np.pad(unknown.astype(np.int64).cumsum(0).cumsum(1), ((1, 0), (1, 0)))
+    tiles = []
+    for y0 in _tile_starts(top, bottom, tile_h, height, stride_y):
+        for x0 in _tile_starts(left, right, tile_w, width, stride_x):
+            y1, x1 = y0 + tile_h, x0 + tile_w
+            count = integral[y1, x1] - integral[y0, x1] - integral[y1, x0] + integral[y0, x0]
+            if count:
+                tiles.append((y0, x0, y1, x1))
+    return tiles
+
+
+def _tile_weight(height: int, width: int) -> NDArray[np.float32]:
+    """Separable ramp that fades each tile toward its borders for seamless blending."""
+
+    def ramp(size: int) -> NDArray[np.float32]:
+        fade = max(1, size // 4)
+        index = np.arange(size, dtype=np.float32)
+        edge = np.minimum(index + 1, size - index) / float(fade + 1)
+        return np.clip(edge, 1e-3, 1.0).astype(np.float32)
+
+    return np.outer(ramp(height), ramp(width)).astype(np.float32)
+
+
+def _resize_rgb(rgb: NDArray[np.uint8], height: int, width: int) -> NDArray[np.uint8]:
+    from PIL import Image
+
+    return np.asarray(Image.fromarray(rgb).resize((width, height), Image.Resampling.BOX))
+
+
+def _resize_labels(labels: NDArray[np.uint8], height: int, width: int) -> NDArray[np.uint8]:
+    from PIL import Image
+
+    return np.asarray(Image.fromarray(labels).resize((width, height), Image.Resampling.NEAREST))
+
+
+def _estimate_tiled(
+    session: OnnxInferenceSession,
+    source_rgb: NDArray[np.uint8],
+    labels: NDArray[np.uint8],
+    *,
+    tile_shape: tuple[int, int],
+    min_scale: float,
+    max_tiles: int,
+    should_cancel: CancelChecker,
+) -> tuple[NDArray[np.float32], dict[str, Any]]:
+    """Infer only the unknown band, at the highest scale whose tile count fits the budget."""
+    height, width = labels.shape
+    scale = 1.0
+    while True:
+        if scale < 1.0:
+            work_h, work_w = max(1, round(height * scale)), max(1, round(width * scale))
+            work_rgb = _resize_rgb(source_rgb, work_h, work_w)
+            work_labels = _resize_labels(labels, work_h, work_w)
+        else:
+            work_rgb, work_labels = source_rgb, labels
+        tiles = plan_tiles(work_labels == TRIMAP_UNKNOWN, tile_shape)
+        if len(tiles) <= max_tiles or scale <= min_scale:
+            break
+        scale = max(min_scale, scale * 0.75)
+    work_h, work_w = work_labels.shape
+    alpha = np.zeros((work_h, work_w), dtype=np.float32)
+    alpha[work_labels == TRIMAP_FOREGROUND] = 1.0
+    accumulated = np.zeros((work_h, work_w), dtype=np.float32)
+    weights = np.zeros((work_h, work_w), dtype=np.float32)
+    for y0, x0, y1, x1 in tiles:
+        if should_cancel():
+            raise MattingCancelled()
+        tile_alpha, content = _run_session(
+            session, work_rgb[y0:y1, x0:x1], work_labels[y0:y1, x0:x1], should_cancel
+        )
+        if content != (y1 - y0, x1 - x0):
+            tile_alpha = _resize_alpha(tile_alpha, height=y1 - y0, width=x1 - x0)
+        weight = _tile_weight(y1 - y0, x1 - x0)
+        accumulated[y0:y1, x0:x1] += tile_alpha * weight
+        weights[y0:y1, x0:x1] += weight
+    covered = weights > 0
+    alpha[covered] = accumulated[covered] / weights[covered]
+    if (work_h, work_w) != (height, width):
+        alpha = _resize_alpha(alpha, height=height, width=width)
+    return np.clip(alpha, 0.0, 1.0).astype(np.float32), {
+        "mode": "tiled",
+        "tile_count": len(tiles),
+        "tile_size": [int(tile_shape[1]), int(tile_shape[0])],
+        "processing_scale": round(scale, 6),
+        "global_scale": round(min_scale, 6),
+        "context_pixels": TILE_CONTEXT_PIXELS,
+    }
 
 
 def _session_provider_name(session: OnnxInferenceSession) -> str:
@@ -363,12 +568,8 @@ def _downscale_for_inference(
     scale = max_side / float(longest)
     new_w = max(1, int(round(width * scale)))
     new_h = max(1, int(round(height * scale)))
-    # Nearest for labels; simple box average via slicing for RGB.
-    ys = (np.linspace(0, height - 1, new_h)).astype(np.int32)
-    xs = (np.linspace(0, width - 1, new_w)).astype(np.int32)
-    resized_rgb = rgb[ys][:, xs]
-    resized_labels = labels[ys][:, xs]
-    return resized_rgb, resized_labels, scale
+    # Area-average RGB (avoids aliasing on fine edges); nearest for trimap labels.
+    return _resize_rgb(rgb, new_h, new_w), _resize_labels(labels, new_h, new_w), scale
 
 
 def _fit_session_input(

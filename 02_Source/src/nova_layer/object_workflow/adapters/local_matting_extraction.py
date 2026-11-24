@@ -392,6 +392,7 @@ class LocalMattingExtractionEngine:
                         [width, height],
                     ),
                     "inference_ms": backend_meta.get("inference_ms"),
+                    "matting_tiling": backend_meta.get("tiling"),
                     "trimap_algorithm": trimap.algorithm,
                     "unknown_region_radius": trimap.unknown_radius,
                     "trimap_counts": counts,
