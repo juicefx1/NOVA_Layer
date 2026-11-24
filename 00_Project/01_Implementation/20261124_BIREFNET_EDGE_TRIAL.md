@@ -176,8 +176,22 @@ on f129/f131 drop from max 0.106/0.094 to 0.020 and the arc disappears
 (`crowd_LIE_103/inner_falloff_check.jpg`). On the hair plate the same change removes the
 hard white shards (definite-foreground pockets forced to 1 inside semi-transparent hair)
 seen since the first sequence trial (`hair_plate/inner_falloff_hair_check.jpg`); f192 is
-unchanged, f193/f194 change 1850/1012 px, all inside definite foreground. Known remaining
-issue: a slight dark teal tint where Edge colour estimation meets the dark coat at f129.
+unchanged, f193/f194 change 1850/1012 px, all inside definite foreground.
+
+### Dark teal tint at the blurred hair top (f129)
+
+Estimated edge foreground there is near black (sRGB ~15,16,17) while the blurred pixels
+are brown (48,45,35) and the opaque hair nearby is (42,36,27). The local background is
+the bright ground between passers-by (~99,88,63): with BiRefNet's alpha of ~0.5 the
+compositing equation forces a near-black foreground; with the true hair colour it implies
+alpha ~0.9. So the root cause is alpha underestimation in heavy motion blur, which
+foreground estimation amplifies (same mechanism as the orange strands on the blue plate).
+ViTMatte (tiled) on the same masks fills the blurred top but makes every edge about twice
+as soft, including clean frames (f115), and tints its own blurred side: not a fix.
+Edge colour off (source RGB) composites naturally on f129/f131
+(`crowd_LIE_103/edge_colour_on_off.jpg`); guidance added: turn Edge colour off for shots
+with heavy motion blur. A colour-side guard was already tried and rejected; the next
+lever is alpha accuracy (BiRefNet HR weights).
 
 ## Decision
 
