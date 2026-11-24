@@ -165,6 +165,30 @@ def opencv_dis_flow() -> FlowEstimator:
     return estimate
 
 
+def opencv_farneback_flow() -> FlowEstimator:
+    """Dense Farneback flow: an estimator independent of DIS, used for cross-checking."""
+    try:
+        import cv2  # type: ignore[import-untyped,unused-ignore]
+    except ImportError as exc:  # pragma: no cover - depends on optional extra
+        raise TemporalStabilityError(
+            "Optical flow needs OpenCV; install the [depth] or [pose] extra."
+        ) from exc
+
+    def estimate(curr: NDArray[np.float32], other: NDArray[np.float32]) -> Flow:
+        a = np.clip(curr * 255.0, 0, 255).astype(np.uint8)
+        b = np.clip(other * 255.0, 0, 255).astype(np.uint8)
+        flow = cv2.calcOpticalFlowFarneback(a, b, None, 0.5, 4, 21, 5, 7, 1.5, 0)
+        return np.asarray(flow, dtype=np.float32)
+
+    return estimate
+
+
+FLOW_METHODS: dict[str, Callable[[], FlowEstimator]] = {
+    "dis": opencv_dis_flow,
+    "farneback": opencv_farneback_flow,
+}
+
+
 def summarize(pairs: Sequence[PairStability]) -> StabilitySummary:
     scored = [p for p in pairs if p.warp_error is not None]
     raw = [p.raw_change for p in pairs if p.raw_change is not None]
@@ -233,6 +257,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--alpha", type=Path, required=True,
                         help="Numbered alpha PNGs (RGBA, grayscale or 16-bit)")
     parser.add_argument("--suite", default=None)
+    parser.add_argument("--flow", choices=sorted(FLOW_METHODS), default="dis",
+                        help="Optical flow estimator (use a different one than any "
+                             "flow-based processing being evaluated)")
     parser.add_argument("--first-frame", type=int)
     parser.add_argument("--last-frame", type=int)
     parser.add_argument(
@@ -242,7 +269,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         pairs, summary = evaluate_directories(
-            args.source, args.alpha, first_frame=args.first_frame, last_frame=args.last_frame
+            args.source, args.alpha, flow=FLOW_METHODS[args.flow](),
+            first_frame=args.first_frame, last_frame=args.last_frame,
         )
     except (TemporalStabilityError, SequenceQualityError) as error:
         print(f"Temporal stability: ERROR — {error}")
@@ -255,7 +283,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     json_path.write_text(json.dumps({
         "schema": METRIC_VERSION, "suite": suite, "generated_at": datetime.now(UTC).isoformat(),
         "source": str(args.source), "alpha": str(args.alpha),
-        "settings": {"flow": "opencv_dis_medium", "fb_tolerance_px": FB_TOLERANCE,
+        "settings": {"flow": f"opencv_{args.flow}", "fb_tolerance_px": FB_TOLERANCE,
                      "photometric_tolerance": PHOTO_TOLERANCE, "edge_dilation_px": EDGE_DILATION,
                      "strong_change": STRONG_CHANGE},
         "summary": asdict(summary), "pairs": [asdict(p) for p in pairs],

@@ -18,6 +18,7 @@ EXPECTED_COMMANDS = {
     "nova-real-benchmark",
     "nova-sequence-quality",
     "nova-temporal-stability",
+    "nova-temporal-smooth",
     "nova-dataset-export",
     "nova-dataset-review",
     "nova-review-assets",

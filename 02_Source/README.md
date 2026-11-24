@@ -128,6 +128,7 @@ Editable installation provides these official commands:
 - `nova-real-benchmark`
 - `nova-sequence-quality`
 - `nova-temporal-stability`
+- `nova-temporal-smooth`
 - `nova-dataset-export`
 - `nova-dataset-review`
 - `nova-review-assets`

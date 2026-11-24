@@ -150,3 +150,44 @@ Measured examples (2026-11-25, `06_Test/reports/birefnet_trial/temporal/`):
 | First-shot, slow, 33 frames | BiRefNet | 0.0110 | 1.5% | 98% |
 | Hair plate, fast wind, 24 frames | BiRefNet | 0.0622 | 17.0% | 27% |
 | Hair plate, metric floor (brightness-consistent proxy matte) | — | 0.0331 | 3.8% | 50% |
+
+`--flow farneback` uses a second, independent flow estimator. Use it when evaluating
+output that was itself produced with DIS flow (such as `nova-temporal-smooth`), so the
+smoother is not graded by the same flow it used.
+
+## Reducing flicker (`nova-temporal-smooth`)
+
+`nova-temporal-smooth` blends each frame's alpha with its previous and next frame's
+alpha, warped along DIS optical flow into the current frame. Blending happens only
+where the flow is reliable and where the warped neighbour is close to the current
+alpha; larger differences are treated as real change and kept. The filter is symmetric
+and non-recursive (no lag, no trails), and the gates are soft and spatially smoothed so
+the blend has no patch edges.
+
+```bash
+nova-temporal-smooth --source shot010/frames --alpha shot010/birefnet_rgba \
+  --output shot010/birefnet_rgba_smoothed --strength 0.8 --tau 0.3
+```
+
+RGBA input keeps its RGB; only alpha is replaced. `--first-frame/--last-frame` process a
+chunk while still reading the neighbouring frames, so chunks join seamlessly.
+Defaults (`--strength 0.5 --tau 0.12`) are conservative; `0.8 / 0.3` is stronger.
+
+Measured (2026-11-25):
+
+| Test | Input | Default 0.5/0.12 | Strong 0.8/0.3 |
+|---|---:|---:|---:|
+| Ground truth: real hair matte, known motion, no flicker (edge MAE) | 0 | 0.0006 | 0.0007 |
+| Ground truth, flicker σ 0.05 (edge MAE) | 0.0233 | 0.0152 | 0.0136 |
+| Ground truth, flicker σ 0.10 (edge MAE) | 0.0467 | 0.0334 | 0.0276 |
+| Hair plate, flicker measured with DIS (same flow; optimistic) | 0.0622 | 0.0510 | 0.0403 |
+| Hair plate, flicker measured with Farneback (independent) | 0.1428 | 0.1398 | 0.1369 |
+
+The ground-truth test moves a real plate and BiRefNet matte by a known rotation and
+translation and adds edge flicker: smoothing removes 35–41% of the error (strong
+setting) and adds almost nothing when there is no flicker. On the real hair plate the
+independent Farneback check moves only 2–4%, because Farneback is too inaccurate on
+fast hair to resolve the difference (its own floor is far above the DIS result); treat
+the real-plate improvement as likely but not independently proven. No ghosting was seen
+on moving strands (`06_Test/reports/birefnet_trial/hair_plate/smoothing_ghost_check.png`).
+Always review moving edges in the comp before delivering a smoothed matte.

@@ -119,6 +119,24 @@ metric's floor for this footage, 0.033 (3.8% strong changes); BiRefNet measured 
 On the slow first-shot footage BiRefNet (0.011) remains steadier than colour matting
 (0.019). Temporal stabilisation is therefore worth considering for fast hair.
 
+## Motion-compensated smoothing (2026-11-25)
+
+`nova-temporal-smooth` (`motion_compensated_alpha_smoothing_v1`) blends flow-warped
+previous/next alpha into each frame, gated by flow reliability and alpha similarity.
+
+- First version used hard 0/1 reliability gates: visible patchwork blotches in soft
+  hair regions (rejected). Soft gates plus a 4 px blur of the weight map removed them.
+- Ground truth (real plate + BiRefNet matte moved by a known warp, added edge flicker):
+  edge MAE 0.0233 → 0.0136 (σ 0.05) and 0.0467 → 0.0276 (σ 0.10) at strength 0.8,
+  tau 0.3; with no flicker it adds 0.0007.
+- Hair plate 180–203: DIS-measured flicker 0.062 → 0.040 (circular: same flow as the
+  smoother); Farneback-measured 0.143 → 0.137. Farneback's floor on this footage is too
+  high to confirm the gain independently.
+- No ghosting on moving strands (frames 193–195 crops).
+
+Status: standalone post-process tool; not wired into renders until checked on more
+shots and in comp.
+
 ## Decision
 
 No temporal stabilisation is needed for BiRefNet on this shot. Next checks:
