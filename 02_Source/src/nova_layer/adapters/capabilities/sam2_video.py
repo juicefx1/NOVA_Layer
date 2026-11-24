@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib
+import os
 from collections.abc import Iterator, Mapping, Sequence
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
@@ -11,9 +12,28 @@ import numpy as np
 from numpy.typing import NDArray
 from PIL import Image
 
+from nova_layer.adapters.capabilities.motion_selection import (
+    SELECTION_ID,
+    MotionAwareSelector,
+)
 from nova_layer.app.temporal_confidence import evaluate_temporal_confidence
 from nova_layer.domain.models import CapabilityProvenance
 from nova_layer.ports.capabilities import PropagationResult, VideoFrame
+
+ENV_TRACKING_SELECTION = "NOVA_SAM2_TRACKING_SELECTION"
+TRACKING_SELECTIONS = ("motion_aware", "sam2")
+MOTION_PREDICTOR_TARGET = (
+    "nova_layer.adapters.capabilities.sam2_motion_predictor.MotionAwareSam2VideoPredictor"
+)
+
+
+def resolve_tracking_selection(value: str | None = None) -> str:
+    selected = (value or os.environ.get(ENV_TRACKING_SELECTION) or "motion_aware").strip().lower()
+    if selected not in TRACKING_SELECTIONS:
+        raise ValueError(
+            f"Tracking selection must be one of {', '.join(TRACKING_SELECTIONS)}: {selected!r}"
+        )
+    return selected
 
 
 class Sam2VideoUnavailableError(RuntimeError):
@@ -61,8 +81,10 @@ class Sam2VideoPropagationCapability:
         device: str = "mps",
         apply_postprocessing: bool = True,
         predictor: _Sam2VideoPredictor | None = None,
+        tracking_selection: str | None = None,
     ) -> None:
         self.checkpoint = checkpoint
+        self.tracking_selection = resolve_tracking_selection(tracking_selection)
         self.model_config = model_config
         self.device = device
         self.apply_postprocessing = bool(apply_postprocessing)
@@ -84,6 +106,10 @@ class Sam2VideoPropagationCapability:
                 "video_frames_cpu_offload": True,
                 "state_cpu_offload": True,
                 "model_postprocessing": self.apply_postprocessing,
+                "tracking_selection": (
+                    SELECTION_ID if self.tracking_selection == "motion_aware"
+                    else "sam2_best_predicted_iou"
+                ),
             },
         )
 
@@ -100,6 +126,11 @@ class Sam2VideoPropagationCapability:
                 device=self.device,
                 apply_postprocessing=self.apply_postprocessing,
                 vos_optimized=False,
+                hydra_overrides_extra=(
+                    [f"++model._target_={MOTION_PREDICTOR_TARGET}"]
+                    if self.tracking_selection == "motion_aware"
+                    else []
+                ),
             )
             self._predictor = cast(_Sam2VideoPredictor, predictor)
         except Exception as exc:
@@ -181,6 +212,10 @@ class Sam2VideoPropagationCapability:
                     np.asarray(correction_masks[frame_number] > 0, dtype=np.bool_),
                 )
             index_to_frame = dict(enumerate(frame_numbers))
+            conditioning = {master_index: reference_mask_data > 0} | {
+                frame_numbers.index(number): correction_masks[number] > 0
+                for number in correction_masks
+            }
             collected: dict[int, PropagationResult] = {}
             self._collect_direction(
                 predictor,
@@ -191,6 +226,7 @@ class Sam2VideoPropagationCapability:
                 set(target_frames),
                 collected,
                 reference_mask_data > 0,
+                conditioning,
             )
             self._collect_direction(
                 predictor,
@@ -201,6 +237,7 @@ class Sam2VideoPropagationCapability:
                 set(target_frames),
                 collected,
                 reference_mask_data > 0,
+                conditioning,
             )
         return [collected[frame] for frame in sorted(collected)]
 
@@ -214,6 +251,38 @@ class Sam2VideoPropagationCapability:
         target_frames: set[int],
         collected: dict[int, PropagationResult],
         reference_mask: NDArray[np.bool_],
+        conditioning: Mapping[int, NDArray[np.bool_]] | None = None,
+    ) -> None:
+        selector: MotionAwareSelector | None = None
+        if self.tracking_selection == "motion_aware" and hasattr(
+            predictor, "nova_motion_selector"
+        ):
+            selector = MotionAwareSelector()
+            selector.reset(reference_mask)
+        conditioning = conditioning or {}
+        try:
+            if selector is not None:
+                predictor.nova_motion_selector = selector  # type: ignore[attr-defined]
+            self._collect_direction_frames(
+                predictor, state, master_index, reverse, index_to_frame, target_frames,
+                collected, reference_mask, conditioning, selector,
+            )
+        finally:
+            if selector is not None:
+                predictor.nova_motion_selector = None  # type: ignore[attr-defined]
+
+    def _collect_direction_frames(
+        self,
+        predictor: _Sam2VideoPredictor,
+        state: object,
+        master_index: int,
+        reverse: bool,
+        index_to_frame: dict[int, int],
+        target_frames: set[int],
+        collected: dict[int, PropagationResult],
+        reference_mask: NDArray[np.bool_],
+        conditioning: Mapping[int, NDArray[np.bool_]],
+        selector: MotionAwareSelector | None,
     ) -> None:
         iterator = predictor.propagate_in_video(
             state,
@@ -223,7 +292,16 @@ class Sam2VideoPropagationCapability:
         )
         previous_mask = reference_mask
         reference_area = max(1, int(reference_mask.sum()))
+        decisions = 0
         for local_index, _, mask_logits in iterator:
+            motion_override = False
+            if selector is not None:
+                if selector.stats.decisions > decisions:
+                    motion_override = selector.stats.last_override
+                decisions = selector.stats.decisions
+                if local_index in conditioning:
+                    # Artist-confirmed masks re-anchor the motion prior before the next frame.
+                    selector.reanchor(conditioning[local_index])
             logits = np.asarray(mask_logits.cpu().numpy()[0]).squeeze()
             mask_bool = np.asarray(logits > 0, dtype=np.bool_)
             confidence = evaluate_temporal_confidence(logits, reference_mask, previous_mask)
@@ -240,6 +318,7 @@ class Sam2VideoPropagationCapability:
                         "master_area_consistency": confidence.master_area_consistency,
                         "transition_area_consistency": confidence.transition_area_consistency,
                         "transition_mask_iou": confidence.transition_mask_iou,
+                        "motion_override": motion_override,
                     }
                 }
             )

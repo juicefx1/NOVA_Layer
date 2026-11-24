@@ -144,3 +144,81 @@ def test_sam2_video_adapter_marks_same_area_identity_jump_for_review() -> None:
     assert jumped.area_ratio == 1.0
     assert jumped.confidence <= 0.40
     assert jumped.provenance.settings["transition_mask_iou"] == 0.0
+
+
+class MotionHookPredictor(FakeVideoPredictor):
+    """Stands in for MotionAwareSam2VideoPredictor: records the attached selector."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.nova_motion_selector = None
+        self.selectors: list[object] = []
+
+    def propagate_in_video(
+        self, state: object, *, start_frame_idx: int, reverse: bool, **kwargs: object
+    ) -> object:
+        del state, kwargs
+        selector = self.nova_motion_selector
+        assert selector is not None
+        self.selectors.append(selector)
+        indices = range(start_frame_idx, -1, -1) if reverse else range(start_frame_idx, 5)
+        for index in indices:
+            if index != start_frame_idx and not reverse and index == 4:
+                # Simulate a tracked frame where motion overrides SAM's best score.
+                selector._stable = selector.stable_frames_required
+                selector.choose(
+                    np.array([0.8, 0.82]),
+                    [(0.0, 0.0, 1.0, 1.0), (0.9, 0.9, 1.0, 1.0)],
+                )
+            logits = np.full((1, 1, 6, 8), 2.0, dtype=np.float32)
+            yield index, [1], FakeTensor(logits)
+
+
+def _frames() -> list[VideoFrame]:
+    return [
+        VideoFrame(frame_number=number, image=np.zeros((6, 8, 3), dtype=np.uint8))
+        for number in range(10, 15)
+    ]
+
+
+def test_motion_aware_selector_is_attached_per_direction_and_recorded(monkeypatch) -> None:
+    monkeypatch.delenv("NOVA_SAM2_TRACKING_SELECTION", raising=False)
+    predictor = MotionHookPredictor()
+    adapter = Sam2VideoPropagationCapability(Path("unused.pt"), predictor=predictor)
+    correction = np.zeros((6, 8), dtype=np.uint8)
+    correction[1:3, 2:5] = 255
+
+    results = adapter.propagate_with_corrections(
+        master_frame=12,
+        target_frames=[10, 14],
+        reference_mask="master.png",
+        reference_mask_data=np.full((6, 8), 255, dtype=np.uint8),
+        frames=_frames(),
+        correction_masks={13: correction},
+    )
+
+    assert len(predictor.selectors) == 2
+    assert predictor.selectors[0] is not predictor.selectors[1]
+    assert predictor.nova_motion_selector is None
+    forward = predictor.selectors[0]
+    # Anchored at reset, again when the Master frame is yielded, and at correction 13.
+    assert forward.stats.resets == 3
+    overrides = {r.frame_number: r.provenance.settings["motion_override"] for r in results}
+    assert overrides == {10: False, 11: False, 13: False, 14: True}
+    assert {r.provenance.settings["tracking_selection"] for r in results} == {
+        "motion_aware_kalman_v1"
+    }
+
+
+def test_tracking_selection_can_be_disabled(monkeypatch) -> None:
+    monkeypatch.setenv("NOVA_SAM2_TRACKING_SELECTION", "sam2")
+    predictor = FakeVideoPredictor()
+    adapter = Sam2VideoPropagationCapability(Path("unused.pt"), predictor=predictor)
+    assert adapter.provenance.settings["tracking_selection"] == "sam2_best_predicted_iou"
+    monkeypatch.setenv("NOVA_SAM2_TRACKING_SELECTION", "bogus")
+    try:
+        Sam2VideoPropagationCapability(Path("unused.pt"), predictor=predictor)
+    except ValueError as error:
+        assert "Tracking selection" in str(error)
+    else:  # pragma: no cover
+        raise AssertionError("invalid tracking selection accepted")

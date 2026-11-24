@@ -168,5 +168,10 @@ ignore_errors = true
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
+# Optional [ai] dependency without type information.
+module = ["sam2", "sam2.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
 module = ["Imath", "OpenEXR", "OpenImageIO", "PyOpenColorIO"]
 ignore_missing_imports = true
