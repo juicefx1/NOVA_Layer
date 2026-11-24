@@ -169,6 +169,8 @@ nova-temporal-smooth --source shot010/frames --alpha shot010/birefnet_rgba \
   --output shot010/birefnet_rgba_smoothed --strength 0.8 --tau 0.3
 ```
 
+The same filter is available inside Smart Layer renders (Matte Edge Settings →
+Temporal smoothing: Standard = 0.5/0.12, Strong = 0.8/0.3; render diagnostics record it).
 RGBA input keeps its RGB; only alpha is replaced. `--first-frame/--last-frame` process a
 chunk while still reading the neighbouring frames, so chunks join seamlessly.
 Defaults (`--strength 0.5 --tau 0.12`) are conservative; `0.8 / 0.3` is stronger.

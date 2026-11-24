@@ -843,6 +843,8 @@ class HeadlessHostSession:
         # unchanged recipes stay identical to those recorded before the upgrade.
         if recipe.get("foreground_color") == "source":
             recipe.pop("foreground_color")
+        if recipe.get("temporal_smoothing") == "off":  # Schema 1.6 field, same reasoning
+            recipe.pop("temporal_smoothing")
         data = {
             "shot_id": str(shot.id), "layer_id": str(layer.id),
             "layer_version": layer.version,

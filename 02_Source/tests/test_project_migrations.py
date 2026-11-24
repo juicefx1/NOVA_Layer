@@ -15,7 +15,7 @@ from nova_layer.adapters.persistence.migrations import (
 
 
 def test_current_schema_version_is_1_5() -> None:
-    assert CURRENT_SCHEMA_VERSION == "1.5"
+    assert CURRENT_SCHEMA_VERSION == "1.6"
 
 
 def test_migrate_1_0_to_1_1_sets_version_and_leaves_color_absent() -> None:
@@ -37,8 +37,8 @@ def test_migrate_1_2_to_1_3_preserves_existing_layer_history() -> None:
     result = MigrationRegistry().migrate(manifest)
 
     assert result.original_version == "1.2"
-    assert result.final_version == "1.5"
-    assert result.applied_steps == ("1.2 → 1.3", "1.3 → 1.4", "1.4 → 1.5")
+    assert result.final_version == "1.6"
+    assert result.applied_steps == ("1.2 → 1.3", "1.3 → 1.4", "1.4 → 1.5", "1.5 → 1.6")
     assert result.manifest["sequences"] == original_layers
     assert manifest["schema_version"] == "1.2"
 
@@ -53,9 +53,9 @@ def test_migrate_1_3_to_1_4_defaults_interior_corrections() -> None:
 
     result = MigrationRegistry().migrate(manifest)
 
-    assert result.applied_steps == ("1.3 → 1.4", "1.4 → 1.5")
+    assert result.applied_steps == ("1.3 → 1.4", "1.4 → 1.5", "1.5 → 1.6")
     restored = JsonProjectStore()._load_project_json(json.dumps(result.manifest))
-    assert restored.schema_version == "1.5"
+    assert restored.schema_version == "1.6"
     assert restored.sequences[0].shots[0].smart_layers[0].mask_corrections == []
 
 
@@ -70,9 +70,9 @@ def test_registry_migrates_1_0_to_1_1_preserving_fields() -> None:
 
     result = MigrationRegistry().migrate(manifest)
     assert result.original_version == "1.0"
-    assert result.final_version == "1.5"
+    assert result.final_version == "1.6"
     assert result.applied_steps == (
-        "1.0 → 1.1", "1.1 → 1.2", "1.2 → 1.3", "1.3 → 1.4", "1.4 → 1.5"
+        "1.0 → 1.1", "1.1 → 1.2", "1.2 → 1.3", "1.3 → 1.4", "1.4 → 1.5", "1.5 → 1.6"
     )
     assert result.manifest["name"] == original_name
     assert len(result.manifest["sequences"][0]["shots"]) == shot_count
@@ -90,10 +90,10 @@ def test_migration_chain_0_9_through_1_1() -> None:
 
     result = MigrationRegistry().migrate(legacy)
     assert result.original_version == "0.9"
-    assert result.final_version == "1.5"
+    assert result.final_version == "1.6"
     assert result.applied_steps == (
         "0.9 → 1.0", "1.0 → 1.1", "1.1 → 1.2", "1.2 → 1.3", "1.3 → 1.4",
-        "1.4 → 1.5",
+        "1.4 → 1.5", "1.5 → 1.6",
     )
     assert "sequences" in result.manifest
     assert "shots" not in result.manifest
@@ -111,10 +111,10 @@ def test_store_load_migrates_1_0_on_disk(tmp_path: Path) -> None:
 
     store = JsonProjectStore()
     restored = store.load(package)
-    assert restored.schema_version == "1.5"
+    assert restored.schema_version == "1.6"
     assert restored.color_settings is None
     assert store.last_migration_steps == (
-        "1.0 → 1.1", "1.1 → 1.2", "1.2 → 1.3", "1.3 → 1.4", "1.4 → 1.5"
+        "1.0 → 1.1", "1.1 → 1.2", "1.2 → 1.3", "1.3 → 1.4", "1.4 → 1.5", "1.5 → 1.6"
     )
     # Source file unchanged until explicit save.
     on_disk = json.loads(manifest_path.read_text(encoding="utf-8"))
@@ -131,8 +131,25 @@ def test_migrate_1_4_to_1_5_defaults_recipe_foreground_to_source() -> None:
 
     result = MigrationRegistry().migrate(manifest)
 
-    assert result.applied_steps == ("1.4 → 1.5",)
+    assert result.applied_steps == ("1.4 → 1.5", "1.5 → 1.6")
     restored = JsonProjectStore()._load_project_json(json.dumps(result.manifest))
-    assert restored.schema_version == "1.5"
+    assert restored.schema_version == "1.6"
     recipe = restored.sequences[0].shots[0].smart_layers[0].alpha_extraction_recipe
     assert recipe.foreground_color == "source"
+
+
+def test_migrate_1_5_to_1_6_defaults_temporal_smoothing_off() -> None:
+    manifest = make_project().model_dump(mode="json")
+    manifest["schema_version"] = "1.5"
+    for sequence in manifest["sequences"]:
+        for shot in sequence["shots"]:
+            for layer in shot["smart_layers"]:
+                layer["alpha_extraction_recipe"].pop("temporal_smoothing", None)
+
+    result = MigrationRegistry().migrate(manifest)
+
+    assert result.applied_steps == ("1.5 → 1.6",)
+    restored = JsonProjectStore()._load_project_json(json.dumps(result.manifest))
+    assert restored.schema_version == "1.6"
+    recipe = restored.sequences[0].shots[0].smart_layers[0].alpha_extraction_recipe
+    assert recipe.temporal_smoothing == "off"

@@ -140,8 +140,11 @@ previous/next alpha into each frame, gated by flow reliability and alpha similar
   0.0091 (independent, 98% reliable flow); hair DIS 0.062 → 0.041, Farneback
   0.143 → 0.137; ground truth σ 0.05: 0.0233 → 0.0137, σ 0.10: 0.0467 → 0.0288.
 
-Status: standalone post-process tool; not wired into renders until checked on more
-shots and in comp.
+Status: also available in renders as an opt-in recipe field (`temporal_smoothing`
+off|standard|strong, Schema 1.6, default off), applied in the clip service with a
+one-frame delay. Replaying the hair-plate BiRefNet frames through the clip service
+reproduces the standalone tool exactly (max difference 0); about 0.8 s per 1080p frame
+on a 4-core VM CPU. Still to check in comp on more shots before recommending it.
 
 ## Decision
 

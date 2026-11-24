@@ -286,6 +286,9 @@ class AlphaExtractionRecipe(DomainModel):
     # Matting modes only. "estimated" replaces edge RGB with decontaminated foreground
     # colour; absent in Schema <= 1.4 projects, which used source RGB.
     foreground_color: Literal["source", "estimated"] = "source"
+    # All modes. Motion-compensated flicker reduction across neighbouring frames (DIS
+    # optical flow); absent in Schema <= 1.5 projects, which rendered without it.
+    temporal_smoothing: Literal["off", "standard", "strong"] = "off"
 
 
 class AlphaExtractionRecord(DomainModel):
@@ -427,7 +430,7 @@ class ProjectColorSettings(DomainModel):
 
 
 class Project(DomainModel):
-    schema_version: Literal["1.5"] = "1.5"
+    schema_version: Literal["1.6"] = "1.6"
     id: UUID = Field(default_factory=uuid4)
     name: str
     created_at: datetime = Field(default_factory=utc_now)

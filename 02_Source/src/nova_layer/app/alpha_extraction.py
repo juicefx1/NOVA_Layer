@@ -30,7 +30,8 @@ def recipe_options(recipe: AlphaExtractionRecipe) -> dict[str, Any]:
         "matting_foreground_threshold": 0.95,
         "matting_background_threshold": 0.05,
         "matting_backend": recipe.mode,
-        **recipe.model_dump(exclude={"mode", "recipe_version"}),
+        # Temporal smoothing runs across frames in the clip service, not in the provider.
+        **recipe.model_dump(exclude={"mode", "recipe_version", "temporal_smoothing"}),
     }}
 
 
@@ -50,7 +51,10 @@ def extraction_record(
 
 def matting_availability(mode: AlphaExtractionMode) -> tuple[bool, str]:
     if mode == "color_affinity":
-        return True, "Statistical RGB color matting with adaptive edge smoothing; preserves known foreground/background."
+        return True, (
+            "Statistical RGB color matting with adaptive edge smoothing; "
+            "preserves known foreground/background."
+        )
     if mode == "neural_onnx":
         status, message = probe_neural_matting_availability()
         return status == "available", message

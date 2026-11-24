@@ -8,7 +8,7 @@ On failure/cancellation the caller must discard its entire staging transaction.
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 import numpy as np
@@ -56,6 +56,39 @@ class AlphaClipRequest:
             )
 
 
+def create_alpha_smoother(setting: str) -> Any | None:
+    """Streaming temporal smoother for a recipe ``temporal_smoothing`` value, or None."""
+    if setting == "off":
+        return None
+    from nova_layer.temporal_smoothing import SMOOTHING_PRESETS, StreamingAlphaSmoother
+    from nova_layer.temporal_stability import TemporalStabilityError
+
+    if setting not in SMOOTHING_PRESETS:
+        raise VideoExtractionError(
+            "INVALID_RECIPE", f"Unknown temporal smoothing setting: {setting!r}.",
+        )
+    strength, tau = SMOOTHING_PRESETS[setting]
+    try:
+        return StreamingAlphaSmoother(strength=strength, tau=tau)
+    except TemporalStabilityError as exc:
+        raise VideoExtractionError("TEMPORAL_SMOOTHING_UNAVAILABLE", str(exc)) from exc
+
+
+def _temporal_diagnostics(setting: str, smoother: Any) -> dict[str, Any]:
+    from nova_layer.temporal_smoothing import (
+        ALGORITHM_ID,
+        SMOOTHING_PRESETS,
+        summarize_stats,
+    )
+
+    strength, tau = SMOOTHING_PRESETS[setting]
+    return {
+        "algorithm": ALGORITHM_ID, "preset": setting, "strength": strength, "tau": tau,
+        "flow": "opencv_dis_medium",
+        **summarize_stats(smoother.stats),
+    }
+
+
 @dataclass(frozen=True, slots=True)
 class AlphaClipResult:
     frames: tuple[ExtractionPreview, ...]
@@ -82,6 +115,26 @@ def extract_alpha_clip(
     record: AlphaExtractionRecord | None = None
     diagnostics: dict[str, Any] = {}
     total = len(request.sources)
+    setting = request.recipe.temporal_smoothing
+    # With smoothing, each frame is staged one frame late: its next neighbour is needed.
+    smoother = create_alpha_smoother(setting)
+    pending: dict[int, tuple[FrameExtractionOutput, str]] = {}
+
+    def stage(output: FrameExtractionOutput, mask_reference: str) -> None:
+        reference = stage_frame(output)
+        check_cancelled()
+        frames.append(ExtractionPreview(
+            frame_number=output.frame_number, image_reference=reference,
+            mask_reference=mask_reference,
+        ))
+
+    def stage_smoothed(released: list[tuple[int, NDArray[np.float32]]]) -> None:
+        for number, alpha in released:
+            output, mask_reference = pending.pop(number)
+            rgba = output.rgba.copy()
+            rgba[..., 3] = np.round(np.clip(alpha, 0.0, 1.0) * 255.0).astype(np.uint8)
+            stage(replace(output, rgba=rgba), mask_reference)
+
     for index, (number, mask_reference) in enumerate(request.sources):
         check_cancelled()
         report_progress(index, total, f"Alpha extraction frame {number}")
@@ -98,21 +151,26 @@ def extract_alpha_clip(
             or output.rgba.shape != (*item.rgb.shape[:2], 4)
         ):
             raise VideoExtractionError("INVALID_OUTPUT", "Extraction output does not match input.")
-        current_record = extraction_record(
-            output.effective_recipe or request.recipe, output.diagnostics,
+        effective = (output.effective_recipe or request.recipe).model_copy(
+            update={"temporal_smoothing": setting},
         )
+        current_record = extraction_record(effective, output.diagnostics)
         if record is not None and record != current_record:
             raise VideoExtractionError(
                 "PROVIDER_CHANGED", "Alpha extraction provider changed during rendering.",
             )
         record = current_record
         diagnostics = dict(output.diagnostics)
-        reference = stage_frame(output)
-        check_cancelled()
-        frames.append(ExtractionPreview(
-            frame_number=number, image_reference=reference, mask_reference=mask_reference,
-        ))
+        if smoother is None:
+            stage(output, mask_reference)
+        else:
+            pending[number] = (output, mask_reference)
+            stage_smoothed(smoother.push(number, item.rgb, output.rgba[..., 3] / 255.0))
         report_progress(index + 1, total, f"Alpha extraction frame {number} done")
+    check_cancelled()
+    if smoother is not None:
+        stage_smoothed(smoother.finish())
+        diagnostics["temporal_smoothing"] = _temporal_diagnostics(setting, smoother)
     check_cancelled()
     assert record is not None  # non-empty coverage is validated by the request
     return AlphaClipResult(tuple(frames), record, diagnostics)

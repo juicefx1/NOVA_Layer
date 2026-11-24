@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from PySide6.QtWidgets import (
     QCheckBox,
+    QComboBox,
     QDialog,
     QDialogButtonBox,
     QDoubleSpinBox,
@@ -69,6 +70,23 @@ class AlphaEdgeSettingsDialog(QDialog):
             "their exact source values."
         )
         form.addRow("Edge colour", self.estimate_foreground)
+
+        self.temporal_smoothing = QComboBox()
+        self.temporal_smoothing.setObjectName("mattingTemporalSmoothing")
+        for label, value in (
+            ("Off", "off"), ("Standard", "standard"), ("Strong", "strong"),
+        ):
+            self.temporal_smoothing.addItem(label, value)
+        self.temporal_smoothing.setCurrentIndex(
+            self.temporal_smoothing.findData(recipe.temporal_smoothing)
+        )
+        self.temporal_smoothing.setToolTip(
+            "Reduce matte flicker in clip renders: each frame's alpha is blended with its "
+            "neighbours, moved along optical flow. Only small, reliable differences are "
+            "blended; real changes are kept. Single-frame previews are not affected. "
+            "Review moving edges in comp. Requires OpenCV."
+        )
+        form.addRow("Temporal smoothing", self.temporal_smoothing)
         layout.addLayout(form)
 
         buttons = QDialogButtonBox(
@@ -91,6 +109,7 @@ class AlphaEdgeSettingsDialog(QDialog):
             foreground_color=(
                 "estimated" if self.estimate_foreground.isChecked() else "source"
             ),
+            temporal_smoothing=str(self.temporal_smoothing.currentData()),
         )
         return AlphaExtractionRecipe.model_validate(values)
 

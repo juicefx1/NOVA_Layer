@@ -352,7 +352,7 @@ def test_changed_media_relink_revokes_active_approval_and_keeps_render_history(
     restored_layer = restored.sequences[0].shots[0].smart_layers[0]
     assert restored_layer.object_identity.maturity_state is MaturityState.HYPOTHESIS
     assert restored_layer.renders == [original_render]
-    assert restored.schema_version == "1.5"
+    assert restored.schema_version == "1.6"
 
 
 def test_same_content_relink_preserves_active_approval(tmp_path: Path) -> None:

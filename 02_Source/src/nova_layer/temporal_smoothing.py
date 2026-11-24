@@ -45,6 +45,11 @@ from nova_layer.temporal_stability import (
 ALGORITHM_ID = "motion_compensated_alpha_smoothing_v1"
 DEFAULT_STRENGTH = 0.5
 DEFAULT_TAU = 0.12
+# Render presets (recipe ``temporal_smoothing``): name -> (strength, tau).
+SMOOTHING_PRESETS: dict[str, tuple[float, float]] = {
+    "standard": (DEFAULT_STRENGTH, DEFAULT_TAU),
+    "strong": (0.8, 0.3),
+}
 WEIGHT_BLUR_RADIUS = 4  # px; smooths the reliability gate so blending has no patch edges
 
 
@@ -116,11 +121,6 @@ def smooth_frame(
     return blended
 
 
-def _load_luma(path: Path) -> NDArray[np.float32]:
-    with Image.open(path) as image:
-        return luminance(np.asarray(image.convert("RGB")))
-
-
 def _write_alpha(template: Path, alpha: NDArray[np.float32], destination: Path) -> None:
     with Image.open(template) as image:
         if image.mode in {"RGBA", "LA"}:
@@ -129,6 +129,118 @@ def _write_alpha(template: Path, alpha: NDArray[np.float32], destination: Path) 
             Image.fromarray(rgba, "RGBA").save(destination)
             return
     Image.fromarray(np.round(alpha * 65535.0).astype(np.uint16)).save(destination)
+
+
+@dataclass
+class _Pending:
+    key: int
+    luma: NDArray[np.float32]
+    alpha: NDArray[np.float32]
+
+
+class StreamingAlphaSmoother:
+    """Frame-by-frame smoothing with a one-frame delay, for render pipelines.
+
+    ``push`` a consecutive frame (source RGB + its per-frame alpha) and receive the
+    smoothed alpha of the *previous* frame, once its next neighbour is known; ``finish``
+    releases the last frame. Neighbours always contribute their unsmoothed alpha, so the
+    result equals the directory tool's. At most three frames are held in memory.
+    """
+
+    def __init__(
+        self,
+        *,
+        strength: float = DEFAULT_STRENGTH,
+        tau: float = DEFAULT_TAU,
+        flow: FlowEstimator | None = None,
+    ) -> None:
+        if not 0.0 <= strength <= 1.0:
+            raise TemporalStabilityError("strength must be within 0..1.")
+        if tau <= 0.0:
+            raise TemporalStabilityError("tau must be positive.")
+        self.strength = strength
+        self.tau = tau
+        self._estimate = flow or FLOW_METHODS["dis"]()
+        self._window: list[_Pending] = []
+        self._flows: dict[tuple[int, int], Flow] = {}
+        self.stats: list[FrameSmoothing] = []
+
+    def push(
+        self, key: int, source_rgb: NDArray[np.uint8], alpha: NDArray[np.float32]
+    ) -> list[tuple[int, NDArray[np.float32]]]:
+        luma = luminance(source_rgb)
+        alpha = np.asarray(alpha, dtype=np.float32)
+        if luma.shape != alpha.shape:
+            raise TemporalStabilityError(f"Frame {key}: alpha and source sizes differ.")
+        if self._window:
+            last = self._window[-1]
+            if last.alpha.shape != alpha.shape:
+                raise TemporalStabilityError(f"Frame {key}: size differs from frame {last.key}.")
+            if key != last.key + 1:
+                raise TemporalStabilityError(
+                    f"Frame {key} does not follow frame {last.key}; call finish() at gaps."
+                )
+            self._flows[(last.key, key)] = self._estimate(last.luma, luma)
+            self._flows[(key, last.key)] = self._estimate(luma, last.luma)
+        self._window.append(_Pending(key, luma, alpha))
+        if len(self._window) < 2:
+            return []
+        released = self._release(len(self._window) - 2)
+        if len(self._window) == 3:
+            dropped = self._window.pop(0)
+            for pair in [k for k in self._flows if dropped.key in k]:
+                del self._flows[pair]
+        return [released]
+
+    def finish(self) -> list[tuple[int, NDArray[np.float32]]]:
+        released = [self._release(len(self._window) - 1)] if self._window else []
+        self._window.clear()
+        self._flows.clear()
+        return released
+
+    def _release(self, index: int) -> tuple[int, NDArray[np.float32]]:
+        frame = self._window[index]
+        contributions = []
+        for other_index in (index - 1, index + 1):
+            if not 0 <= other_index < len(self._window):
+                continue
+            other = self._window[other_index]
+            contributions.append(neighbour_weight(
+                frame.alpha, frame.luma, other.alpha, other.luma,
+                self._flows[(frame.key, other.key)], self._flows[(other.key, frame.key)],
+                strength=self.strength, tau=self.tau,
+            ))
+        smoothed = smooth_frame(frame.alpha, contributions)
+        self.stats.append(_frame_stats(frame.key, frame.alpha, smoothed, contributions))
+        return frame.key, smoothed
+
+
+def _frame_stats(
+    key: int,
+    alpha: NDArray[np.float32],
+    smoothed: NDArray[np.float32],
+    contributions: Sequence[tuple[NDArray[np.float32], NDArray[np.float32]]],
+) -> FrameSmoothing:
+    change = np.abs(smoothed - alpha)
+    soft = ((alpha > 0.01) & (alpha < 0.99)) | (change > 0.004)
+    weight_sum = np.zeros_like(alpha)
+    for _, weight in contributions:
+        weight_sum += weight
+    return FrameSmoothing(
+        frame=key,
+        neighbours=len(contributions),
+        blended_share=float((weight_sum > 0.05).mean()),
+        mean_abs_change=float(change[soft].mean()) if soft.any() else 0.0,
+        max_abs_change=float(change.max()),
+    )
+
+
+def summarize_stats(stats: Sequence[FrameSmoothing]) -> dict[str, float | int]:
+    return {
+        "frames": len(stats),
+        "mean_edge_change": float(np.mean([f.mean_abs_change for f in stats])) if stats else 0.0,
+        "max_change": max((f.max_abs_change for f in stats), default=0.0),
+    }
 
 
 def smooth_directories(
@@ -144,10 +256,7 @@ def smooth_directories(
 ) -> list[FrameSmoothing]:
     """Smooth frames in [first_frame, last_frame]; neighbours outside the range are read
     (but not written), so a long sequence can be processed in independent chunks."""
-    if not 0.0 <= strength <= 1.0:
-        raise TemporalStabilityError("strength must be within 0..1.")
-    if tau <= 0.0:
-        raise TemporalStabilityError("tau must be positive.")
+    smoother = StreamingAlphaSmoother(strength=strength, tau=tau, flow=flow)
     sources = index_sequence(source_dir)
     alphas = index_sequence(alpha_dir)
     numbers = sorted(
@@ -159,52 +268,26 @@ def smooth_directories(
     missing = [n for n in numbers if n not in sources]
     if missing:
         raise TemporalStabilityError(f"Source frames missing for alpha frames: {missing[:10]}")
-    estimate = flow or FLOW_METHODS["dis"]()
+    wanted = set(numbers)
+    feed = [n for n in (numbers[0] - 1, numbers[-1] + 1) if n in alphas and n in sources]
     output_dir.mkdir(parents=True, exist_ok=True)
-
-    cache: dict[int, tuple[NDArray[np.float32], NDArray[np.float32]]] = {}
-    flows: dict[tuple[int, int], Flow] = {}
-
-    def frame_data(n: int) -> tuple[NDArray[np.float32], NDArray[np.float32]]:
-        if n not in cache:
-            cache[n] = (load_alpha(alphas[n]), _load_luma(sources[n]))
-        return cache[n]
-
-    def flow_between(a: int, b: int) -> Flow:
-        if (a, b) not in flows:
-            flows[(a, b)] = estimate(frame_data(a)[1], frame_data(b)[1])
-        return flows[(a, b)]
-
     results: list[FrameSmoothing] = []
-    for n in numbers:
-        alpha, luma = frame_data(n)
-        contributions = []
-        for m in (n - 1, n + 1):
-            if m not in alphas or m not in sources:
-                continue
-            other_alpha, other_luma = frame_data(m)
-            if other_alpha.shape != alpha.shape or other_luma.shape != alpha.shape:
-                raise TemporalStabilityError(f"Frame {m}: size differs from frame {n}.")
-            contributions.append(neighbour_weight(
-                alpha, luma, other_alpha, other_luma, flow_between(n, m), flow_between(m, n),
-                strength=strength, tau=tau,
-            ))
-        smoothed = smooth_frame(alpha, contributions)
-        _write_alpha(alphas[n], smoothed, output_dir / alphas[n].name)
-        change = np.abs(smoothed - alpha)
-        soft = (alpha > 0.01) & (alpha < 0.99) | (change > 0.004)
-        weight_sum = sum((w for _, w in contributions), np.zeros_like(alpha))
-        results.append(FrameSmoothing(
-            frame=n,
-            neighbours=len(contributions),
-            blended_share=float((weight_sum > 0.05).mean()),
-            mean_abs_change=float(change[soft].mean()) if soft.any() else 0.0,
-            max_abs_change=float(change.max()),
-        ))
-        for key in [k for k in cache if k < n - 1]:
-            del cache[key]
-        for pair in [k for k in flows if min(k) < n]:
-            del flows[pair]
+
+    def write(released: list[tuple[int, NDArray[np.float32]]]) -> None:
+        for key, smoothed in released:
+            if key in wanted:
+                _write_alpha(alphas[key], smoothed, output_dir / alphas[key].name)
+                results.append(next(f for f in reversed(smoother.stats) if f.frame == key))
+
+    previous: int | None = None
+    for n in sorted(wanted | set(feed)):
+        if previous is not None and n != previous + 1:
+            write(smoother.finish())
+        with Image.open(sources[n]) as image:
+            rgb = np.asarray(image.convert("RGB"))
+        write(smoother.push(n, rgb, load_alpha(alphas[n])))
+        previous = n
+    write(smoother.finish())
     return results
 
 
@@ -243,10 +326,10 @@ def main(argv: Sequence[str] | None = None) -> int:
                      "fb_tolerance_px": FB_TOLERANCE, "photometric_tolerance": PHOTO_TOLERANCE},
         "frames": [asdict(f) for f in frames],
     }, indent=2) + "\n", encoding="utf-8")
-    mean_change = float(np.mean([f.mean_abs_change for f in frames]))
+    summary = summarize_stats(frames)
     print(f"Temporal smoothing: {len(frames)} frames ({span}), "
-          f"mean edge change {mean_change:.4f}, "
-          f"max change {max(f.max_abs_change for f in frames):.3f}")
+          f"mean edge change {summary['mean_edge_change']:.4f}, "
+          f"max change {summary['max_change']:.3f}")
     print(report)
     return 0
 

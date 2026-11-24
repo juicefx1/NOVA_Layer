@@ -41,6 +41,20 @@ def test_dialog_toggles_edge_colour_estimation(qtbot):
     assert reopened.estimate_foreground.isChecked()
 
 
+def test_dialog_sets_temporal_smoothing(qtbot):
+    original = AlphaExtractionRecipe(mode="birefnet_onnx")
+    dialog = AlphaEdgeSettingsDialog(original)
+    qtbot.addWidget(dialog)
+    assert dialog.temporal_smoothing.currentData() == "off"
+    dialog.temporal_smoothing.setCurrentIndex(dialog.temporal_smoothing.findData("strong"))
+    selected = dialog.selected_recipe()
+    assert selected.temporal_smoothing == "strong"
+    assert selected.mode == "birefnet_onnx"
+    reopened = AlphaEdgeSettingsDialog(selected)
+    qtbot.addWidget(reopened)
+    assert reopened.temporal_smoothing.currentData() == "strong"
+
+
 def test_dialog_does_not_round_untouched_recipe_strength(qtbot):
     original = AlphaExtractionRecipe(
         mode="color_affinity", matting_refinement_strength=0.333333
