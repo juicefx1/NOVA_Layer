@@ -171,3 +171,19 @@ ONNX 출력을 비교해 오차가 0.01을 넘으면 실패한다(2026-11-24 lit
 - 첫 실측(07_Build first-shot 프레임 2): 색상 매팅보다 반투명 픽셀이 적게(2,818 대 10,555)
   나와 경계가 더 또렷했다. 품질 우열은 아직 육안 검토 전이다
   (`06_Test/reports/birefnet_trial/birefnet_vs_color_frame2.png`).
+
+### 매팅 가속 (CoreML / CUDA)
+
+Neural·BiRefNet 매팅은 ONNX Runtime으로 실행된다. 기본값(`auto`)은 NVIDIA GPU가 있으면
+CUDA, 없으면 CPU다. Apple GPU(CoreML)는 모델별로 결과를 확인한 뒤 켜는 옵트인이다.
+
+1. 렌더할 Mac에서 비교한다.
+   ```bash
+   python 02_Source/tools/benchmark_onnx_providers.py ~/.nova_layer/models/matting/birefnet_lite_matting_1024.onnx
+   ```
+   CPU 대비 속도와 최대 알파 차이를 표로 보여 준다. 차이가 허용치(기본 0.002) 이하이면
+   `recommend: yes`로 표시된다.
+2. 권장된 경우 `NOVA_ONNX_PROVIDER=coreml`로 NOVA를 실행한다(`cuda`, `cpu`도 가능).
+   CoreML은 GPU 저정밀 누적을 끈 MLProgram 형식으로 실행하고, 지원하지 않는 연산은 CPU로
+   처리된다. 요청한 가속기가 없으면 조용히 CPU로 바꾸지 않고 오류를 낸다.
+3. 실제 사용 장치는 렌더 진단의 `execution_provider`에 기록된다.

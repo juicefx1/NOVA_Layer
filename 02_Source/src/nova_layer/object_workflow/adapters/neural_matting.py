@@ -172,6 +172,48 @@ def probe_neural_matting_availability(
     return "available", f"Neural ONNX matting ready ({resolved.name})"
 
 
+ENV_ONNX_PROVIDER = "NOVA_ONNX_PROVIDER"
+ONNX_PROVIDER_CHOICES = ("auto", "cpu", "cuda", "coreml")
+# Keep fp32 accumulation on the GPU; low-precision accumulation changes alpha values.
+COREML_PROVIDER_OPTIONS = {
+    "ModelFormat": "MLProgram",
+    "MLComputeUnits": "CPUAndGPU",
+    "AllowLowPrecisionAccumulationOnGPU": "0",
+}
+
+
+def select_onnx_providers(
+    available: Sequence[str],
+    requested: str | None = None,
+    *,
+    environ: Mapping[str, str] | None = None,
+) -> list[Any]:
+    """Execution providers for a requested backend; CPU always remains the fallback.
+
+    ``auto`` keeps the established default: CUDA when present, otherwise CPU.
+    CoreML (Apple GPU) is opt-in until validated per model with
+    ``tools/benchmark_onnx_providers.py``.
+    """
+    env = environ if environ is not None else os.environ
+    choice = (requested or env.get(ENV_ONNX_PROVIDER, "") or "auto").strip().lower()
+    if choice not in ONNX_PROVIDER_CHOICES:
+        raise MattingBackendError(
+            "BACKEND_UNAVAILABLE",
+            f"{ENV_ONNX_PROVIDER} must be one of {', '.join(ONNX_PROVIDER_CHOICES)}: {choice!r}",
+        )
+    if choice in ("cuda", "coreml"):
+        name = "CUDAExecutionProvider" if choice == "cuda" else "CoreMLExecutionProvider"
+        if name not in available:
+            raise MattingBackendError(
+                "BACKEND_UNAVAILABLE", f"{name} is not available in this onnxruntime build"
+            )
+        primary: Any = (name, dict(COREML_PROVIDER_OPTIONS)) if choice == "coreml" else name
+        return [primary, "CPUExecutionProvider"]
+    if choice == "auto" and "CUDAExecutionProvider" in available:
+        return ["CUDAExecutionProvider", "CPUExecutionProvider"]
+    return ["CPUExecutionProvider"]
+
+
 def create_onnx_session(model_path: Path) -> OnnxInferenceSession:
     """Create a real onnxruntime session. Raises MattingBackendError on failure."""
     if not onnx_runtime_available():
@@ -183,15 +225,20 @@ def create_onnx_session(model_path: Path) -> OnnxInferenceSession:
         ort = importlib.import_module("onnxruntime")
     except Exception as exc:  # noqa: BLE001
         raise MattingBackendError("DEPENDENCY_MISSING", str(exc)) from exc
-    providers = ["CPUExecutionProvider"]
-    if "CUDAExecutionProvider" in ort.get_available_providers():
-        providers = ["CUDAExecutionProvider", "CPUExecutionProvider"]
+    providers = select_onnx_providers(list(ort.get_available_providers()))
     try:
         session = ort.InferenceSession(str(model_path), providers=providers)
     except Exception as exc:  # noqa: BLE001
-        raise MattingBackendError("MODEL_INVALID", str(exc)) from exc
+        if isinstance(providers[0], tuple):
+            # Older onnxruntime releases reject named CoreML options; retry with defaults.
+            try:
+                plain = [providers[0][0], *providers[1:]]
+                session = ort.InferenceSession(str(model_path), providers=plain)
+            except Exception as retry_exc:  # noqa: BLE001
+                raise MattingBackendError("MODEL_INVALID", str(retry_exc)) from retry_exc
+        else:
+            raise MattingBackendError("MODEL_INVALID", str(exc)) from exc
     return cast(OnnxInferenceSession, session)
-
 
 def _bundled_model_candidates() -> list[Path]:
     package_root = Path(__file__).resolve().parents[1]  # object_workflow/
