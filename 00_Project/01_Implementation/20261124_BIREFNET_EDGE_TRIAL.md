@@ -146,6 +146,24 @@ one-frame delay. Replaying the hair-plate BiRefNet frames through the clip servi
 reproduces the standalone tool exactly (max difference 0); about 0.8 s per 1080p frame
 on a 4-core VM CPU. Still to check in comp on more shots before recommending it.
 
+## Multi-person shot: LIE_103 frames 60–133 (2026-11-25)
+
+Lead actress walking with passers-by behind her; the camera tilts down at the end so a
+dark-coated passer-by stands directly behind her black hair (f133). SAM 2.1 Small image
+prompt at f60, SAM 2.1 Tiny propagation on CPU (motion-aware selection) in three chunks
+re-anchored at f75 and f106 (a test-harness limit, not product behaviour), BiRefNet lite
+with Edge region 48 px and Edge colour on. Files: `06_Test/reports/birefnet_trial/crowd_LIE_103/`.
+
+- Tracking stayed on the lead for all 74 frames (min confidence 0.81 at the fast tilt;
+  motion overrides at f105 and f133). Mask area changes only with the tilt (max 15%/frame).
+  The f133 mask covers just her head and does not reach the dark coat behind it.
+- f60–62: SAM split the mask at the dark bag strap; BiRefNet filled the strap back in.
+- Alpha outside the SAM mask (>10 px) is negligible except during the fast tilt
+  (f129 ~850 px-equivalent, f131 ~550) and f131 has ~875 px of holes inside: motion blur.
+- Flicker 60–133: Farneback 0.0615 → 0.0593 (Standard) → 0.0569 (Strong); DIS (optimistic)
+  0.0257 → 0.0215 → 0.0173. Worst pairs at the tilt (f131–133).
+- Visual review of `crowd_review.jpg` (f60/115/129/131/133) is pending.
+
 ## Decision
 
 No temporal stabilisation is needed for BiRefNet on this shot. Next checks:
