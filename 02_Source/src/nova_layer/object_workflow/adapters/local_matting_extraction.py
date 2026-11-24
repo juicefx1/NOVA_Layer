@@ -6,6 +6,12 @@ from typing import Any, Protocol
 import numpy as np
 from numpy.typing import NDArray
 
+from nova_layer.object_workflow.adapters.birefnet_matting import (
+    BACKEND_ID as BIREFNET_BACKEND_ID,
+)
+from nova_layer.object_workflow.adapters.birefnet_matting import (
+    BiRefNetMattingBackend,
+)
 from nova_layer.object_workflow.adapters.foreground_estimation import (
     ForegroundEstimationCancelled,
     decontaminate_rgb,
@@ -168,7 +174,9 @@ class LocalMattingExtractionEngine:
             raise ValueError("matting thresholds are unordered")
         if foreground_color not in FOREGROUND_COLOR_POLICIES:
             raise ValueError(f"unsupported foreground_color: {foreground_color!r}")
-        if matting_backend not in {COLOR_AFFINITY_BACKEND_ID, NEURAL_BACKEND_ID}:
+        if matting_backend not in {
+            COLOR_AFFINITY_BACKEND_ID, NEURAL_BACKEND_ID, BIREFNET_BACKEND_ID,
+        }:
             raise ValueError(f"unsupported matting_backend: {matting_backend!r}")
         self.edge_blur_radius = float(edge_blur_radius)
         self.expand_contract_pixels = int(expand_contract_pixels)
@@ -212,6 +220,8 @@ class LocalMattingExtractionEngine:
             return self._backend_cache[backend_id]
         if backend_id == COLOR_AFFINITY_BACKEND_ID:
             backend: MattingBackend = ColorAffinityMattingBackend()
+        elif backend_id == BIREFNET_BACKEND_ID:
+            backend = BiRefNetMattingBackend(session_factory=self._neural_session_factory)
         elif backend_id == NEURAL_BACKEND_ID:
             backend = NeuralMattingBackend(
                 model_path=self.matting_onnx_model_path,

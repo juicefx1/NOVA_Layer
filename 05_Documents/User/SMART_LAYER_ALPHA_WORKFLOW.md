@@ -139,3 +139,35 @@ SAM2는 추적 중 프레임마다 후보 마스크 3개를 만들고 점수가 
 차이는 경계 3~4% 수준이었다(앞 프레임 마스크와 더 이어지는 후보 선택). 비슷한 대상이
 섞이는 샷(GIFT 0140 등)에서의 효과는 아직 측정하지 않았다. 두 설정으로 같은 샷을
 전파한 뒤 `nova-sequence-quality`로 비교하는 것을 권장한다.
+
+### BiRefNet HR 매팅 (알파 모드: "Alpha: BiRefNet HR matting")
+
+BiRefNet(MIT)은 고해상도 이미지에서 머리카락·얇은 경계의 소프트 알파를 추정하는
+모델이다. 원래 트라이맵 없이 화면의 두드러진 대상을 모두 분리하는 모델이므로,
+NOVA는 다음과 같이 대상을 제한한다.
+
+1. 확정된 대상(트라이맵 전경 + 경계 영역) 주변만 여유를 두고 잘라낸다.
+2. 잘라낸 영역을 모델 해상도(1024×1024)로 추론한다.
+3. 결과는 경계 영역에만 쓰이고, 확정 전경/배경은 그대로 유지된다
+   (Matte Edge Settings의 Known regions가 켜진 경우). 옆 사람이 섞여 들어오지 않는다.
+
+모델 준비(한 번만):
+
+```bash
+git clone https://github.com/ZhengPeng7/BiRefNet ~/src/BiRefNet
+python 02_Source/tools/prepare_birefnet_onnx.py \
+  --birefnet-repo ~/src/BiRefNet --source-revision "$(git -C ~/src/BiRefNet rev-parse HEAD)" \
+  --weights 03_AI/models/birefnet/BiRefNet_lite-matting-epoch_110.pth \
+  --output ~/.nova_layer/models/matting/birefnet_lite_matting_1024.onnx
+```
+
+또는 `NOVA_BIREFNET_ONNX_MODEL`에 ONNX 경로를 지정한다. 변환 도구는 PyTorch 원본과
+ONNX 출력을 비교해 오차가 0.01을 넘으면 실패한다(2026-11-24 lite 변환: 최대 1.8e-5).
+`[ai]` 의존성(torch)과 BiRefNet 저장소의 requirements(timm, einops, kornia)가 필요하다.
+
+- 렌더 기록 알고리즘: `birefnet_crop_matting_v1`, 모델 지문이 함께 저장된다.
+- 속도: lite 모델, CPU 기준 프레임당 약 5~6초(검증 VM). Mac에서는 별도로 측정한다.
+- 가장자리 색 제거(Edge colour)와 함께 쓰면 경계 halo까지 정리된다.
+- 첫 실측(07_Build first-shot 프레임 2): 색상 매팅보다 반투명 픽셀이 적게(2,818 대 10,555)
+  나와 경계가 더 또렷했다. 품질 우열은 아직 육안 검토 전이다
+  (`06_Test/reports/birefnet_trial/birefnet_vs_color_frame2.png`).

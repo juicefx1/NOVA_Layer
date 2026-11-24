@@ -1745,12 +1745,15 @@ class WorkspaceWindow(QMainWindow):
         self.alpha_extraction_mode.addItem("Alpha: Mask refine", "mask_refine")
         self.alpha_extraction_mode.addItem("Alpha: Color matting", "color_affinity")
         self.alpha_extraction_mode.addItem("Alpha: Neural matting", "neural_onnx")
+        self.alpha_extraction_mode.addItem("Alpha: BiRefNet HR matting", "birefnet_onnx")
         self.alpha_extraction_mode.setCurrentIndex(
             self.alpha_extraction_mode.findData(self.controller.alpha_extraction_mode)
         )
         self.alpha_extraction_mode.setToolTip(
             "Mask refine preserves the mask. Color matting estimates soft edges from RGB. "
             "Neural matting requires a configured ONNX model. "
+            "BiRefNet HR matting refines hair and fine edges around the confirmed object "
+            "(requires the BiRefNet ONNX model). "
             "Choose a mode, preview, then Process Clip and Export."
         )
         self.alpha_extraction_mode.currentIndexChanged.connect(self._alpha_extraction_changed)

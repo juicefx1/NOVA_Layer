@@ -271,7 +271,7 @@ class ExtractionPreview(DomainModel):
     created_at: datetime = Field(default_factory=utc_now)
 
 
-AlphaExtractionMode = Literal["mask_refine", "color_affinity", "neural_onnx"]
+AlphaExtractionMode = Literal["mask_refine", "color_affinity", "neural_onnx", "birefnet_onnx"]
 
 
 class AlphaExtractionRecipe(DomainModel):

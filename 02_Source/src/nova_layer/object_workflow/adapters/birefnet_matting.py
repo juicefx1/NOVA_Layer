@@ -1,0 +1,257 @@
+"""BiRefNet high-resolution matting as a trimap-constrained NOVA matting backend.
+
+BiRefNet (Zheng et al., CAAI AIR 2024; MIT) predicts a soft alpha for the salient
+foreground of an image without a trimap. NOVA already knows which object the artist
+confirmed, so the backend:
+
+1. crops the frame around the confirmed object (trimap foreground + unknown band)
+   with context, so the target dominates what the model sees;
+2. runs the model at its native square resolution on that crop;
+3. returns the alpha; the extraction engine keeps trimap-known regions, so other
+   salient objects outside the confirmed object's edge band cannot leak in.
+
+The ONNX model is produced by ``tools/prepare_birefnet_onnx.py`` (input ``image``
+[1,3,S,S] ImageNet-normalised RGB, output ``alpha`` [1,1,S,S] in 0..1).
+"""
+
+from __future__ import annotations
+
+import os
+import time
+from collections.abc import Callable, Mapping
+from pathlib import Path
+from threading import RLock
+from typing import Any
+
+import numpy as np
+from numpy.typing import NDArray
+from PIL import Image
+
+from nova_layer.object_workflow.adapters.neural_matting import (
+    MattingBackendError,
+    MattingCancelled,
+    OnnxInferenceSession,
+    create_onnx_session,
+    model_fingerprint,
+    onnx_runtime_available,
+)
+from nova_layer.object_workflow.adapters.trimap import TRIMAP_BACKGROUND, Trimap
+
+BACKEND_ID = "birefnet_onnx"
+ALGORITHM_NAME = "birefnet_crop_matting_v1"
+ENV_BIREFNET_ONNX_MODEL = "NOVA_BIREFNET_ONNX_MODEL"
+MODEL_FILENAME = "birefnet_lite_matting_1024.onnx"
+IMAGENET_MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32)
+IMAGENET_STD = np.array([0.229, 0.224, 0.225], dtype=np.float32)
+MIN_CONTEXT_PIXELS = 32
+CONTEXT_FRACTION = 0.15
+CancelChecker = Callable[[], bool]
+
+
+def _application_candidates() -> list[Path]:
+    return [Path.home() / ".nova_layer" / "models" / "matting" / MODEL_FILENAME]
+
+
+def resolve_birefnet_model(
+    *,
+    explicit: str | Path | None = None,
+    environ: Mapping[str, str] | None = None,
+) -> Path | None:
+    """Explicit path → NOVA_BIREFNET_ONNX_MODEL → ~/.nova_layer/models/matting/."""
+    env = environ if environ is not None else os.environ
+    if explicit is not None and str(explicit).strip():
+        candidate = Path(str(explicit)).expanduser()
+        return candidate.resolve() if candidate.is_file() else None
+    env_path = env.get(ENV_BIREFNET_ONNX_MODEL, "").strip()
+    if env_path:
+        candidate = Path(env_path).expanduser()
+        return candidate.resolve() if candidate.is_file() else None
+    for candidate in _application_candidates():
+        if candidate.is_file():
+            return candidate.resolve()
+    return None
+
+
+def probe_birefnet_availability(
+    *,
+    model_path: str | Path | None = None,
+    environ: Mapping[str, str] | None = None,
+) -> tuple[str, str]:
+    if not onnx_runtime_available():
+        return "unavailable", "DEPENDENCY_MISSING: onnxruntime is not installed"
+    resolved = resolve_birefnet_model(explicit=model_path, environ=environ)
+    if resolved is None:
+        return (
+            "unavailable",
+            "MODEL_MISSING: no BiRefNet ONNX model configured "
+            f"(set {ENV_BIREFNET_ONNX_MODEL} or place {MODEL_FILENAME} under "
+            "~/.nova_layer/models/matting; create it with tools/prepare_birefnet_onnx.py)",
+        )
+    if resolved.suffix.lower() != ".onnx" or resolved.stat().st_size < 16:
+        return "unavailable", "MODEL_INVALID: expected a non-empty .onnx file"
+    return "available", f"BiRefNet matting ready ({resolved.name})"
+
+
+def crop_box(
+    labels: NDArray[np.uint8], *, context_fraction: float = CONTEXT_FRACTION
+) -> tuple[int, int, int, int] | None:
+    """(y0, x0, y1, x1) around the non-background trimap region plus context."""
+    ys, xs = np.nonzero(labels != TRIMAP_BACKGROUND)
+    if ys.size == 0:
+        return None
+    height, width = labels.shape
+    top, bottom = int(ys.min()), int(ys.max()) + 1
+    left, right = int(xs.min()), int(xs.max()) + 1
+    margin = max(MIN_CONTEXT_PIXELS, int(round(context_fraction * max(bottom - top, right - left))))
+    return (
+        max(0, top - margin), max(0, left - margin),
+        min(height, bottom + margin), min(width, right + margin),
+    )
+
+
+def _model_size(session: OnnxInferenceSession) -> tuple[int, int]:
+    inputs = list(session.get_inputs())
+    shape = list(getattr(inputs[0], "shape", [])) if inputs else []
+    if len(shape) != 4 or not all(isinstance(v, int) and v > 0 for v in shape[2:]):
+        raise MattingBackendError("MODEL_INVALID", "BiRefNet model needs a fixed NCHW input")
+    if shape[1] != 3:
+        raise MattingBackendError("MODEL_INVALID", "BiRefNet model expects 3 RGB channels")
+    return int(shape[2]), int(shape[3])
+
+
+class BiRefNetMattingBackend:
+    """MattingBackend running BiRefNet on a crop around the confirmed object."""
+
+    backend_id = BACKEND_ID
+    algorithm_name = ALGORITHM_NAME
+
+    def __init__(
+        self,
+        *,
+        model_path: str | Path | None = None,
+        session_factory: Callable[[Path], OnnxInferenceSession] | None = None,
+        environ: Mapping[str, str] | None = None,
+    ) -> None:
+        self._configured_model = model_path
+        self._session_factory = session_factory or create_onnx_session
+        self._environ = environ
+        self._lock = RLock()
+        self._session: OnnxInferenceSession | None = None
+        self._resolved_model: Path | None = None
+        self._fingerprint: str | None = None
+        self.last_run_metadata: dict[str, Any] = {}
+
+    def ensure_session(self) -> OnnxInferenceSession:
+        with self._lock:
+            if self._session is not None:
+                return self._session
+            resolved = resolve_birefnet_model(
+                explicit=self._configured_model, environ=self._environ
+            )
+            if resolved is None:
+                raise MattingBackendError("MODEL_MISSING", "no BiRefNet ONNX model available")
+            try:
+                fingerprint = model_fingerprint(resolved)
+                session = self._session_factory(resolved)
+            except MattingBackendError:
+                raise
+            except Exception as exc:  # noqa: BLE001
+                raise MattingBackendError("BACKEND_UNAVAILABLE", str(exc)) from exc
+            _model_size(session)
+            self._session, self._resolved_model, self._fingerprint = (
+                session, resolved, fingerprint,
+            )
+            return session
+
+    def shutdown(self) -> None:
+        with self._lock:
+            self._session = None
+
+    def estimate_alpha(
+        self,
+        *,
+        source_rgb: NDArray[np.uint8],
+        trimap: Trimap,
+        should_cancel: CancelChecker,
+    ) -> NDArray[np.float32]:
+        height, width, channels = source_rgb.shape
+        if channels != 3:
+            raise MattingBackendError("MODEL_INVALID", "source_rgb must be HxWx3")
+        if should_cancel():
+            raise MattingCancelled()
+        started = time.perf_counter()
+        session = self.ensure_session()
+        model_h, model_w = _model_size(session)
+        labels = trimap.as_array()
+        alpha = np.zeros((height, width), dtype=np.float32)
+        box = crop_box(labels)
+        if box is None:
+            self._record(started, None, (model_w, model_h), width, height)
+            return alpha
+        y0, x0, y1, x1 = box
+        crop = Image.fromarray(np.ascontiguousarray(source_rgb[y0:y1, x0:x1]))
+        resized = np.asarray(
+            crop.resize((model_w, model_h), Image.Resampling.BILINEAR), dtype=np.float32
+        ) / 255.0
+        tensor = ((resized - IMAGENET_MEAN) / IMAGENET_STD).transpose(2, 0, 1)[None]
+        input_name = str(session.get_inputs()[0].name)
+        if should_cancel():
+            raise MattingCancelled()
+        try:
+            outputs = session.run(None, {input_name: tensor.astype(np.float32)})
+        except Exception as exc:  # noqa: BLE001
+            raise MattingBackendError("INFERENCE_FAILED", str(exc)) from exc
+        if should_cancel():
+            raise MattingCancelled()
+        raw = np.asarray(outputs[0], dtype=np.float32).reshape(-1, model_h, model_w)[-1]
+        if not np.isfinite(raw).all():
+            raise MattingBackendError("INFERENCE_FAILED", "Model alpha must be finite")
+        if raw.min() < -1e-3 or raw.max() > 1.0 + 1e-3:
+            raw = 1.0 / (1.0 + np.exp(-raw))  # logits from a model exported without sigmoid
+        crop_alpha = np.asarray(
+            Image.fromarray(np.clip(raw, 0.0, 1.0)).resize(
+                (x1 - x0, y1 - y0), Image.Resampling.BILINEAR
+            ),
+            dtype=np.float32,
+        )
+        alpha[y0:y1, x0:x1] = np.clip(crop_alpha, 0.0, 1.0)
+        self._record(started, box, (model_w, model_h), width, height)
+        return alpha
+
+    def _record(
+        self,
+        started: float,
+        box: tuple[int, int, int, int] | None,
+        model_size: tuple[int, int],
+        width: int,
+        height: int,
+    ) -> None:
+        crop: list[int] | None = None
+        scale: float | None = None
+        if box is not None:
+            y0, x0, y1, x1 = box
+            crop = [x0, y0, x1 - x0, y1 - y0]
+            scale = round(min(model_size[0] / crop[2], model_size[1] / crop[3]), 6)
+        self.last_run_metadata = {
+            "backend_id": self.backend_id,
+            "runtime": "onnxruntime",
+            "execution_provider": _provider(self._session),
+            "model_fingerprint": self._fingerprint,
+            "model_name": None if self._resolved_model is None else self._resolved_model.name,
+            "inference_resolution": [model_size[0], model_size[1]],
+            "source_resolution": [width, height],
+            "crop": crop,
+            "crop_to_model_scale": scale,
+            "inference_ms": round((time.perf_counter() - started) * 1000.0, 3),
+            "resized_for_inference": True,
+        }
+
+def _provider(session: OnnxInferenceSession | None) -> str:
+    get_providers = getattr(session, "get_providers", None)
+    if callable(get_providers):
+        try:
+            providers = list(get_providers())
+            return str(providers[0]) if providers else "unknown"
+        except Exception:  # noqa: BLE001
+            return "unknown"
+    return "unknown"

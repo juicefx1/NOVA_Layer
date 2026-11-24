@@ -9,12 +9,13 @@ from numpy.typing import NDArray
 
 from nova_layer.domain.models import AlphaExtractionMode as AlphaExtractionMode
 from nova_layer.domain.models import AlphaExtractionRecipe, AlphaExtractionRecord
+from nova_layer.object_workflow.adapters.birefnet_matting import probe_birefnet_availability
 from nova_layer.object_workflow.adapters.local_matting_extraction import (
     LocalMattingExtractionEngine,
 )
 from nova_layer.object_workflow.adapters.neural_matting import probe_neural_matting_availability
 
-ALPHA_EXTRACTION_MODES = ("mask_refine", "color_affinity", "neural_onnx")
+ALPHA_EXTRACTION_MODES = ("mask_refine", "color_affinity", "neural_onnx", "birefnet_onnx")
 
 
 def recipe_options(recipe: AlphaExtractionRecipe) -> dict[str, Any]:
@@ -52,6 +53,9 @@ def matting_availability(mode: AlphaExtractionMode) -> tuple[bool, str]:
         return True, "Statistical RGB color matting with adaptive edge smoothing; preserves known foreground/background."
     if mode == "neural_onnx":
         status, message = probe_neural_matting_availability()
+        return status == "available", message
+    if mode == "birefnet_onnx":
+        status, message = probe_birefnet_availability()
         return status == "available", message
     raise ValueError(f"Not a matting mode: {mode}")
 
