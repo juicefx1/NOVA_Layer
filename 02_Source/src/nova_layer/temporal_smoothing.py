@@ -45,7 +45,7 @@ from nova_layer.temporal_stability import (
 ALGORITHM_ID = "motion_compensated_alpha_smoothing_v1"
 DEFAULT_STRENGTH = 0.5
 DEFAULT_TAU = 0.12
-WEIGHT_BLUR_RADIUS = 4  # px; spatially smooths the gate so blending has no patch edges
+WEIGHT_BLUR_RADIUS = 4  # px; smooths the reliability gate so blending has no patch edges
 
 
 @dataclass(frozen=True)
@@ -74,10 +74,13 @@ def neighbour_weight(
     round_trip = flow_curr_to_other + warp(flow_other_to_curr, flow_curr_to_other)
     fb_error = np.hypot(round_trip[..., 0], round_trip[..., 1]) / FB_TOLERANCE
     photo_error = np.abs(warped_luma - luma_curr) / PHOTO_TOLERANCE
-    # Soft gates: hard thresholds leave visible patch boundaries in the blended matte.
-    reliability = np.exp(-np.square(fb_error) - np.square(photo_error))
+    # Soft, spatially smoothed reliability: hard thresholds leave visible patch
+    # boundaries in the blended matte. Similarity stays per pixel: blurring it would let
+    # weight leak across hard edges and move them.
+    reliability = box_blur(np.exp(-np.square(fb_error) - np.square(photo_error)),
+                           WEIGHT_BLUR_RADIUS)
     similarity = np.exp(-np.square((warped_alpha - alpha_curr) / tau))
-    weight = box_blur(reliability * similarity, WEIGHT_BLUR_RADIUS)
+    weight = reliability * similarity
     return warped_alpha, (strength * weight).astype(np.float32)
 
 

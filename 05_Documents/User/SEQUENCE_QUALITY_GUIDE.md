@@ -177,17 +177,21 @@ Measured (2026-11-25):
 
 | Test | Input | Default 0.5/0.12 | Strong 0.8/0.3 |
 |---|---:|---:|---:|
-| Ground truth: real hair matte, known motion, no flicker (edge MAE) | 0 | 0.0006 | 0.0007 |
-| Ground truth, flicker σ 0.05 (edge MAE) | 0.0233 | 0.0152 | 0.0136 |
-| Ground truth, flicker σ 0.10 (edge MAE) | 0.0467 | 0.0334 | 0.0276 |
-| Hair plate, flicker measured with DIS (same flow; optimistic) | 0.0622 | 0.0510 | 0.0403 |
-| Hair plate, flicker measured with Farneback (independent) | 0.1428 | 0.1398 | 0.1369 |
+| Ground truth: real hair matte, known motion, no flicker (edge MAE) | 0 | 0.0005 | 0.0007 |
+| Ground truth, flicker σ 0.05 (edge MAE) | 0.0233 | 0.0163 | 0.0137 |
+| Ground truth, flicker σ 0.10 (edge MAE) | 0.0467 | 0.0386 | 0.0288 |
+| First-shot, slow, measured with Farneback (independent, 98% reliable) | 0.0111 | — | 0.0091 |
+| Hair plate, measured with DIS (same flow as the smoother; optimistic) | 0.0622 | — | 0.0414 |
+| Hair plate, measured with Farneback (independent) | 0.1428 | — | 0.1372 |
 
 The ground-truth test moves a real plate and BiRefNet matte by a known rotation and
-translation and adds edge flicker: smoothing removes 35–41% of the error (strong
-setting) and adds almost nothing when there is no flicker. On the real hair plate the
-independent Farneback check moves only 2–4%, because Farneback is too inaccurate on
-fast hair to resolve the difference (its own floor is far above the DIS result); treat
-the real-plate improvement as likely but not independently proven. No ghosting was seen
-on moving strands (`06_Test/reports/birefnet_trial/hair_plate/smoothing_ghost_check.png`).
+translation and adds edge flicker: the strong setting removes 38–41% of the error and
+adds almost nothing when there is no flicker. On the slow first shot the independent
+check shows 18% less flicker (strong changes 1.45% → 1.04%). On the fast hair plate
+Farneback is too inaccurate to resolve the difference (its own floor is far above the
+DIS result), so the hair improvement is likely but not independently proven. No
+ghosting or patch edges were seen on moving strands
+(`06_Test/reports/birefnet_trial/hair_plate/smoothing_ghost_check.png`), and hard edges
+cannot move: the similarity gate is applied per pixel, so each output stays within about
+0.11 of the per-frame alpha.
 Always review moving edges in the comp before delivering a smoothed matte.

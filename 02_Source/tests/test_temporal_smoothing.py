@@ -112,3 +112,16 @@ def test_invalid_settings_are_rejected(tmp_path: Path) -> None:
         smooth_directories(source, alpha_dir, tmp_path / "o", flow=zero_flow, strength=1.5)
     with pytest.raises(TemporalStabilityError):
         smooth_directories(source, alpha_dir, tmp_path / "o", flow=zero_flow, tau=0)
+
+
+def test_hard_edge_is_not_moved_by_neighbouring_weight() -> None:
+    """A half-pixel misaligned hard edge must not leak weight across the edge."""
+    luma = np.full((12, 12), 0.5, np.float32)
+    curr = np.zeros((12, 12), np.float32)
+    curr[:, 6:] = 1.0
+    other = np.zeros((12, 12), np.float32)
+    other[:, 5:] = 1.0  # edge one pixel to the left in the neighbour
+    flow = np.zeros((12, 12, 2), np.float32)
+    warped, weight = neighbour_weight(curr, luma, other, luma, flow, flow, strength=0.8, tau=0.3)
+    out = smooth_frame(curr, [(warped, weight)])
+    assert out[:, 5].max() < 0.01

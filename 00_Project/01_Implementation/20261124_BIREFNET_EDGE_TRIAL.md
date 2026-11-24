@@ -133,6 +133,12 @@ previous/next alpha into each frame, gated by flow reliability and alpha similar
   smoother); Farneback-measured 0.143 → 0.137. Farneback's floor on this footage is too
   high to confirm the gain independently.
 - No ghosting on moving strands (frames 193–195 crops).
+- Second bug found on the slow first shot: blurring the *whole* weight (including the
+  alpha-similarity gate) leaked weight across hard 0→1 edges and moved them (up to
+  0.55 alpha on 59 pixels). Fixed by blurring only the flow-reliability gate; maximum
+  per-pixel change is now 0.11. After the fix: first shot Farneback flicker 0.0111 →
+  0.0091 (independent, 98% reliable flow); hair DIS 0.062 → 0.041, Farneback
+  0.143 → 0.137; ground truth σ 0.05: 0.0233 → 0.0137, σ 0.10: 0.0467 → 0.0288.
 
 Status: standalone post-process tool; not wired into renders until checked on more
 shots and in comp.
