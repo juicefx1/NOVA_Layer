@@ -17,6 +17,7 @@ from PySide6.QtCore import qVersion
 
 from nova_layer.adapters.persistence.json_store import JsonProjectStore
 from nova_layer.app.capability_selection import (
+    sam2_model_label,
     select_interactive_segmentation,
     select_skeleton_detection,
     select_temporal_propagation,
@@ -164,12 +165,12 @@ class StartupDiagnostics:
 
     def _segmentation_check(self) -> DiagnosticCheck:
         selection = select_interactive_segmentation()
-        if selection.mode == "sam2_mps":
+        if selection.mode.startswith("sam2_"):
             return DiagnosticCheck(
                 name="Interactive Segmentation",
                 status=DiagnosticStatus.PASS,
                 message=selection.message,
-                version="SAM 2.1 Tiny",
+                version=sam2_model_label(selection.checkpoint),
             )
         return DiagnosticCheck(
             name="Interactive Segmentation",
@@ -180,12 +181,12 @@ class StartupDiagnostics:
 
     def _propagation_check(self) -> DiagnosticCheck:
         selection = select_temporal_propagation()
-        if selection.mode == "sam2_video_mps":
+        if selection.mode.startswith("sam2_video_"):
             return DiagnosticCheck(
                 name="Temporal Propagation",
                 status=DiagnosticStatus.PASS,
                 message=selection.message,
-                version="SAM 2.1 Tiny",
+                version=sam2_model_label(selection.checkpoint),
             )
         return DiagnosticCheck(
             name="Temporal Propagation",

@@ -16,6 +16,11 @@ from nova_layer.adapters.capabilities.motion_selection import (
     SELECTION_ID,
     MotionAwareSelector,
 )
+from nova_layer.adapters.capabilities.torch_device import (
+    bf16_enabled,
+    inference_context,
+    offload_to_cpu,
+)
 from nova_layer.app.temporal_confidence import evaluate_temporal_confidence
 from nova_layer.domain.models import CapabilityProvenance
 from nova_layer.ports.capabilities import PropagationResult, VideoFrame
@@ -42,6 +47,8 @@ class Sam2VideoUnavailableError(RuntimeError):
 
 class _Tensor(Protocol):
     def cpu(self) -> _Tensor: ...
+
+    def float(self) -> _Tensor: ...
 
     def numpy(self) -> NDArray[np.float32]: ...
 
@@ -88,6 +95,7 @@ class Sam2VideoPropagationCapability:
         self.model_config = model_config
         self.device = device
         self.apply_postprocessing = bool(apply_postprocessing)
+        self.offload_to_cpu = offload_to_cpu(device)
         self._predictor = predictor
 
     @property
@@ -103,8 +111,9 @@ class Sam2VideoPropagationCapability:
             model_identifier=self.checkpoint.stem,
             device=self.device,
             settings={
-                "video_frames_cpu_offload": True,
-                "state_cpu_offload": True,
+                "video_frames_cpu_offload": self.offload_to_cpu,
+                "state_cpu_offload": self.offload_to_cpu,
+                "cuda_bf16_autocast": bf16_enabled(self.device),
                 "model_postprocessing": self.apply_postprocessing,
                 "tracking_selection": (
                     SELECTION_ID if self.tracking_selection == "motion_aware"
@@ -188,7 +197,9 @@ class Sam2VideoPropagationCapability:
             raise ValueError("Every correction mask must match the video frame dimensions.")
 
         predictor = self._load_predictor()
-        with TemporaryDirectory(prefix="nova_sam2_frames_") as directory:
+        with TemporaryDirectory(prefix="nova_sam2_frames_") as directory, inference_context(
+            self.device
+        ):
             frame_directory = Path(directory)
             for index, frame in enumerate(ordered):
                 Image.fromarray(frame.image, mode="RGB").save(
@@ -196,8 +207,8 @@ class Sam2VideoPropagationCapability:
                 )
             state = predictor.init_state(
                 str(frame_directory),
-                offload_video_to_cpu=True,
-                offload_state_to_cpu=True,
+                offload_video_to_cpu=self.offload_to_cpu,
+                offload_state_to_cpu=self.offload_to_cpu,
                 async_loading_frames=False,
             )
             master_index = frame_numbers.index(master_frame)
@@ -302,7 +313,9 @@ class Sam2VideoPropagationCapability:
                 if local_index in conditioning:
                     # Artist-confirmed masks re-anchor the motion prior before the next frame.
                     selector.reanchor(conditioning[local_index])
-            logits = np.asarray(mask_logits.cpu().numpy()[0]).squeeze()
+            # bfloat16 (CUDA autocast) tensors cannot convert to NumPy directly.
+            tensor = mask_logits.float() if hasattr(mask_logits, "float") else mask_logits
+            logits = np.asarray(tensor.cpu().numpy()[0], dtype=np.float32).squeeze()
             mask_bool = np.asarray(logits > 0, dtype=np.bool_)
             confidence = evaluate_temporal_confidence(logits, reference_mask, previous_mask)
             previous_mask = mask_bool

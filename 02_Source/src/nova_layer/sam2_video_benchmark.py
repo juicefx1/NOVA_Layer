@@ -11,7 +11,11 @@ import numpy as np
 from numpy.typing import NDArray
 
 from nova_layer.adapters.capabilities.sam2_video import Sam2VideoPropagationCapability
-from nova_layer.app.capability_selection import default_checkpoint
+from nova_layer.app.capability_selection import (
+    default_checkpoint,
+    sam2_model_config_for_checkpoint,
+    sam2_model_label,
+)
 from nova_layer.ports.capabilities import VideoFrame
 
 
@@ -92,8 +96,20 @@ def intersection_over_union(prediction: NDArray[np.uint8], truth: NDArray[np.uin
     return float(np.logical_and(predicted, expected).sum() / union)
 
 
-def run_benchmark(checkpoint: Path) -> list[ScenarioResult]:
-    adapter = Sam2VideoPropagationCapability(checkpoint, device="mps")
+def benchmark_device() -> str:
+    """Accelerator for the benchmark: NOVA_TORCH_DEVICE, else CUDA, then MPS, then CPU."""
+    import torch
+
+    from nova_layer.adapters.capabilities.torch_device import resolve_torch_device
+
+    device = resolve_torch_device(torch)
+    return device.name if device else "cpu"
+
+
+def run_benchmark(checkpoint: Path, device: str = "mps") -> list[ScenarioResult]:
+    adapter = Sam2VideoPropagationCapability(
+        checkpoint, model_config=sam2_model_config_for_checkpoint(checkpoint), device=device
+    )
     results: list[ScenarioResult] = []
     for name in (
         "translation",
@@ -136,7 +152,13 @@ def run_benchmark(checkpoint: Path) -> list[ScenarioResult]:
     return results
 
 
-def write_reports(results: list[ScenarioResult], output_dir: Path) -> tuple[Path, Path]:
+def write_reports(
+    results: list[ScenarioResult],
+    output_dir: Path,
+    *,
+    model: str = "SAM 2.1 Tiny",
+    device: str = "mps",
+) -> tuple[Path, Path]:
     generated_at = datetime.now(UTC).isoformat()
     output_dir.mkdir(parents=True, exist_ok=True)
     json_path = output_dir / "sam2_video_scenario_benchmark_latest.json"
@@ -144,8 +166,8 @@ def write_reports(results: list[ScenarioResult], output_dir: Path) -> tuple[Path
     payload = {
         "suite": "NOVA Layer SAM 2.1 Video Scenario Benchmark",
         "generated_at": generated_at,
-        "model": "SAM 2.1 Hiera Tiny",
-        "device": "mps",
+        "model": model,
+        "device": device,
         "pass_threshold_iou": 0.80,
         "results": [asdict(result) for result in results],
     }
@@ -155,7 +177,7 @@ def write_reports(results: list[ScenarioResult], output_dir: Path) -> tuple[Path
         "",
         f"Generated: {generated_at}",
         "",
-        "Model: SAM 2.1 Hiera Tiny  ",
+        f"Model: {model} on {device}  ",
         "Device: Apple MPS  ",
         "Review threshold: minimum endpoint IoU 0.80",
         "",
@@ -183,15 +205,19 @@ def write_reports(results: list[ScenarioResult], output_dir: Path) -> tuple[Path
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Benchmark SAM 2.1 video tracking scenarios.")
-    parser.add_argument("--checkpoint", type=Path, default=default_checkpoint())
+    parser.add_argument("--checkpoint", type=Path, default=None)
     parser.add_argument(
         "--output",
         type=Path,
         default=Path(__file__).resolve().parents[3] / "06_Test" / "reports",
     )
     args = parser.parse_args()
-    results = run_benchmark(args.checkpoint)
-    json_path, markdown_path = write_reports(results, args.output)
+    device = benchmark_device()
+    checkpoint = args.checkpoint or default_checkpoint(device)
+    results = run_benchmark(checkpoint, device)
+    json_path, markdown_path = write_reports(
+        results, args.output, model=sam2_model_label(checkpoint), device=device
+    )
     print(json_path)
     print(markdown_path)
     return 0 if all(item.status == "passed" for item in results) else 1

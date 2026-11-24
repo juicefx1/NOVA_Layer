@@ -11,6 +11,7 @@ from typing import Protocol, cast
 import numpy as np
 from numpy.typing import NDArray
 
+from nova_layer.adapters.capabilities.torch_device import inference_context
 from nova_layer.domain.models import BoundingRegion, CapabilityProvenance, GuidancePoint
 from nova_layer.ports.capabilities import (
     SegmentationCandidate,
@@ -161,15 +162,16 @@ class Sam2ImageSegmentationCapability:
         with self._lock:
             predictor = self._load_predictor()
             embedding_cache_hit = image_key == self._image_key
-            if not embedding_cache_hit:
-                predictor.set_image(image)
-                self._image_key = image_key
-            prediction = predictor.predict(
-                point_coords=point_coords,
-                point_labels=point_labels,
-                box=box,
-                multimask_output=True,
-            )
+            with inference_context(self.device):
+                if not embedding_cache_hit:
+                    predictor.set_image(image)
+                    self._image_key = image_key
+                prediction = predictor.predict(
+                    point_coords=point_coords,
+                    point_labels=point_labels,
+                    box=box,
+                    multimask_output=True,
+                )
         try:
             raw_masks, raw_scores, _ = prediction
         except (TypeError, ValueError) as exc:

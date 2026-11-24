@@ -25,6 +25,11 @@ from nova_layer.adapters.capabilities.mock import (
 )
 from nova_layer.adapters.capabilities.sam2_image import Sam2ImageSegmentationCapability
 from nova_layer.adapters.capabilities.sam2_video import Sam2VideoPropagationCapability
+from nova_layer.adapters.capabilities.torch_device import (
+    TorchDevice,
+    TorchDeviceError,
+    resolve_torch_device,
+)
 from nova_layer.adapters.capabilities.validated_skeleton import (
     ValidatedSkeletonTrackingCapability,
 )
@@ -215,14 +220,82 @@ def select_skeleton_tracking() -> SkeletonTrackingSelection:
     )
 
 
-def default_checkpoint() -> Path:
-    project_root = Path(__file__).resolve().parents[4]
+_CHECKPOINT_PREFERENCE = ("large", "base_plus", "small", "tiny")
+
+
+def _models_dir() -> Path:
+    return Path(__file__).resolve().parents[4] / "03_AI" / "models"
+
+
+def default_checkpoint(device: str | None = None) -> Path:
+    """SAM 2.1 checkpoint: ``NOVA_SAM2_CHECKPOINT``, else a platform default.
+
+    On CUDA the largest installed SAM 2.1 checkpoint is used (an NVIDIA GPU runs Large
+    interactively); elsewhere Tiny, which stays responsive on Apple MPS.
+    """
     configured = os.environ.get("NOVA_SAM2_CHECKPOINT")
-    return (
-        Path(configured).expanduser()
-        if configured
-        else project_root / "03_AI" / "models" / "sam2.1_hiera_tiny.pt"
-    )
+    if configured:
+        return Path(configured).expanduser()
+    models = _models_dir()
+    if device == "cuda":
+        for size in _CHECKPOINT_PREFERENCE:
+            candidate = models / f"sam2.1_hiera_{size}.pt"
+            if candidate.is_file():
+                return candidate
+    return models / "sam2.1_hiera_tiny.pt"
+
+
+@dataclass(frozen=True, slots=True)
+class _Sam2Runtime:
+    checkpoint: Path
+    model_config: str | None
+    device: TorchDevice | None
+    problems: tuple[str, ...]
+
+    @property
+    def ready(self) -> bool:
+        return not self.problems
+
+
+def _sam2_runtime() -> _Sam2Runtime:
+    problems: list[str] = []
+    device: TorchDevice | None = None
+    sam2_available = False
+    device_error = False
+    try:
+        torch = importlib.import_module("torch")
+        sam2_available = importlib.util.find_spec("sam2") is not None
+        device = resolve_torch_device(torch)
+    except TorchDeviceError as exc:
+        problems.append(str(exc))
+        device_error = True
+    except Exception:
+        sam2_available = False
+    checkpoint = default_checkpoint(device.name if device else None)
+    model_config = None
+    if not checkpoint.is_file():
+        problems.append("checkpoint")
+    else:
+        try:
+            model_config = sam2_model_config_for_checkpoint(checkpoint)
+        except ValueError as exc:
+            problems.append(str(exc))
+    if not sam2_available:
+        problems.append("SAM-2 package")
+    if device is None and not device_error:
+        problems.append(
+            "GPU access (NVIDIA CUDA or Apple MPS; NOVA_TORCH_DEVICE=cpu forces CPU)"
+        )
+    return _Sam2Runtime(checkpoint, model_config, device, tuple(problems))
+
+
+def sam2_model_label(checkpoint: Path | None) -> str:
+    if checkpoint is None:
+        return "SAM 2.1"
+    stem = checkpoint.stem.lower()
+    if not stem.startswith("sam2.1_hiera_"):
+        return checkpoint.stem
+    return "SAM 2.1 " + stem.removeprefix("sam2.1_hiera_").replace("_", " ").title()
 
 
 _SAM2_1_CONFIGS = {
@@ -257,49 +330,27 @@ def select_interactive_segmentation() -> SegmentationSelection:
             message="Mock Mode explicitly selected by NOVA_AI_MODE.",
         )
 
-    checkpoint = default_checkpoint()
-    model_config = None
-    config_error = None
-    if checkpoint.is_file():
-        try:
-            model_config = sam2_model_config_for_checkpoint(checkpoint)
-        except ValueError as exc:
-            config_error = str(exc)
-    try:
-        torch = importlib.import_module("torch")
-        mps_available = bool(torch.backends.mps.is_available())
-        sam2_available = importlib.util.find_spec("sam2") is not None
-    except Exception:
-        mps_available = False
-        sam2_available = False
-
-    if checkpoint.is_file() and model_config and sam2_available and mps_available:
+    runtime = _sam2_runtime()
+    if runtime.ready and runtime.device is not None and runtime.model_config:
         return SegmentationSelection(
             capability=Sam2ImageSegmentationCapability(
-                checkpoint, model_config=model_config, device="mps"
+                runtime.checkpoint, model_config=runtime.model_config, device=runtime.device.name
             ),
-            mode="sam2_mps",
-            message=f"SAM 2.1 ready on Apple MPS ({checkpoint.name}).",
-            checkpoint=checkpoint,
+            mode=f"sam2_{runtime.device.name}",
+            message=(
+                f"{sam2_model_label(runtime.checkpoint)} ready on {runtime.device.label} "
+                f"({runtime.checkpoint.name})."
+            ),
+            checkpoint=runtime.checkpoint,
         )
-
-    missing = []
-    if not checkpoint.is_file():
-        missing.append("checkpoint")
-    if not sam2_available:
-        missing.append("SAM-2 package")
-    if not mps_available:
-        missing.append("MPS access")
-    if config_error:
-        missing.append(config_error)
-    reason = ", ".join(missing) or "runtime compatibility"
+    reason = ", ".join(runtime.problems) or "runtime compatibility"
     if requested_mode == "sam2":
         raise RuntimeError(f"SAM 2 was explicitly requested but is not ready: {reason}.")
     return SegmentationSelection(
         capability=MockSegmentationCapability(),
         mode="mock",
         message=f"Mock Mode active; unavailable: {reason}.",
-        checkpoint=checkpoint,
+        checkpoint=runtime.checkpoint,
     )
 
 
@@ -312,43 +363,28 @@ def select_temporal_propagation() -> PropagationSelection:
             message="Mock Mode explicitly selected by NOVA_AI_MODE.",
         )
 
-    checkpoint = default_checkpoint()
-    model_config = None
-    config_error = None
-    if checkpoint.is_file():
-        try:
-            model_config = sam2_model_config_for_checkpoint(checkpoint)
-        except ValueError as exc:
-            config_error = str(exc)
-    try:
-        torch = importlib.import_module("torch")
-        mps_available = bool(torch.backends.mps.is_available())
-        sam2_available = importlib.util.find_spec("sam2") is not None
-    except Exception:
-        mps_available = False
-        sam2_available = False
-
-    if checkpoint.is_file() and model_config and sam2_available and mps_available:
+    runtime = _sam2_runtime()
+    if runtime.ready and runtime.device is not None and runtime.model_config:
         return PropagationSelection(
             capability=Sam2VideoPropagationCapability(
-                checkpoint, model_config=model_config, device="mps"
+                runtime.checkpoint, model_config=runtime.model_config, device=runtime.device.name
             ),
-            mode="sam2_video_mps",
-            message=f"SAM 2.1 video propagation ready on Apple MPS ({checkpoint.name}).",
-            checkpoint=checkpoint,
+            mode=f"sam2_video_{runtime.device.name}",
+            message=(
+                f"{sam2_model_label(runtime.checkpoint)} video propagation ready on "
+                f"{runtime.device.label} ({runtime.checkpoint.name})."
+            ),
+            checkpoint=runtime.checkpoint,
         )
+    reason = ", ".join(runtime.problems) or "runtime compatibility"
     if requested_mode == "sam2":
-        reason = config_error or "SAM 2 / MPS runtime unavailable"
         raise RuntimeError(
             f"SAM 2 video propagation was explicitly requested but is not ready: {reason}."
         )
     return PropagationSelection(
         capability=MockPropagationCapability(),
         mode="mock",
-        message=(
-            f"Mock propagation active; {config_error}."
-            if config_error
-            else "Mock propagation active because the SAM 2 MPS runtime is unavailable."
-        ),
-        checkpoint=checkpoint,
+        message=f"Mock propagation active; unavailable: {reason}.",
+        checkpoint=runtime.checkpoint,
     )
+
