@@ -41,6 +41,21 @@ headband and jacket zip in every sampled frame; BiRefNet is clean and consistent
 About 4–6 s per frame for BiRefNet lite on the VM CPU versus 0.3 s for colour matting.
 Apple GPU timing is pending (`tools/benchmark_onnx_providers.py`).
 
+## Real 1080p shots (2026-11-25)
+
+Same decoded frames and the same SAM 2.1 tiny masks (candidate 0) as the
+`05_Documents/Development/REAL_SHOT_EDGE_REVIEW_2026-11-24.md` review, compared with
+the statistical colour matting from that review. Composites are in
+`06_Test/reports/birefnet_trial/real_shots/`.
+
+| Shot | Frame | Time | Statistical | BiRefNet |
+|---|---:|---:|---|---|
+| `LIE_103_031_0020_comp_comp_02_v001.mov` | 67 | 7.4 s | Light sky halo around the hair; background chunks and smears on both shoulders | Clean hair outline without halo; clean shoulders. Bob haircut has few fly-aways, so fine-strand quality is still untested |
+| `GIFT_106_051_0040_comp_comp_comp_v002.mov` | 53 | 6.4 s | Jagged left arm with green fragments; smeared shoulder; part of the background pole kept beside the glove | Clean arm, glove and cap; pole excluded. A faint semi-transparent dark band near the burnt-in bottom letterbox |
+
+Both inputs are composited deliveries with burn-ins, not clean plates; the GIFT band
+comes from the letterbox and should be rechecked on an original plate.
+
 ## Decision
 
 No temporal stabilisation is needed for BiRefNet on this shot. Next checks:
