@@ -156,21 +156,26 @@ def load_alpha(path: Path) -> NDArray[np.float32]:
             data = rgb[..., 0].astype(np.float32) / 255.0
         else:
             raise SequenceQualityError(f"{path.name}: unsupported PNG mode {mode}.")
-    return np.clip(data, 0.0, 1.0)
+    return np.asarray(np.clip(data, 0.0, 1.0), dtype=np.float32)
 
 
 def _gaussian_kernel(sigma: float) -> NDArray[np.float32]:
     radius = max(1, int(np.ceil(3 * sigma)))
     offsets = np.arange(-radius, radius + 1, dtype=np.float32)
     kernel = np.exp(-(offsets**2) / (2 * sigma * sigma))
-    return (kernel / kernel.sum()).astype(np.float32)
+    return np.asarray(kernel / kernel.sum(), dtype=np.float32)
 
 
 def _blur(image: NDArray[np.float32], kernel: NDArray[np.float32]) -> NDArray[np.float32]:
     radius = kernel.size // 2
     padded = np.pad(image, radius, mode="edge")
-    rows = sum(kernel[i] * padded[:, i:i + image.shape[1]] for i in range(kernel.size))
-    return sum(kernel[i] * rows[i:i + image.shape[0], :] for i in range(kernel.size))
+    rows = np.zeros((padded.shape[0], image.shape[1]), dtype=np.float32)
+    for i in range(kernel.size):
+        rows += kernel[i] * padded[:, i:i + image.shape[1]]
+    result = np.zeros(image.shape, dtype=np.float32)
+    for i in range(kernel.size):
+        result += kernel[i] * rows[i:i + image.shape[0], :]
+    return result
 
 
 def gradient_error(prediction: NDArray[np.float32], reference: NDArray[np.float32]) -> float:

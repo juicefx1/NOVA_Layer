@@ -65,7 +65,9 @@ def _resize(array: NDArray[np.float32], height: int, width: int) -> NDArray[np.f
     return np.dstack([_resize(array[..., c], height, width) for c in range(array.shape[2])])
 
 
-def _neighbour_weights(alpha: NDArray[np.float32]) -> list[tuple[NDArray[np.float32], tuple]]:
+def _neighbour_weights(
+    alpha: NDArray[np.float32],
+) -> list[tuple[NDArray[np.float32], tuple[int, int]]]:
     """Weights to the up/down/left/right neighbour; zero across the image border."""
     height, width = alpha.shape
     weights = []
