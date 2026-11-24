@@ -88,6 +88,27 @@ detected the screen correctly (on for the blue-screen plate, off for LIE_103/GIF
 but on this flat, log-like plate removed 76–83% of edge alpha including hair and parts of
 the face. It was not adopted (`screen_guard_proto.py`, `screen_guard_192.jpg`).
 
+## Hair plate sequence (2026-11-25)
+
+Frames 180–203 of the blue-screen hair plate: SAM 2.1 tiny propagated from frame 192
+(CPU, 85 s, motion-aware selection, no overrides, minimum confidence 0.96), then
+BiRefNet v2 with band 48 and edge colour estimation (~6–9 s/frame). Outputs:
+`06_Test/reports/birefnet_trial/hair_plate/seq/`.
+
+- Static-edge flicker measured 0.0241 (worst 0.0858 at frame 194), but the difference
+  maps (`hair_seq_flicker_193_195.jpg`) show the alpha change is almost entirely real,
+  wind-driven hair motion; low-contrast moving strands are misclassified as static by
+  the colour-difference test. A motion-compensated (optical-flow) metric is needed to
+  measure true flicker on fast hair.
+- Edge colour estimation overshoots on motion-blurred strands: soft hair averaged RGB
+  (65, 92, 105) in the source and (109, 82, 62) after estimation, against opaque hair
+  near (79, 77, 76) — blue screen pushed to orange (`colour_fix_194.jpg`). Cause:
+  alpha is underestimated on the blurred strands, so the compositing equation removes
+  too much background. A guard clamping each channel between the source and the local
+  opaque-foreground colour was tried and rejected: flying hair has no opaque reference
+  nearby, so the orange cast stayed, while the synthetic halo test lost accuracy.
+  Guidance changed: on screen plates keep source colour and despill in compositing.
+
 ## Decision
 
 No temporal stabilisation is needed for BiRefNet on this shot. Next checks:
