@@ -204,6 +204,9 @@ cp 03_AI/models/birefnet/birefnet_hr_matting_1024.onnx ~/.nova_layer/models/matt
   (`06_Test/reports/birefnet_trial/birefnet_vs_color_frame2.png`).
 
 
+화면 위아래(또는 좌우)의 검은 레터박스 띠는 자동으로 감지해 확실한 배경으로 처리한다
+(provider 1.6.0, 렌더 진단의 `letterbox_bars`). 리뷰용 comp처럼 띠에 슬레이트 글자가 있어도
+감지되며, 피사체 마스크가 띠 안으로 들어가거나 화면 전체가 어두운 장면이면 건너뛴다.
 경계 밴드와 falloff 거리는 정확한 유클리드 거리로 계산한다(provider 1.5.0). 예전 팔각형 근사는
 모델 알파가 밴드 밖까지 클 때 수직·45° 직선 계단을 남겼다(`hair_plate/stairs_fix.jpg`).
 경계 밴드 양쪽 끝은 잘라내지 않고 부드럽게 이어 붙인다. 바깥쪽은 밴드 폭만큼 0으로, 안쪽(확실한

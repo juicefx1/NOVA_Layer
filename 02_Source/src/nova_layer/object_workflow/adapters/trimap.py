@@ -122,6 +122,63 @@ def chamfer_distance(region: NDArray[np.bool_], limit: int) -> NDArray[np.float3
     return distance.astype(np.float32)
 
 
+def letterbox_bars(
+    rgb: NDArray[np.uint8],
+    foreground: NDArray[np.bool_] | None = None,
+    *,
+    level: int = 40,
+    coverage: float = 0.6,
+    median_level: int = 20,
+    max_fraction: float = 0.25,
+) -> dict[str, int]:
+    """Thickness of black letterbox/pillarbox bars at each frame edge.
+
+    A row (column) belongs to a bar when its median brightness is at most
+    ``median_level`` and at least ``coverage`` of its pixels have every channel at or
+    below ``level`` (dark-grey slate bands with burned-in text qualify), counting inward
+    from the edge. A side is ignored when its bar would exceed ``max_fraction`` of the
+    frame (dark scenes) or when the confirmed foreground reaches into it.
+    """
+    brightness = np.asarray(rgb).max(axis=2)
+    dark = brightness <= level
+    height, width = dark.shape
+    rows = (dark.mean(axis=1) >= coverage) & (np.median(brightness, axis=1) <= median_level)
+    cols = (dark.mean(axis=0) >= coverage) & (np.median(brightness, axis=0) <= median_level)
+
+    def run(flags: NDArray[np.bool_]) -> int:
+        blocked = np.nonzero(~flags)[0]
+        return int(blocked[0]) if blocked.size else int(flags.size)
+
+    bars = {
+        "top": run(rows), "bottom": run(rows[::-1]),
+        "left": run(cols), "right": run(cols[::-1]),
+    }
+    limits = {"top": height, "bottom": height, "left": width, "right": width}
+    for side, size in bars.items():
+        if size > max_fraction * limits[side]:
+            bars[side] = 0
+    if foreground is not None:
+        fg = np.asarray(foreground, dtype=bool)
+        regions = {
+            "top": fg[: bars["top"]], "bottom": fg[height - bars["bottom"]:],
+            "left": fg[:, : bars["left"]], "right": fg[:, width - bars["right"]:],
+        }
+        for side, region in regions.items():
+            if bars[side] and region.any():
+                bars[side] = 0
+    return bars
+
+
+def letterbox_mask(shape: tuple[int, int], bars: dict[str, int]) -> NDArray[np.bool_]:
+    height, width = shape
+    mask = np.zeros((height, width), dtype=bool)
+    mask[: bars["top"]] = True
+    mask[height - bars["bottom"]:] = True
+    mask[:, : bars["left"]] = True
+    mask[:, width - bars["right"]:] = True
+    return mask
+
+
 def trimap_region_counts(trimap: Trimap) -> dict[str, int]:
     arr = np.frombuffer(trimap.data, dtype=np.uint8)
     return {

@@ -251,6 +251,21 @@ metric penalises sharpness there; treat tilt/whip sections visually.
   plate is needed to judge strand-level separation; the 2K model at 2048 is a candidate
   for the RTX 3090 (24 GB) once Windows tuning starts.
 
+## GIFT_106 frames 30–59 with HR (2026-11-25)
+
+Baseball player (cap, glove, jersey) beside a composited graphic card; SAM 2.1 Small
+prompt at f30, Tiny propagation (one motion override at f46, min confidence 0.96), HR
+matting in the cloud workspace. Edges are clean (cap brim, face, glove lacing; a few
+lacing tips outside the SAM mask are clipped). Flicker over the whole frame was 0.0625
+(Farneback, 94% reliable flow), dominated by alpha leaking into the burned-in bottom
+letterbox bar (up to 254, ~9k px); with the bars cropped the shot measures 0.018.
+Fix: `letterbox_bars` detects dark bars from the frame edges (median <= 20 and >= 60%
+of pixels <= 40, tolerating slate text; skipped above 25% of the frame or when the mask
+enters them) and the matting engine labels them definite background and zeroes alpha
+there (provider 1.6.0). GIFT 32/46: bar alpha 254 → 0; inside the picture the smaller
+BiRefNet crop shifts soft-pixel alpha by ~5/255 on average. Detected bars: GIFT 57/60
+rows, LIE_103 103/103, LIE_101 plate none.
+
 ## Decision
 
 No temporal stabilisation is needed for BiRefNet on this shot. Next checks:

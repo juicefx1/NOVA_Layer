@@ -33,6 +33,8 @@ from nova_layer.object_workflow.adapters.trimap import (
     TRIMAP_UNKNOWN,
     Trimap,
     build_trimap_from_binary_mask,
+    letterbox_bars,
+    letterbox_mask,
     morphological_dilate,
     morphological_erode,
     trimap_region_counts,
@@ -46,7 +48,7 @@ from nova_layer.object_workflow.ports.precision_extraction import (
 )
 
 PROVIDER_ID = "local.matting"
-PROVIDER_VERSION = "1.5.0"  # 1.5.0: exact Euclidean band/falloffs; 1.4.0: inner falloff
+PROVIDER_VERSION = "1.6.0"  # 1.6.0: letterbox bars are background; 1.5.0: Euclidean
 COLOR_AFFINITY_BACKEND_ID = "color_affinity"
 CancelChecker = Callable[[], bool]
 
@@ -303,6 +305,17 @@ class LocalMattingExtractionEngine:
                 binary_foreground=binary,
                 unknown_radius=int(settings["matting_unknown_radius"]),
             )
+            # Black letterbox bars (often with burned-in slates on review comps) never
+            # hold the subject; models otherwise extend dark edges into them.
+            bars = letterbox_bars(rgb, binary)
+            bar_mask = letterbox_mask((height, width), bars) if any(bars.values()) else None
+            if bar_mask is not None:
+                bar_labels = trimap.as_array()
+                bar_labels[bar_mask] = TRIMAP_BACKGROUND
+                trimap = Trimap(
+                    width=width, height=height, data=bar_labels.tobytes(),
+                    algorithm=trimap.algorithm, unknown_radius=trimap.unknown_radius,
+                )
             counts = trimap_region_counts(trimap)
             if counts["unknown"] == 0 and counts["foreground"] == 0:
                 return PrecisionExtractionError(
@@ -385,6 +398,8 @@ class LocalMattingExtractionEngine:
                         alpha[labels == TRIMAP_FOREGROUND] = 1.0
 
             alpha = np.clip(alpha, 0.0, 1.0)
+            if bar_mask is not None:
+                alpha[bar_mask] = 0.0
             # Soft thresholds only for metadata diagnostics; do not hard-binarise.
             alpha_u8 = np.rint(alpha * 255.0).astype(np.uint8)
             foreground_info: dict[str, Any] | None = None
@@ -443,6 +458,7 @@ class LocalMattingExtractionEngine:
                     "matting_tiling": backend_meta.get("tiling"),
                     "outer_falloff_pixels": outer_falloff,
                     "inner_falloff_pixels": inner_falloff,
+                    "letterbox_bars": bars,
                     "trimap_algorithm": trimap.algorithm,
                     "unknown_region_radius": trimap.unknown_radius,
                     "trimap_counts": counts,

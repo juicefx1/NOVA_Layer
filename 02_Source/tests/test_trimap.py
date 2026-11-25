@@ -12,6 +12,8 @@ from nova_layer.object_workflow.adapters.trimap import (
     TRIMAP_UNKNOWN,
     build_trimap_from_binary_mask,
     chamfer_distance,
+    letterbox_bars,
+    letterbox_mask,
     trimap_region_counts,
 )
 
@@ -97,3 +99,27 @@ def test_distance_is_exact_euclidean():
     single[30, 30] = True
     contour = chamfer_distance(single, 30)
     assert contour[30 + 21, 30 + 21] == pytest.approx(np.hypot(21, 21), abs=1e-4)  # no 45° bias
+
+
+def _frame_with_bars() -> np.ndarray:
+    rgb = np.full((100, 160, 3), 140, dtype=np.uint8)
+    rgb[:12] = 10
+    rgb[-15:] = 4
+    rgb[-8:-6, 20:60] = 230  # burned-in slate text inside the bottom bar
+    return rgb
+
+
+def test_letterbox_bars_tolerate_slate_text():
+    bars = letterbox_bars(_frame_with_bars())
+    assert bars == {"top": 12, "bottom": 15, "left": 0, "right": 0}
+    mask = letterbox_mask((100, 160), bars)
+    assert mask[:12].all() and mask[-15:].all() and not mask[12:-15].any()
+
+
+def test_letterbox_bars_skip_dark_scenes_and_the_subject():
+    night = np.full((100, 160, 3), 5, dtype=np.uint8)
+    assert letterbox_bars(night) == {"top": 0, "bottom": 0, "left": 0, "right": 0}
+    subject = np.zeros((100, 160), dtype=bool)
+    subject[80:, 60:100] = True  # foreground reaches into the bottom bar
+    bars = letterbox_bars(_frame_with_bars(), subject)
+    assert bars["bottom"] == 0 and bars["top"] == 12

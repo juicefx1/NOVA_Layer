@@ -268,3 +268,29 @@ def test_installed_hr_model_is_preferred_over_lite(monkeypatch, tmp_path):
     hr.write_bytes(b"x" * 64)
     assert resolve_birefnet_model(environ={}) == hr.resolve()
     assert resolve_birefnet_model(environ={"NOVA_BIREFNET_ONNX_MODEL": str(lite)}) == lite.resolve()
+
+
+def test_engine_keeps_letterbox_bars_transparent(monkeypatch, tmp_path):
+    model = tmp_path / "birefnet.onnx"
+    model.write_bytes(b"x" * 64)
+    monkeypatch.setenv("NOVA_BIREFNET_ONNX_MODEL", str(model))
+    rgb, labels = _scene()
+    rgb[:, :, 0] = 200  # model alpha ~0.78 everywhere
+    rgb[-10:] = 0  # black letterbox bar along the bottom edge
+    height, width = labels.shape
+    foreground = labels == TRIMAP_FOREGROUND
+    foreground[-10:] = False
+    binary = BinaryMask.from_pixels(
+        width, height, (np.where(foreground, 255, 0)).astype(np.uint8).tobytes()
+    )
+    engine = LocalMattingExtractionEngine(
+        matting_backend="birefnet_onnx", matting_unknown_radius=6,
+        neural_session_factory=lambda _p: RedChannelSession(),
+    )
+    result = engine.extract(PrecisionExtractionRequest(
+        request_id=str(uuid4()), source_width=width, source_height=height,
+        source_rgb=rgb.tobytes(), mask=binary,
+    ))
+    assert result.diagnostics["letterbox_bars"]["bottom"] == 10
+    rgba = np.frombuffer(result.image.data, dtype=np.uint8).reshape(height, width, 4)
+    assert rgba[-10:, :, 3].max() == 0
