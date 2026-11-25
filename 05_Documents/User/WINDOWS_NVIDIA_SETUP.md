@@ -43,6 +43,26 @@ NOVA Layer는 실행하는 장치에 맞춰 엔진을 자동으로 고른다. �
 | `NOVA_SAM2_OFFLOAD` | `auto` | `1`이면 영상 프레임·상태를 시스템 메모리에 둔다 (VRAM이 부족할 때) |
 | `NOVA_ONNX_PROVIDER` | `auto` | 매팅 실행 장치: `auto`(CUDA 있으면 CUDA), `cuda`, `cpu`, `coreml` |
 
+## Mac과 결과 비교 (`nova-render-parity`)
+
+코드는 하나이고 장비마다 실행 장치만 다르므로, 같은 설정으로 렌더한 결과는 거의 같아야 한다.
+기준 샷 하나를 두 장비에서 같은 레시피로 렌더한 뒤 렌더 폴더(`renders/vNNNN`)끼리 비교한다.
+
+```bash
+nova-render-parity --a mac/renders/v0003 --b pc/renders/v0003 --output parity.json
+```
+
+- 먼저 `color_policy.json`의 설정 차이(알고리즘, provider 버전, 모델 지문, 경계 폭 등)를
+  출력한다. 설정이 다르면 같은 조건 비교가 아니다. 실행 장치(CPU/CoreML/CUDA) 차이는
+  참고로만 표시한다.
+- 경계 픽셀의 평균 알파 차이 ≤ 0.005, 0.1 이상 차이 나는 픽셀 비율 ≤ 0.05%, RGB 평균 차이
+  ≤ 0.01이면 PASS(종료 코드 0), 아니면 FAIL(1), 오류는 2.
+- 기본 기준은 엄격하다(inner falloff 수정 전후처럼 약 900px의 국소 변화도 FAIL로 잡힌다).
+  실제 Mac/PC 한 쌍을 처음 측정한 뒤 정상 범위를 확인하고, 필요하면 `--max-edge-mean`,
+  `--max-strong-share`로 조정해 이 문서에 기록한다.
+- SAM 2 추적을 각 장비에서 다시 돌리면 마스크 자체가 달라질 수 있다. 매팅만 비교하려면
+  같은 마스크(같은 프로젝트 파일)로 렌더한다.
+
 ## 참고
 
 - 이 CUDA 경로는 가짜 torch로 만든 자동 테스트로만 검증했다. 실제 GPU에서 처음 쓸 때

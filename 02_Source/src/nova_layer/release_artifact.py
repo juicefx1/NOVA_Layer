@@ -19,6 +19,7 @@ EXPECTED_COMMANDS = {
     "nova-sequence-quality",
     "nova-temporal-stability",
     "nova-temporal-smooth",
+    "nova-render-parity",
     "nova-dataset-export",
     "nova-dataset-review",
     "nova-review-assets",

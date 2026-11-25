@@ -32,6 +32,8 @@ same product. Do **not** fork the code per machine.
   versions so outputs stay comparable.
 - Projects must open on both machines. Never change the project schema on one branch
   only.
+- Check parity with `nova-render-parity` on a reference shot after platform-specific
+  changes. (No separate PC work existed before 2026-11-25; the PC starts from this repo.)
 
 ## 3. Repository map
 
@@ -117,7 +119,9 @@ QT_QPA_PLATFORM=offscreen python -m pytest -m "not real_model and not real_host"
 - Recipe field `temporal_smoothing` (off/standard/strong, Schema 1.6) runs
   motion-compensated smoothing in `alpha_clip_service.py` with a one-frame delay.
 - Evaluation tools: `nova-sequence-quality` (vs reference), `nova-temporal-stability`
-  (reference-free flicker; unreliable during fast camera moves), `nova-temporal-smooth`.
+  (reference-free flicker; unreliable during fast camera moves), `nova-temporal-smooth`,
+  `nova-render-parity` (Mac vs PC render of the same recipe; strict defaults, not yet
+  calibrated on a real Mac/PC pair).
 - Open items: strand-level validation needs a sharp-hair plate; BiRefNet_HR-matting 2K
   (`BiRefNet_HR-matting-epoch_135.pth`) at 2048 is a Windows/3090 candidate (exceeds
   7 GB on CPU); Mac CoreML timing for HR; SAM 3.1 as an optional Windows tracker.
