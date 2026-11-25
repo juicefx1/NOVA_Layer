@@ -106,6 +106,21 @@ ViTMatte처럼 입력 크기가 고정된 모델은 이전에 프레임 전체�
 - 조각이 32개를 넘으면 필요한 만큼만 처리 해상도를 낮춘다(이전 방식보다 낮아지지 않음).
 - 이전 방식: 환경 변수 `NOVA_MATTING_TILE_MODE=global`. 항상 타일: `tiled`.
 
+### 추천 설정 프리셋 (Matte Edge Settings → Preset)
+
+샷 종류를 고르면 검증된 설정이 아래 항목에 채워진다(알파 모드는 바꾸지 않는다). 채운 뒤에도
+각 항목을 직접 고칠 수 있고, 고치면 Preset 표시가 Custom으로 돌아간다.
+
+| 프리셋 | Edge region | Edge colour | Temporal smoothing |
+|---|---|---|---|
+| Hair / natural background | 48px | 켬 | Off |
+| Blue / green screen | 48px | HR 모델이면 켬, lite면 끔 | Off |
+| Fast motion / motion blur | 48px | HR 모델이면 켬, lite면 끔 | Standard |
+| Defaults | 8px | 끔 | Off |
+
+HR 모델(`birefnet_hr_matting_1024.onnx`)이 설치돼 있는지는 자동으로 확인한다. 머리카락이
+중요한 샷은 알파 모드를 "BiRefNet HR matting"으로 두고 프리셋을 쓴다.
+
 ### 가장자리 색 제거 (Matte Edge Settings → Edge colour)
 
 반투명 경계 픽셀에는 원래 배경색이 섞여 있어, 새 배경에 합성하면 테두리가 비친다

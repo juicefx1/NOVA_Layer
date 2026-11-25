@@ -116,6 +116,8 @@ QT_QPA_PLATFORM=offscreen python -m pytest -m "not real_model and not real_host"
   strands/gaps far better; ~5× slower (≈30 s/frame on 2 CPU cores, ~6 GB RAM).
 - Recommended settings: hair → Edge region ~48 px; with HR, Edge colour **on** (also
   for blue/green screen); with lite on screens or heavy motion blur, Edge colour off.
+  These are the Matte Edge Settings presets in `app/alpha_presets.py` (keep the two in
+  sync when the evidence changes).
 - Recipe field `temporal_smoothing` (off/standard/strong, Schema 1.6) runs
   motion-compensated smoothing in `alpha_clip_service.py` with a one-frame delay.
 - Evaluation tools: `nova-sequence-quality` (vs reference), `nova-temporal-stability`

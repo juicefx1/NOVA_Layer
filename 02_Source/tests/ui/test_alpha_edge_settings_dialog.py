@@ -55,6 +55,31 @@ def test_dialog_sets_temporal_smoothing(qtbot):
     assert reopened.temporal_smoothing.currentData() == "strong"
 
 
+def test_preset_fills_recommended_settings_and_keeps_mode(qtbot):
+    original = AlphaExtractionRecipe(mode="birefnet_onnx", matting_refinement_strength=0.4)
+    dialog = AlphaEdgeSettingsDialog(original, hr_model=True)
+    qtbot.addWidget(dialog)
+    assert dialog.preset.currentData() == ""
+    dialog.preset.setCurrentIndex(dialog.preset.findData("motion"))
+    selected = dialog.selected_recipe()
+    assert selected.mode == "birefnet_onnx"
+    assert selected.matting_unknown_radius == 48
+    assert selected.matting_refinement_strength == 1.0
+    assert selected.foreground_color == "estimated"
+    assert selected.temporal_smoothing == "standard"
+    assert dialog.preset.currentData() == "motion"
+    dialog.unknown_radius.setValue(30)  # manual edit returns the preset to Custom
+    assert dialog.preset.currentData() == ""
+    assert dialog.selected_recipe().matting_unknown_radius == 30
+
+
+def test_screen_preset_without_hr_model_keeps_source_colour(qtbot):
+    dialog = AlphaEdgeSettingsDialog(AlphaExtractionRecipe(mode="birefnet_onnx"), hr_model=False)
+    qtbot.addWidget(dialog)
+    dialog.preset.setCurrentIndex(dialog.preset.findData("screen"))
+    assert dialog.selected_recipe().foreground_color == "source"
+
+
 def test_dialog_does_not_round_untouched_recipe_strength(qtbot):
     original = AlphaExtractionRecipe(
         mode="color_affinity", matting_refinement_strength=0.333333

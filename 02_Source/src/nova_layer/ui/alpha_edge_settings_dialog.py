@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -15,12 +16,20 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from nova_layer.app.alpha_presets import PRESETS, apply_alpha_preset, hr_matting_model_installed
 from nova_layer.domain.models import AlphaExtractionRecipe
 
 
 class AlphaEdgeSettingsDialog(QDialog):
-    def __init__(self, recipe: AlphaExtractionRecipe, parent: QWidget | None = None) -> None:
+    def __init__(
+        self,
+        recipe: AlphaExtractionRecipe,
+        parent: QWidget | None = None,
+        *,
+        hr_model: bool | None = None,
+    ) -> None:
         super().__init__(parent)
+        self._hr_model = hr_matting_model_installed() if hr_model is None else hr_model
         self.setWindowTitle("Matte Edge Settings")
         self.setObjectName("alphaEdgeSettingsDialog")
         self._original = recipe
@@ -87,6 +96,27 @@ class AlphaEdgeSettingsDialog(QDialog):
             "Review moving edges in comp. Requires OpenCV."
         )
         form.addRow("Temporal smoothing", self.temporal_smoothing)
+
+        self.preset = QComboBox()
+        self.preset.setObjectName("mattingPreset")
+        self.preset.addItem("Custom", "")
+        for preset in PRESETS:
+            self.preset.addItem(preset.label, preset.key)
+            self.preset.setItemData(self.preset.count() - 1, preset.description,
+                                    Qt.ItemDataRole.ToolTipRole)
+        self.preset.setToolTip(
+            "Fill in recommended settings for this kind of shot (you can still adjust them). "
+            + ("BiRefNet HR model detected." if self._hr_model
+               else "BiRefNet HR model not installed: lite-safe edge colour settings.")
+        )
+        self.preset.currentIndexChanged.connect(self._apply_preset)
+        self._applying_preset = False
+        self.unknown_radius.valueChanged.connect(self._mark_custom)
+        self.refinement_strength.valueChanged.connect(self._mark_custom)
+        self.preserve_known.toggled.connect(self._mark_custom)
+        self.estimate_foreground.toggled.connect(self._mark_custom)
+        self.temporal_smoothing.currentIndexChanged.connect(self._mark_custom)
+        form.insertRow(0, "Preset", self.preset)
         layout.addLayout(form)
 
         buttons = QDialogButtonBox(
@@ -112,6 +142,30 @@ class AlphaEdgeSettingsDialog(QDialog):
             temporal_smoothing=str(self.temporal_smoothing.currentData()),
         )
         return AlphaExtractionRecipe.model_validate(values)
+
+    def _apply_preset(self, _index: int) -> None:
+        key = str(self.preset.currentData() or "")
+        if not key:
+            return
+        recipe = apply_alpha_preset(self.selected_recipe(), key, hr_model=self._hr_model)
+        self._applying_preset = True
+        try:
+            self.unknown_radius.setValue(recipe.matting_unknown_radius)
+            self.refinement_strength.setValue(recipe.matting_refinement_strength)
+            self._strength_changed = True  # setValue emits nothing if already equal
+            self.preserve_known.setChecked(recipe.matting_preserve_known_regions)
+            self.estimate_foreground.setChecked(recipe.foreground_color == "estimated")
+            self.temporal_smoothing.setCurrentIndex(
+                self.temporal_smoothing.findData(recipe.temporal_smoothing)
+            )
+        finally:
+            self._applying_preset = False
+
+    def _mark_custom(self, *_args: object) -> None:
+        if not self._applying_preset and self.preset.currentIndex() != 0:
+            self.preset.blockSignals(True)
+            self.preset.setCurrentIndex(0)
+            self.preset.blockSignals(False)
 
     def _mark_strength_changed(self, _value: float) -> None:
         self._strength_changed = True
