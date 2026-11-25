@@ -124,6 +124,11 @@ QT_QPA_PLATFORM=offscreen python -m pytest -m "not real_model and not real_host"
   (reference-free flicker; unreliable during fast camera moves), `nova-temporal-smooth`,
   `nova-render-parity` (Mac vs PC render of the same recipe; strict defaults, not yet
   calibrated on a real Mac/PC pair).
+- Green-screen clips (2026-11-26, `20261126_GREENSCREEN_TEST_AND_HAIR_RESEARCH.md`): HR +
+  screen preset beats a chroma key on flicker and edges; screen pockets *inside* the
+  subject stay green (follow-up: interior screen-pocket opening with a soft key).
+- Licences: the strongest video matting models (MatAnyone 1/2, VideoMaMa, GVM, ZIM) are
+  non-commercial; do not integrate them without a commercial licence.
 - Open items: strand-level validation needs a sharp-hair plate; BiRefNet_HR-matting 2K
   (`BiRefNet_HR-matting-epoch_135.pth`) at 2048 is a Windows/3090 candidate (exceeds
   7 GB on CPU); Mac CoreML timing for HR; SAM 3.1 as an optional Windows tracker.
