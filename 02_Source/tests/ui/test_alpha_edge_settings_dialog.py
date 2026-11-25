@@ -169,3 +169,29 @@ def test_ui_refinement_strength_reaches_extraction_engine(tmp_path, qtbot, monke
         np.testing.assert_array_equal(result.rgba[:, :, 3], mask)
     finally:
         assert controller.shutdown()
+
+
+def test_research_prior_hidden_unless_opted_in(qtbot, monkeypatch) -> None:
+    monkeypatch.delenv("NOVA_ENABLE_RESEARCH_MODELS", raising=False)
+    dialog = AlphaEdgeSettingsDialog(AlphaExtractionRecipe(mode="birefnet_onnx"), hr_model=True)
+    qtbot.addWidget(dialog)
+    assert dialog.research_prior is None
+    assert dialog.selected_recipe().research_prior == "off"
+
+
+def test_research_prior_selectable_when_opted_in(qtbot, monkeypatch) -> None:
+    monkeypatch.setenv("NOVA_ENABLE_RESEARCH_MODELS", "1")
+    dialog = AlphaEdgeSettingsDialog(AlphaExtractionRecipe(mode="birefnet_onnx"), hr_model=True)
+    qtbot.addWidget(dialog)
+    assert dialog.research_prior is not None
+    assert "research only" in dialog.research_prior.itemText(1)
+    dialog.research_prior.setCurrentIndex(dialog.research_prior.findData("matanyone2"))
+    assert dialog.selected_recipe().research_prior == "matanyone2"
+
+
+def test_existing_research_prior_is_kept_without_opt_in(qtbot, monkeypatch) -> None:
+    monkeypatch.delenv("NOVA_ENABLE_RESEARCH_MODELS", raising=False)
+    recipe = AlphaExtractionRecipe(mode="birefnet_onnx", research_prior="zim")
+    dialog = AlphaEdgeSettingsDialog(recipe, hr_model=True)
+    qtbot.addWidget(dialog)
+    assert dialog.selected_recipe().research_prior == "zim"

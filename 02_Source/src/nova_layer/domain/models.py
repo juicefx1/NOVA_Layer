@@ -272,6 +272,7 @@ class ExtractionPreview(DomainModel):
 
 
 AlphaExtractionMode = Literal["mask_refine", "color_affinity", "neural_onnx", "birefnet_onnx"]
+ResearchPrior = Literal["off", "matanyone2", "videomama", "gvm", "zim"]
 
 
 class AlphaExtractionRecipe(DomainModel):
@@ -289,6 +290,10 @@ class AlphaExtractionRecipe(DomainModel):
     # All modes. Motion-compensated flicker reduction across neighbouring frames (DIS
     # optical flow); absent in Schema <= 1.5 projects, which rendered without it.
     temporal_smoothing: Literal["off", "standard", "strong"] = "off"
+    # Research only (non-commercial licences; needs NOVA_ENABLE_RESEARCH_MODELS=1). An
+    # object-aware video matte fused with this recipe's edge matte; absent in Schema
+    # <= 1.6 projects, which rendered without it.
+    research_prior: ResearchPrior = "off"
 
 
 class AlphaExtractionRecord(DomainModel):
@@ -430,7 +435,7 @@ class ProjectColorSettings(DomainModel):
 
 
 class Project(DomainModel):
-    schema_version: Literal["1.6"] = "1.6"
+    schema_version: Literal["1.7"] = "1.7"
     id: UUID = Field(default_factory=uuid4)
     name: str
     created_at: datetime = Field(default_factory=utc_now)

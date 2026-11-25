@@ -845,6 +845,8 @@ class HeadlessHostSession:
             recipe.pop("foreground_color")
         if recipe.get("temporal_smoothing") == "off":  # Schema 1.6 field, same reasoning
             recipe.pop("temporal_smoothing")
+        if recipe.get("research_prior") == "off":  # Schema 1.7 field, same reasoning
+            recipe.pop("research_prior")
         data = {
             "shot_id": str(shot.id), "layer_id": str(layer.id),
             "layer_version": layer.version,

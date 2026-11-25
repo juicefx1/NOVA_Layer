@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
 
 from nova_layer.app.alpha_presets import PRESETS, apply_alpha_preset, hr_matting_model_installed
 from nova_layer.domain.models import AlphaExtractionRecipe
+from nova_layer.research.licensing import RESEARCH_MODELS, research_models_enabled
 
 
 class AlphaEdgeSettingsDialog(QDialog):
@@ -97,6 +98,30 @@ class AlphaEdgeSettingsDialog(QDialog):
         )
         form.addRow("Temporal smoothing", self.temporal_smoothing)
 
+        # Non-commercial research priors: listed only when the user opted in (or the
+        # recipe already uses one, so it is never silently dropped on save).
+        self.research_prior: QComboBox | None = None
+        if research_models_enabled() or recipe.research_prior != "off":
+            self.research_prior = QComboBox()
+            self.research_prior.setObjectName("mattingResearchPrior")
+            self.research_prior.addItem("Off", "off")
+            for model_id, model in RESEARCH_MODELS.items():
+                self.research_prior.addItem(f"{model.name} (research only)", model_id)
+                self.research_prior.setItemData(
+                    self.research_prior.count() - 1,
+                    f"{model.licence}. Runtime: {model.runtime}.",
+                    Qt.ItemDataRole.ToolTipRole,
+                )
+            self.research_prior.setCurrentIndex(
+                self.research_prior.findData(recipe.research_prior)
+            )
+            self.research_prior.setToolTip(
+                "Fuse an object-tracking research matte with NOVA's edge matte in clip "
+                "renders: removes lookalike background the edge model bleeds into and "
+                "keeps hair fringe. NON-COMMERCIAL licences; the render records it."
+            )
+            form.addRow("Research prior", self.research_prior)
+
         self.preset = QComboBox()
         self.preset.setObjectName("mattingPreset")
         self.preset.addItem("Custom", "")
@@ -141,6 +166,8 @@ class AlphaEdgeSettingsDialog(QDialog):
             ),
             temporal_smoothing=str(self.temporal_smoothing.currentData()),
         )
+        if self.research_prior is not None:
+            values["research_prior"] = str(self.research_prior.currentData())
         return AlphaExtractionRecipe.model_validate(values)
 
     def _apply_preset(self, _index: int) -> None:

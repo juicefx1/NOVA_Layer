@@ -5,7 +5,7 @@ from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any
 
-CURRENT_SCHEMA_VERSION = "1.6"
+CURRENT_SCHEMA_VERSION = "1.7"
 Manifest = dict[str, Any]
 Migration = Callable[[Manifest], Manifest]
 
@@ -85,6 +85,13 @@ def migrate_1_5_to_1_6(manifest: Manifest) -> Manifest:
     return migrated
 
 
+def migrate_1_6_to_1_7(manifest: Manifest) -> Manifest:
+    """Add optional alpha recipe research prior; absent means off."""
+    migrated = deepcopy(manifest)
+    migrated["schema_version"] = "1.7"
+    return migrated
+
+
 class MigrationRegistry:
     def __init__(self) -> None:
         self._migrations: dict[str, tuple[str, Migration]] = {
@@ -95,6 +102,7 @@ class MigrationRegistry:
             "1.3": ("1.4", migrate_1_3_to_1_4),
             "1.4": ("1.5", migrate_1_4_to_1_5),
             "1.5": ("1.6", migrate_1_5_to_1_6),
+            "1.6": ("1.7", migrate_1_6_to_1_7),
         }
 
     def migrate(self, manifest: Manifest) -> MigrationResult:

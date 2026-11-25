@@ -96,6 +96,51 @@ class AlphaClipResult:
     diagnostics: dict[str, Any]
 
 
+def _mask_bool(mask: NDArray[np.uint8]) -> NDArray[np.bool_]:
+    grey = mask if mask.ndim == 2 else mask[..., 0]
+    return np.asarray(grey) > 127
+
+
+def _create_prior(
+    request: AlphaClipRequest,
+    read_frame: Callable[[int], NDArray[np.uint8]],
+    read_mask: Callable[[str], NDArray[np.uint8]],
+    check_cancelled: Callable[[], None],
+) -> Any:
+    """Research prior for the clip (non-commercial models; opt-in via environment)."""
+    from nova_layer.research.clip_prior import create_research_prior
+    from nova_layer.research.licensing import ResearchModelDisabled
+    from nova_layer.research.video_prior import PriorUnavailable
+
+    references = dict(request.sources)
+    check_cancelled()
+    try:
+        return create_research_prior(
+            request.recipe.research_prior,
+            frame_numbers=[number for number, _ in request.sources],
+            read_frame=read_frame,
+            read_mask=lambda number: _mask_bool(read_mask(references[number])),
+        )
+    except ResearchModelDisabled as exc:
+        raise VideoExtractionError("RESEARCH_MODEL_DISABLED", str(exc)) from exc
+    except PriorUnavailable as exc:
+        raise VideoExtractionError("RESEARCH_MODEL_UNAVAILABLE", str(exc)) from exc
+
+
+def _fuse_prior(
+    prior: Any, item: FrameExtractionInput, output: FrameExtractionOutput,
+) -> FrameExtractionOutput:
+    from nova_layer.research.clip_prior import fuse_frame_alpha
+    from nova_layer.research.video_prior import PriorUnavailable
+
+    try:
+        prior_alpha = prior.push(item.frame_number, item.rgb, _mask_bool(item.mask))
+    except PriorUnavailable as exc:
+        raise VideoExtractionError("RESEARCH_MODEL_UNAVAILABLE", str(exc)) from exc
+    rgba = fuse_frame_alpha(prior_alpha, output.rgba, dict(output.diagnostics))
+    return replace(output, rgba=rgba)
+
+
 def extract_alpha_clip(
     request: AlphaClipRequest,
     service: FrameExtractor,
@@ -119,6 +164,10 @@ def extract_alpha_clip(
     # With smoothing, each frame is staged one frame late: its next neighbour is needed.
     smoother = create_alpha_smoother(setting)
     pending: dict[int, tuple[FrameExtractionOutput, str]] = {}
+    research = request.recipe.research_prior
+    prior = None
+    if research != "off":
+        prior = _create_prior(request, read_frame, read_mask, check_cancelled)
 
     def stage(output: FrameExtractionOutput, mask_reference: str) -> None:
         reference = stage_frame(output)
@@ -145,6 +194,9 @@ def extract_alpha_clip(
             item, should_cancel=should_cancel, provider_options=recipe_options(request.recipe),
         )
         check_cancelled()
+        if prior is not None and output.rgba.shape == (*item.rgb.shape[:2], 4):
+            output = _fuse_prior(prior, item, output)
+            check_cancelled()
         if (
             output.frame_number != number
             or output.rgba.dtype != np.uint8
@@ -152,7 +204,7 @@ def extract_alpha_clip(
         ):
             raise VideoExtractionError("INVALID_OUTPUT", "Extraction output does not match input.")
         effective = (output.effective_recipe or request.recipe).model_copy(
-            update={"temporal_smoothing": setting},
+            update={"temporal_smoothing": setting, "research_prior": research},
         )
         current_record = extraction_record(effective, output.diagnostics)
         if record is not None and record != current_record:
@@ -171,6 +223,11 @@ def extract_alpha_clip(
     if smoother is not None:
         stage_smoothed(smoother.finish())
         diagnostics["temporal_smoothing"] = _temporal_diagnostics(setting, smoother)
+    if prior is not None:
+        from nova_layer.research.clip_prior import prior_diagnostics
+
+        diagnostics["research_prior"] = prior_diagnostics(prior)
+        prior.close()
     check_cancelled()
     assert record is not None  # non-empty coverage is validated by the request
     return AlphaClipResult(tuple(frames), record, diagnostics)

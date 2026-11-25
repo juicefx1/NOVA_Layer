@@ -30,8 +30,11 @@ def recipe_options(recipe: AlphaExtractionRecipe) -> dict[str, Any]:
         "matting_foreground_threshold": 0.95,
         "matting_background_threshold": 0.05,
         "matting_backend": recipe.mode,
-        # Temporal smoothing runs across frames in the clip service, not in the provider.
-        **recipe.model_dump(exclude={"mode", "recipe_version", "temporal_smoothing"}),
+        # Temporal smoothing and the research prior run across frames in the clip
+        # service, not in the provider.
+        **recipe.model_dump(
+            exclude={"mode", "recipe_version", "temporal_smoothing", "research_prior"},
+        ),
     }}
 
 

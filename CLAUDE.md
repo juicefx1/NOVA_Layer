@@ -43,7 +43,8 @@ same product. Do **not** fork the code per machine.
 | `02_Source/src/nova_layer/object_workflow/adapters/` | Matting: `local_matting_extraction.py` (engine), `birefnet_matting.py`, `neural_matting.py`, `trimap.py`, `foreground_estimation.py` |
 | `02_Source/src/nova_layer/app/` | Render/alpha services: `alpha_clip_service.py`, `alpha_extraction.py`, `capability_selection.py` |
 | `02_Source/src/nova_layer/adapters/capabilities/` | SAM 2 image/video adapters, motion-aware selection, torch device |
-| `02_Source/src/nova_layer/domain/models.py` | Smart Layer project schema (currently **1.6**), `AlphaExtractionRecipe` |
+| `02_Source/src/nova_layer/domain/models.py` | Smart Layer project schema (currently **1.7**), `AlphaExtractionRecipe` |
+| `02_Source/src/nova_layer/research/` | **Non-commercial research models** (MatAnyone 2, VideoMaMa, GVM, ZIM): licence gate, priors, fusion |
 | `02_Source/tools/` | `prepare_birefnet_onnx.py`, `benchmark_onnx_providers.py`, … |
 | `00_Project/01_Implementation/` | Architecture (`ARCHITECTURE.md`) and **trial records** (e.g. `20261124_BIREFNET_EDGE_TRIAL.md`) |
 | `03_AI/` | Model notes and license records; weights in `03_AI/models/` (git-ignored) |
@@ -128,7 +129,21 @@ QT_QPA_PLATFORM=offscreen python -m pytest -m "not real_model and not real_host"
   screen preset beats a chroma key on flicker and edges; screen pockets *inside* the
   subject stay green (follow-up: interior screen-pocket opening with a soft key).
 - Licences: the strongest video matting models (MatAnyone 1/2, VideoMaMa, GVM, ZIM) are
-  non-commercial; do not integrate them without a commercial licence.
+  non-commercial. They live only in `nova_layer/research/` for personal research
+  (owner's decision, 2026-11-26): off unless `NOVA_ENABLE_RESEARCH_MODELS=1`, recipe
+  field `research_prior` (Schema 1.7, default "off"), licence written into every render's
+  diagnostics (`research_prior.commercial_use: false`). Never make one a default, never
+  import model code outside `research/` (the UI imports only `research.licensing`),
+  never ship their weights.
+- Research prior fusion (`research/fusion.py`, default `fringe_gate`): the prior (object
+  memory) decides *where* the subject is, BiRefNet decides *how the edge looks*; detail
+  is kept near the prior, sparse hair fringe may reach 24 px further than opaque
+  lookalike blobs, a confident prior fills what the detail pass missed. Benchmark
+  (keyed presenter over a real crowd plate, edge MAE): HR 0.045, MatAnyone 2 0.039,
+  fusion 0.032 (`tools/research_fusion_benchmark.py`). MatAnyone 2 runs in-process
+  (`video_prior.py`, streaming, flat memory); ZIM via ONNX (`zim_prior.py`); VideoMaMa
+  and GVM as external CUDA processes (`external_runner.py`, untested: weights are on
+  Hugging Face, which the sandbox cannot reach).
 - Open items: strand-level validation needs a sharp-hair plate; BiRefNet_HR-matting 2K
   (`BiRefNet_HR-matting-epoch_135.pth`) at 2048 is a Windows/3090 candidate (exceeds
   7 GB on CPU); Mac CoreML timing for HR; SAM 3.1 as an optional Windows tracker.
