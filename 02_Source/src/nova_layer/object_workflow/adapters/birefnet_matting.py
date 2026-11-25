@@ -168,7 +168,7 @@ def apply_inner_falloff(
 
 
 def outside_distance(region: NDArray[np.bool_], limit: int) -> NDArray[np.float32]:
-    """Octagonal chamfer distance from ``region``, capped at ``limit``."""
+    """Euclidean distance from ``region``, capped at ``limit``."""
     return np.minimum(chamfer_distance(region, limit), float(limit)).astype(np.float32)
 
 

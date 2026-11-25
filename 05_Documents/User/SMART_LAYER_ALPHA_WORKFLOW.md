@@ -189,9 +189,11 @@ cp 03_AI/models/birefnet/birefnet_hr_matting_1024.onnx ~/.nova_layer/models/matt
   0으로 줄인다. 밴드보다 길게 뻗은 머리카락이 직선으로 잘리지 않는다.
 - **머리카락 샷 권장 설정:** Edge region 48px 안팎.
   - 자연 배경(하늘·실내 등): Edge colour(가장자리 색 제거)를 켜면 경계 halo가 줄어든다.
-  - **블루/그린스크린:** Edge colour를 끄고(원본 색 유지) 합성 단계에서 despill한다.
-    모션 블러가 있는 가는 머리카락은 알파가 낮게 추정되어, 색 제거가 스크린 색을
-    과하게 빼고 반대색(블루스크린 → 주황)으로 넘어가는 것이 확인됐다(2026-11-25 시험).
+  - **블루/그린스크린:** HR 모델이면 Edge colour를 **켠다**. HR은 알파가 정확해서 반투명
+    머리카락의 스크린 색이 거의 0으로 빠진다(푸른 기운: 켬 +1~4, 끔 +13~17, 단순
+    despill은 −15로 과하게 빠짐; `hair_plate/hair_edge_colour_hr.jpg`). lite 모델이면 끄고
+    합성 단계에서 despill한다. lite는 모션 블러가 있는 가는 머리카락의 알파를 낮게 잡아,
+    색 제거가 스크린 색을 과하게 빼고 반대색(블루스크린 → 주황)으로 넘어간다.
   - **빠른 움직임으로 경계가 크게 흐려진 샷:** Edge colour를 끈다. 모션 블러 부분은 BiRefNet이
     알파를 낮게 잡는 경향이 있고, 이때 가장자리 색 추정이 그 오차를 키워 정수리 등에 짙은
     청록·남색 얼룩을 만든다(LIE_103 f129). 원본 색이 더 자연스럽다.
@@ -202,6 +204,8 @@ cp 03_AI/models/birefnet/birefnet_hr_matting_1024.onnx ~/.nova_layer/models/matt
   (`06_Test/reports/birefnet_trial/birefnet_vs_color_frame2.png`).
 
 
+경계 밴드와 falloff 거리는 정확한 유클리드 거리로 계산한다(provider 1.5.0). 예전 팔각형 근사는
+모델 알파가 밴드 밖까지 클 때 수직·45° 직선 계단을 남겼다(`hair_plate/stairs_fix.jpg`).
 경계 밴드 양쪽 끝은 잘라내지 않고 부드럽게 이어 붙인다. 바깥쪽은 밴드 폭만큼 0으로, 안쪽(확실한
 전경)은 밴드 폭의 1/4만큼 1로 서서히 바뀐다. 그래서 빠르게 움직여 흐려진 머리 윗부분에 호 모양
 경계가 생기지 않고, 반투명 머리카락 속에 흰 조각이 박히지 않는다(provider 1.4.0).

@@ -231,6 +231,26 @@ go frame to frame while HR keeps a stable head outline. When flow fails (fast ca
 motion, reliable flow ~40–60%), a sharper matte produces larger warp errors, so the
 metric penalises sharpness there; treat tilt/whip sections visually.
 
+## Staircase edges and strand detail (2026-11-25)
+
+- Staircase: with HR, model alpha often extends well past the edge band; the outer
+  falloff then multiplied it by a weight built from the octagonal chamfer distance, whose
+  contours are 0°/45° polygons, leaving straight vertical/diagonal steps (hair f198).
+  `chamfer_distance` now computes exact Euclidean distance (two separable passes capped
+  at the limit; matches brute force to 5e-7; 0.29 s for two 1080p calls). Trimap
+  `round_band_v3`, provider 1.5.0. The steps disappear (`hair_plate/stairs_fix.jpg`).
+  The SAM mask's own pixel stairs do not reach the final alpha (checked at 4x zoom).
+- Edge colour with HR on the blue plate: blue excess in soft pixels ON +1..+4, OFF
+  +13..+17, simple despill −12..−16 (over-pulls). Guidance changed: HR → Edge colour on.
+- Strand detail: BiRefNet_HR-matting (trained at 2048, GitHub release
+  `BiRefNet_HR-matting-epoch_135.pth`, sha256 93842d02…) run at 1280 (fp32; 1536 and
+  2048 exceed 7 GB, bf16 gives non-finite output) separates gaps slightly more
+  confidently than the 1024 Swin-L model (`hair_plate/strands_compare.jpg`), ~37 s/frame.
+  This plate is motion-blurred and grainy, so individual strands are mostly not resolved
+  in the source; no model can recover strands the plate does not show. A sharp-hair
+  plate is needed to judge strand-level separation; the 2K model at 2048 is a candidate
+  for the RTX 3090 (24 GB) once Windows tuning starts.
+
 ## Decision
 
 No temporal stabilisation is needed for BiRefNet on this shot. Next checks:

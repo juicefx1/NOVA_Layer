@@ -46,7 +46,7 @@ from nova_layer.object_workflow.ports.precision_extraction import (
 )
 
 PROVIDER_ID = "local.matting"
-PROVIDER_VERSION = "1.4.0"  # 1.4.0: BiRefNet inner falloff; 1.3.0: round band
+PROVIDER_VERSION = "1.5.0"  # 1.5.0: exact Euclidean band/falloffs; 1.4.0: inner falloff
 COLOR_AFFINITY_BACKEND_ID = "color_affinity"
 CancelChecker = Callable[[], bool]
 

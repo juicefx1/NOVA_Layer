@@ -12,7 +12,7 @@ TrimapLabel = Literal["background", "unknown", "foreground"]
 TRIMAP_BACKGROUND = 0
 TRIMAP_UNKNOWN = 128
 TRIMAP_FOREGROUND = 255
-TRIMAP_ALGORITHM = "round_band_v2"
+TRIMAP_ALGORITHM = "round_band_v3"  # v3: exact Euclidean distances
 
 
 @dataclass(frozen=True, slots=True)
@@ -49,8 +49,8 @@ def build_trimap_from_binary_mask(
     - farther than ``unknown_radius`` inside the foreground → definite foreground
     - remaining band → unknown
 
-    Distances use an octagonal chamfer metric (``chamfer_distance``), so the band keeps
-    an even width around curves and corners. The image border is not treated as
+    Distances are exact Euclidean (``chamfer_distance``), so the band keeps an even
+    width around curves and corners. The image border is not treated as
     background, matching the previous edge-padded behaviour.
     """
     if binary_foreground.shape != (height, width):
@@ -86,33 +86,40 @@ def build_trimap_from_binary_mask(
 
 
 def chamfer_distance(region: NDArray[np.bool_], limit: int) -> NDArray[np.float32]:
-    """Approximate Euclidean distance (octagonal chamfer) from ``region``.
+    """Exact Euclidean distance from ``region``, computed up to ``limit``.
 
     Pixels inside ``region`` are 0; pixels farther than ``limit`` (or unreachable) are
-    ``limit + 1``. Alternating 3x3 cross and square growth steps give an octagon,
-    within about 8% of the Euclidean distance, instead of the square of a box filter.
+    ``limit + 1``. Two separable passes: the vertical distance to the region within each
+    column, then the minimum of ``dx^2 + dy^2`` over horizontal offsets up to ``limit``.
+    Exact distances keep falloff contours round; the former octagonal approximation
+    showed straight 0°/45° steps where a model's alpha extends past the edge band.
+    (The name is kept for API stability.)
     """
     limit = max(0, int(limit))
-    distance = np.full(region.shape, float(limit + 1), dtype=np.float32)
-    reached = np.asarray(region, dtype=bool).copy()
-    distance[reached] = 0.0
-    for step in range(1, limit + 1):
-        grown = reached.copy()
-        grown[1:, :] |= reached[:-1, :]
-        grown[:-1, :] |= reached[1:, :]
-        grown[:, 1:] |= reached[:, :-1]
-        grown[:, :-1] |= reached[:, 1:]
-        if step % 2 == 0:
-            grown[1:, 1:] |= reached[:-1, :-1]
-            grown[1:, :-1] |= reached[:-1, 1:]
-            grown[:-1, 1:] |= reached[1:, :-1]
-            grown[:-1, :-1] |= reached[1:, 1:]
-        new = grown & ~reached
-        if not new.any():
-            break
-        distance[new] = float(step)
-        reached = grown
-    return distance
+    inside = np.asarray(region, dtype=bool)
+    unreached = float(limit + 1)
+    if not inside.any():
+        return np.full(inside.shape, unreached, dtype=np.float32)
+    height, width = inside.shape
+    cap = float(limit + 1)
+    vertical = np.empty((height, width), dtype=np.float32)
+    previous = np.full(width, cap, dtype=np.float32)
+    for y in range(height):
+        previous = np.where(inside[y], 0.0, np.minimum(previous + 1.0, cap))
+        vertical[y] = previous
+    following = np.full(width, cap, dtype=np.float32)
+    for y in range(height - 1, -1, -1):
+        following = np.minimum(vertical[y], np.minimum(following + 1.0, cap))
+        vertical[y] = following
+    squared = np.square(vertical)
+    best = squared.copy()
+    for dx in range(1, min(limit, width - 1) + 1):
+        offset = float(dx * dx)
+        np.minimum(best[:, dx:], squared[:, :-dx] + offset, out=best[:, dx:])
+        np.minimum(best[:, :-dx], squared[:, dx:] + offset, out=best[:, :-dx])
+    distance = np.sqrt(best, dtype=np.float32)
+    distance[distance > limit] = unreached
+    return distance.astype(np.float32)
 
 
 def trimap_region_counts(trimap: Trimap) -> dict[str, int]:

@@ -53,7 +53,7 @@ def test_properties_from_previous_trimap_contract():
         width=32, height=24, binary_foreground=mask, unknown_radius=2
     )
     arr = trimap.as_array()
-    assert trimap.algorithm == TRIMAP_ALGORITHM == "round_band_v2"
+    assert trimap.algorithm == TRIMAP_ALGORITHM == "round_band_v3"
     assert arr[12, 16] == TRIMAP_FOREGROUND and arr[0, 0] == TRIMAP_BACKGROUND
     counts = trimap_region_counts(trimap)
     assert counts["foreground"] and counts["background"] and counts["unknown"]
@@ -81,3 +81,19 @@ def test_chamfer_distance_limits():
     distance = chamfer_distance(region, 3)
     assert distance[4, 4] == 0 and distance[4, 7] == 3 and distance[4, 8] == 4
     assert np.all(chamfer_distance(np.zeros((3, 3), dtype=bool), 2) == 3)
+
+
+def test_distance_is_exact_euclidean():
+    rng = np.random.default_rng(1)
+    region = rng.random((40, 50)) < 0.01
+    region[20, 25] = True
+    distance = chamfer_distance(region, 15)
+    ys, xs = np.nonzero(region)
+    yy, xx = np.mgrid[:40, :50]
+    brute = np.sqrt(((yy[..., None] - ys) ** 2 + (xx[..., None] - xs) ** 2).min(-1))
+    brute[brute > 15] = 16
+    assert np.abs(distance - brute).max() < 1e-4
+    single = np.zeros((61, 61), dtype=bool)
+    single[30, 30] = True
+    contour = chamfer_distance(single, 30)
+    assert contour[30 + 21, 30 + 21] == pytest.approx(np.hypot(21, 21), abs=1e-4)  # no 45° bias
