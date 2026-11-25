@@ -210,7 +210,26 @@ exported to ONNX (parity max 8.3e-5). `06_Test/reports/birefnet_trial/lite_vs_hr
 HR resolves the alpha under-estimation behind the motion-blur colour artefacts. Cost:
 ~30–38 s/frame on 2 CPU cores (≈5× lite), ~6 GB peak with basic ORT graph optimisation
 (full optimisation exceeded 7 GB). NOVA now prefers the HR file when installed.
-Pending: Mac timing/CoreML parity for HR, and flicker on the LIE_103/hair sequences.
+Pending: Mac timing/CoreML parity for HR.
+
+### HR vs lite on sequences (same code, Edge region 48, Edge colour on)
+
+Rendered in the cloud workspace from the original .mov files with the stored SAM masks
+(lite via ONNX ~21 s/frame, HR via torch ~30 s/frame on 2 cores).
+
+| Clip | Model | Farneback flicker | DIS flicker | Raw change |
+|---|---|---:|---:|---:|
+| Hair plate 180–203 | lite | 0.1395 | 0.0564 | 0.221 |
+| Hair plate 180–203 | HR | **0.1006** | **0.0482** | 0.171 |
+| LIE_103 110–133 | lite | 0.1250 | 0.0321 | 0.255 |
+| LIE_103 110–133 | HR | 0.1448 | 0.0309 | 0.272 |
+
+Hair: HR is steadier on both flows (Farneback -28%). LIE_103: identical up to f126;
+during the fast tilt (f127–133) HR scores worse on Farneback, but the frames show the
+opposite (`crowd_LIE_103/crowd_tilt_lite_hr.jpg`): lite's haze and teal patch come and
+go frame to frame while HR keeps a stable head outline. When flow fails (fast camera
+motion, reliable flow ~40–60%), a sharper matte produces larger warp errors, so the
+metric penalises sharpness there; treat tilt/whip sections visually.
 
 ## Decision
 

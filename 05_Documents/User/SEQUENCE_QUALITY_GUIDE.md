@@ -140,6 +140,9 @@ Reading the result:
   the footage: about 0.03 on fast, low-contrast hair; much lower on slow shots.
 - A low "reliable flow" share (for example under 40%) means fast or thin motion; treat
   the number as indicative only.
+- During fast camera moves or whip pans the flow itself fails. A sharper matte then scores
+  *worse* than a soft one even when it is visibly steadier (BiRefNet HR vs lite on
+  LIE_103 f127–133). Judge those sections by eye.
 - `nova-sequence-quality`'s dtSSD needs a reference matte; this tool does not.
 
 Measured examples (2026-11-25, `06_Test/reports/birefnet_trial/temporal/`):
