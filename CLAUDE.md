@@ -1,0 +1,144 @@
+# CLAUDE.md — NOVA Layer
+
+Read this first in every session, on every machine. Claude conversation history is
+stored per device; **this repository is the shared memory**. Keep this file current
+(see "Updating this file").
+
+## 1. Project and priority
+
+NOVA Layer is a VFX tool (Python 3.12, PySide6 desktop) that separates objects from
+plates: SAM 2 selection/tracking → trimap → matting (BiRefNet / ViTMatte / colour
+matting) → straight-alpha RGBA renders for Nuke.
+
+**Top priority: plate separation quality** — clean, stable, temporally steady mattes,
+including hair. Judge changes by measured quality and by looking at the frames.
+
+Owner: Juwon Lee (Dexter VFX). **Reply to the user in Korean.**
+
+## 2. One codebase, platform profiles
+
+Mac (Apple Silicon, MPS/CoreML) and Windows (NVIDIA RTX 3090 Ti 24 GB, CUDA) are the
+same product. Do **not** fork the code per machine.
+
+- Core logic (domain, recipes, trimap, matting pipeline, project schema) is shared and
+  platform-free.
+- Platform differences live only in device/provider selection and defaults:
+  `adapters/capabilities/torch_device.py` (`NOVA_TORCH_DEVICE`, CUDA bf16, offload),
+  `object_workflow/adapters/neural_matting.py` (`NOVA_ONNX_PROVIDER`), model lookup in
+  `birefnet_matting.py`, SAM checkpoint choice in `app/capability_selection.py`.
+- A tuning for one machine (e.g. BiRefNet 2K model at 2048 on the 3090) is added as an
+  option/profile that works on both machines, never as a separate code path that
+  changes results silently. Renders record device, model fingerprint and algorithm
+  versions so outputs stay comparable.
+- Projects must open on both machines. Never change the project schema on one branch
+  only.
+
+## 3. Repository map
+
+| Path | Content |
+|---|---|
+| `02_Source/` | Python package `nova_layer` (`src/`), tests, tools, `pyproject.toml` |
+| `02_Source/src/nova_layer/object_workflow/adapters/` | Matting: `local_matting_extraction.py` (engine), `birefnet_matting.py`, `neural_matting.py`, `trimap.py`, `foreground_estimation.py` |
+| `02_Source/src/nova_layer/app/` | Render/alpha services: `alpha_clip_service.py`, `alpha_extraction.py`, `capability_selection.py` |
+| `02_Source/src/nova_layer/adapters/capabilities/` | SAM 2 image/video adapters, motion-aware selection, torch device |
+| `02_Source/src/nova_layer/domain/models.py` | Smart Layer project schema (currently **1.6**), `AlphaExtractionRecipe` |
+| `02_Source/tools/` | `prepare_birefnet_onnx.py`, `benchmark_onnx_providers.py`, … |
+| `00_Project/01_Implementation/` | Architecture (`ARCHITECTURE.md`) and **trial records** (e.g. `20261124_BIREFNET_EDGE_TRIAL.md`) |
+| `03_AI/` | Model notes and license records; weights in `03_AI/models/` (git-ignored) |
+| `05_Documents/User/` | User guides (`SMART_LAYER_ALPHA_WORKFLOW.md` in Korean, `SEQUENCE_QUALITY_GUIDE.md`, `WINDOWS_NVIDIA_SETUP.md`, `NUKE_INTEGRATION.md`) |
+| `04_Assets/` | Test plates/clips (git-ignored) |
+| `06_Test/reports/` | Generated reports and trial images (git-ignored) |
+
+Architecture rules are in `00_Project/01_Implementation/ARCHITECTURE.md` and
+`05_Documents/Developer/00_DEVELOPER_GUIDE.md` (dependency direction, no Qt/AI in
+domain, Object Workflow schema 2.0 kept separate from the Smart Layer schema).
+
+## 4. Setup and checks
+
+```bash
+cd 02_Source
+python3.12 -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
+python -m pip install -e ".[desktop,dev,ai,depth,matting]"   # NVIDIA: matting-cuda instead of matting
+# Windows CUDA torch first: see 05_Documents/User/WINDOWS_NVIDIA_SETUP.md
+```
+
+Required gate before committing (mirrors `.github/workflows/ci.yml`):
+
+```bash
+python -m ruff check src tests
+python -m mypy                      # strict, src/nova_layer
+QT_QPA_PLATFORM=offscreen python -m pytest -m "not real_model and not real_host"
+```
+
+- Ruff: py312, line length 100, rules E/F/I/UP/B. The Nuke plug-in
+  (`host/nuke_plugin/`) must stay Python 3.7 compatible and stdlib-only.
+- mypy strict on `src/nova_layer`; vendored code under `_vendor/` is excluded.
+- Headless environments without Qt (e.g. a Linux VM without libEGL) cannot collect
+  Qt-dependent tests; run Qt-free tests with `--noconftest` there and say clearly that
+  the full suite must be run on the Mac/PC.
+
+## 5. Change conventions
+
+- Every behaviour change gets tests (Qt-free where possible) and a short entry in the
+  relevant trial record or user doc.
+- **Versioning provenance:** when matting output changes, bump
+  `PROVIDER_VERSION` in `local_matting_extraction.py` and/or the algorithm id
+  (`ALGORITHM_NAME` in `birefnet_matting.py`, `TRIMAP_ALGORITHM` in `trimap.py`) and
+  note why in the comment.
+- **Schema changes:** add a field with a default, bump `schema_version` in
+  `domain/models.py`, add `migrate_X_to_Y` in `adapters/persistence/migrations.py`,
+  update `host/snapshot_export.py` accepted versions, and omit the default value in
+  `HeadlessHostSession._render_input_fingerprint` so existing operation IDs stay valid.
+  Update tests that assert the schema version.
+- **New CLI command:** add to `[project.scripts]` in `pyproject.toml`, to
+  `EXPECTED_COMMANDS` (`release_artifact.py`) and `SMOKE_MODULES`
+  (`release_install_smoke.py`), and to the command list in `02_Source/README.md`.
+- Optional heavy dependencies (torch, onnxruntime, OpenCV) are imported lazily and fail
+  with a clear error; never silently fall back to a different engine or device.
+- Never claim a quality improvement from a metric alone. Use an independent measure
+  (e.g. `--flow farneback` when the processing used DIS flow), check frames visually,
+  and report negative or inconclusive results honestly.
+
+## 6. Matting pipeline: current state (keep updated)
+
+- Default quality path: SAM 2.1 mask → round trimap (`round_band_v3`, exact Euclidean
+  distance) → **BiRefNet** crop matting (`birefnet_crop_matting_v3`, provider 1.6.0)
+  with outer falloff (band width) and inner falloff (¼ band) instead of hard clamps →
+  optional edge foreground colour estimation → optional temporal smoothing.
+- Letterbox/slate bars at frame edges are detected and forced to background.
+- Models: `~/.nova_layer/models/matting/birefnet_hr_matting_1024.onnx` (Swin-L
+  "BiRefNet-matting", preferred) or `birefnet_lite_matting_1024.onnx`;
+  `NOVA_BIREFNET_ONNX_MODEL` overrides. Create with `tools/prepare_birefnet_onnx.py`.
+  License records: `03_AI/08_BIREFNET_MATTING_LICENSE_RECORD.md`.
+- HR vs lite: HR fixes alpha under-estimation in motion blur and separates hair
+  strands/gaps far better; ~5× slower (≈30 s/frame on 2 CPU cores, ~6 GB RAM).
+- Recommended settings: hair → Edge region ~48 px; with HR, Edge colour **on** (also
+  for blue/green screen); with lite on screens or heavy motion blur, Edge colour off.
+- Recipe field `temporal_smoothing` (off/standard/strong, Schema 1.6) runs
+  motion-compensated smoothing in `alpha_clip_service.py` with a one-frame delay.
+- Evaluation tools: `nova-sequence-quality` (vs reference), `nova-temporal-stability`
+  (reference-free flicker; unreliable during fast camera moves), `nova-temporal-smooth`.
+- Open items: strand-level validation needs a sharp-hair plate; BiRefNet_HR-matting 2K
+  (`BiRefNet_HR-matting-epoch_135.pth`) at 2048 is a Windows/3090 candidate (exceeds
+  7 GB on CPU); Mac CoreML timing for HR; SAM 3.1 as an optional Windows tracker.
+
+Details and measurements: `00_Project/01_Implementation/20261124_BIREFNET_EDGE_TRIAL.md`.
+
+## 7. Git workflow and cross-device continuity
+
+- GitHub (`juicefx1/NOVA_Layer`) is the source of truth between Mac and PC. Pull before
+  starting; push finished work so the other machine (and its Claude) sees it.
+- Work on a branch (currently `sync/2026-11-worktree-history`); do not commit directly
+  to `main`. Push or open PRs only when the user asks.
+- Other tools (Cursor, Codex, ChatGPT) also edit this repo. Check `git status` first and
+  never commit or revert files you did not change (e.g. untracked `tools/*.py` trials,
+  `05_Documents/Development/`, `genjutsu_work/`, `Claude outputs/`).
+- Commit messages: imperative subject, a body that says what changed and the measured
+  result.
+- Do not commit model weights, plates, or generated reports (all git-ignored).
+
+## 8. Updating this file
+
+At the end of a work session that changes behaviour, defaults, versions or open items,
+update §6 (and §2/§5 if conventions change) in the same commit as the work. Keep it
+short; put measurements in the trial records, not here.
