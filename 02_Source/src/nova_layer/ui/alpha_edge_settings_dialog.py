@@ -36,7 +36,7 @@ class AlphaEdgeSettingsDialog(QDialog):
 
         layout = QVBoxLayout(self)
         note = QLabel(
-            "These settings affect Color and Neural matting previews and future renders. "
+            "These settings affect BiRefNet, Neural and Color matting previews and future renders. "
             "Existing renders remain unchanged. Preview before processing the clip."
         )
         note.setWordWrap(True)
