@@ -176,8 +176,10 @@ QT_QPA_PLATFORM=offscreen python -m pytest -m "not real_model and not real_host"
   needs no offset. Stored values, signals and internal render files stay 0-based indices.
 - Matte review: View → Matte View (Alt+1…5, M cycles) redraws the alpha preview as
   checkerboard, alpha, red overlay on the plate, over black, or source
-  (`app/alpha_extraction.render_matte_view`). Viewer zoom for edge inspection is still
-  missing.
+  (`app/alpha_extraction.render_matte_view`). Viewer zoom/pan (`ui/guidance_viewer.py`):
+  wheel or pinch zooms at the cursor, trackpad scroll / middle-drag / Alt+drag pans, F fits,
+  1 = 100%; above 2x pixels draw sharp. All widget↔image mapping goes through
+  `_display_rect`, so guidance clicks stay correct when zoomed.
 - Mac speed (M1 Pro 16 GB, CPU): HR-2K 1280 18.3 s/inference, HR 1024 14.3 s. CoreML is
   slower for HR-2K (52.6 s, 54 partitions) and only 1.2x faster for HR 1024: keep CPU on
   Mac. Details: `05_Documents/User/RESEARCH_MODELS_RUNBOOK.md`.

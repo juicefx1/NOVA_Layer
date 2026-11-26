@@ -6,16 +6,18 @@ from uuid import UUID
 
 import numpy as np
 from numpy.typing import NDArray
-from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import (
     QColor,
     QImage,
+    QKeyEvent,
     QMouseEvent,
+    QNativeGestureEvent,
     QPainter,
     QPaintEvent,
     QPen,
-    QPixmap,
     QResizeEvent,
+    QWheelEvent,
 )
 from PySide6.QtWidgets import QLabel
 
@@ -73,6 +75,11 @@ class GuidanceViewer(QLabel):
         self._performance_hud_opacity = 0.85
         self._performance_hud_signature: str | None = None
         self._image: QImage | None = None
+        # View transform: 1.0 = fit to the widget; pan is in widget pixels.
+        self._zoom = 1.0
+        self._pan = QPointF(0.0, 0.0)
+        self._pan_anchor: QPointF | None = None
+        self.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
         self._mask_overlay: QImage | None = None
         self._depth_grayscale: NDArray[np.uint8] | None = None
         self._depth_overlay_enabled = False
@@ -193,6 +200,9 @@ class GuidanceViewer(QLabel):
 
     def clear_frame(self) -> None:
         """Drop pixels and every overlay tied to the previous media frame."""
+        self._zoom = 1.0
+        self._pan = QPointF(0.0, 0.0)
+        self._pan_anchor = None
         self._clear_guidance_stroke()
         self._frame = None
         self._false_color_frame = None
@@ -513,15 +523,113 @@ class GuidanceViewer(QLabel):
         return ix, iy
 
     def _update_display_rect(self) -> None:
-        """Recompute letterboxed display rect from current widget / image size."""
+        """Recompute the display rect: letterboxed fit, scaled by zoom and moved by pan.
+
+        Every widget↔image mapping goes through this rect, so guidance clicks, hover
+        and overlays stay correct at any zoom.
+        """
         if self._image is None or self.width() <= 0 or self.height() <= 0:
             self._display_rect = QRect()
             return
         image_size = self._image.size()
         image_size.scale(self.size(), Qt.AspectRatioMode.KeepAspectRatio)
-        x = (self.width() - image_size.width()) // 2
-        y = (self.height() - image_size.height()) // 2
-        self._display_rect = QRect(x, y, image_size.width(), image_size.height())
+        width = max(1, round(image_size.width() * self._zoom))
+        height = max(1, round(image_size.height() * self._zoom))
+        x = round((self.width() - width) / 2 + self._pan.x())
+        y = round((self.height() - height) / 2 + self._pan.y())
+        self._display_rect = QRect(x, y, width, height)
+
+    # -- zoom and pan -------------------------------------------------------------------
+    MIN_ZOOM = 1.0
+    MAX_ZOOM = 64.0
+
+    @property
+    def zoom(self) -> float:
+        return self._zoom
+
+    def _fit_scale(self) -> float:
+        if self._image is None or self._image.width() <= 0:
+            return 1.0
+        size = self._image.size()
+        size.scale(self.size(), Qt.AspectRatioMode.KeepAspectRatio)
+        return size.width() / float(self._image.width())
+
+    def zoom_to_fit(self) -> None:
+        self._zoom = 1.0
+        self._pan = QPointF(0.0, 0.0)
+        self._update_display_rect()
+        self.update()
+
+    def zoom_to_actual_pixels(self, anchor: QPointF | None = None) -> None:
+        """One image pixel per screen pixel (or more, if the fit is already larger)."""
+        fit = self._fit_scale()
+        target = max(self.MIN_ZOOM, 1.0 / fit) if fit > 0 else 1.0
+        self.zoom_at(target / self._zoom, anchor)
+
+    def zoom_at(self, factor: float, anchor: QPointF | None = None) -> None:
+        """Multiply zoom by ``factor`` keeping the image point under ``anchor`` fixed."""
+        if self._image is None or factor <= 0:
+            return
+        new_zoom = min(self.MAX_ZOOM, max(self.MIN_ZOOM, self._zoom * factor))
+        if new_zoom == self._zoom:
+            return
+        self._update_display_rect()
+        point = anchor if anchor is not None else QPointF(self.width() / 2, self.height() / 2)
+        rect = self._display_rect
+        fx = (point.x() - rect.left()) / max(1, rect.width())
+        fy = (point.y() - rect.top()) / max(1, rect.height())
+        self._zoom = new_zoom
+        if new_zoom == self.MIN_ZOOM:
+            self._pan = QPointF(0.0, 0.0)
+        else:
+            self._pan = QPointF(0.0, 0.0)
+            self._update_display_rect()
+            fresh = self._display_rect
+            self._pan = QPointF(
+                point.x() - (fresh.left() + fx * fresh.width()),
+                point.y() - (fresh.top() + fy * fresh.height()),
+            )
+        self._update_display_rect()
+        self.update()
+
+    def pan_by(self, dx: float, dy: float) -> None:
+        if self._zoom <= self.MIN_ZOOM:
+            return
+        self._pan = QPointF(self._pan.x() + dx, self._pan.y() + dy)
+        self._update_display_rect()
+        self.update()
+
+    def wheelEvent(self, event: QWheelEvent) -> None:
+        if self._image is None:
+            return super().wheelEvent(event)
+        pixel = event.pixelDelta()
+        ctrl = bool(event.modifiers() & Qt.KeyboardModifier.ControlModifier)
+        if not pixel.isNull() and not ctrl:
+            # Trackpad two-finger scroll pans; pinch (native gesture) zooms.
+            self.pan_by(pixel.x(), pixel.y())
+        else:
+            steps = event.angleDelta().y() / 120.0
+            if steps:
+                self.zoom_at(1.25 ** steps, event.position())
+        event.accept()
+
+    def event(self, event: QEvent) -> bool:
+        if isinstance(event, QNativeGestureEvent) and (
+            event.gestureType() == Qt.NativeGestureType.ZoomNativeGesture
+        ):
+            self.zoom_at(1.0 + event.value(), event.position())
+            return True
+        return super().event(event)
+
+    def keyPressEvent(self, event: QKeyEvent) -> None:
+        if event.key() == Qt.Key.Key_F and not event.modifiers():
+            self.zoom_to_fit()
+        elif event.key() == Qt.Key.Key_1 and not event.modifiers():
+            self.zoom_to_actual_pixels()
+        else:
+            super().keyPressEvent(event)
+            return
+        event.accept()
 
     def set_mask_overlay(self, mask: NDArray[np.uint8] | None) -> None:
         if mask is None:
@@ -589,19 +697,9 @@ class GuidanceViewer(QLabel):
         painter = QPainter(self)
         if self._image is not None:
             self._update_display_rect()
-            pixmap = QPixmap.fromImage(self._image).scaled(
-                self._display_rect.size(),
-                Qt.AspectRatioMode.IgnoreAspectRatio,
-                Qt.TransformationMode.SmoothTransformation,
-            )
-            painter.drawPixmap(self._display_rect, pixmap)
+            self._draw_scaled(painter, self._image)
             if self._depth_region_overlay is not None:
-                region = QPixmap.fromImage(self._depth_region_overlay).scaled(
-                    self._display_rect.size(),
-                    Qt.AspectRatioMode.IgnoreAspectRatio,
-                    Qt.TransformationMode.SmoothTransformation,
-                )
-                painter.drawPixmap(self._display_rect, region)
+                self._draw_scaled(painter, self._depth_region_overlay)
             self._paint_object_select_marker(painter)
             if (
                 self._show_false_color_legend
@@ -611,19 +709,52 @@ class GuidanceViewer(QLabel):
                 self._paint_false_color_legend(painter)
             self._paint_guidance(painter)
             if self._mask_overlay is not None:
-                overlay = QPixmap.fromImage(self._mask_overlay).scaled(
-                    self._display_rect.size(),
-                    Qt.AspectRatioMode.IgnoreAspectRatio,
-                    Qt.TransformationMode.SmoothTransformation,
-                )
-                painter.drawPixmap(self._display_rect, overlay)
+                self._draw_scaled(painter, self._mask_overlay)
             self._paint_overlay_caption(painter)
+            self._paint_zoom_badge(painter)
             if self._interaction_hud is not None:
                 self._paint_interaction_hud(painter)
             elif self._first_use_instruction is not None:
                 self._paint_first_use_instruction(painter)
         if self._performance_hud_enabled and self._performance_hud_lines:
             self._paint_performance_hud(painter)
+
+    def _draw_scaled(self, painter: QPainter, image: QImage) -> None:
+        """Draw ``image`` into the display rect, sampling only the visible part.
+
+        Below ~2 screen pixels per image pixel the image is smoothed; above that each
+        image pixel is drawn as a sharp block so single hair strands can be inspected.
+        """
+        rect = self._display_rect
+        if rect.isEmpty() or image.isNull():
+            return
+        visible = rect.intersected(self.rect())
+        if visible.isEmpty():
+            return
+        sx = image.width() / float(rect.width())
+        sy = image.height() / float(rect.height())
+        source = QRectF(
+            (visible.left() - rect.left()) * sx, (visible.top() - rect.top()) * sy,
+            visible.width() * sx, visible.height() * sy,
+        )
+        smooth = rect.width() < 2 * image.width()
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, smooth)
+        painter.drawImage(QRectF(visible), image, source)
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, False)
+
+    def _paint_zoom_badge(self, painter: QPainter) -> None:
+        if self._zoom <= self.MIN_ZOOM or self._image is None:
+            return
+        percent = self._display_rect.width() / max(1, self._image.width()) * 100.0
+        text = f"{percent:.0f}%  ·  F fit  ·  1 = 100%"
+        metrics = painter.fontMetrics()
+        width = metrics.horizontalAdvance(text) + 16
+        height = metrics.height() + 8
+        x = self.width() - width - 10
+        y = self.height() - height - 10
+        painter.fillRect(QRect(x, y, width, height), QColor(17, 19, 24, 190))
+        painter.setPen(QColor("#e8ecf4"))
+        painter.drawText(x + 8, y + 4 + metrics.ascent(), text)
 
     def _paint_false_color_legend(self, painter: QPainter) -> None:
         """Legend at top-right so Performance HUD can occupy top-left."""
@@ -870,7 +1001,17 @@ class GuidanceViewer(QLabel):
                         parts.append(f"dc {confidence:.2f}")
                     painter.drawText(position + QPoint(9, 9), " · ".join(parts))
 
+    def _is_pan_press(self, event: QMouseEvent) -> bool:
+        return event.button() == Qt.MouseButton.MiddleButton or (
+            event.button() == Qt.MouseButton.LeftButton
+            and bool(event.modifiers() & Qt.KeyboardModifier.AltModifier)
+        )
+
     def mousePressEvent(self, event: QMouseEvent) -> None:
+        if self._image is not None and self._is_pan_press(event):
+            self._pan_anchor = event.position()
+            self.setCursor(Qt.CursorShape.ClosedHandCursor)
+            return
         if self._depth_pick_mode and event.button() == Qt.MouseButton.LeftButton:
             coords = self.widget_to_image_coordinates(event.position())
             self._last_click_shift = bool(
@@ -935,6 +1076,11 @@ class GuidanceViewer(QLabel):
             self._drag_start = event.position().toPoint()
 
     def mouseMoveEvent(self, event: QMouseEvent) -> None:
+        if self._pan_anchor is not None:
+            delta = event.position() - self._pan_anchor
+            self._pan_anchor = event.position()
+            self.pan_by(delta.x(), delta.y())
+            return
         self._emit_pixel_hover(event.position())
         if self._stroke_polarity is not None:
             if event.buttons() & Qt.MouseButton.LeftButton:
@@ -973,6 +1119,10 @@ class GuidanceViewer(QLabel):
         self.pixel_hover_cleared.emit()
 
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:
+        if self._pan_anchor is not None:
+            self._pan_anchor = None
+            self.unsetCursor()
+            return
         if self._stroke_polarity is not None:
             normalized = self._to_normalized(event.position().toPoint())
             if normalized is not None:
