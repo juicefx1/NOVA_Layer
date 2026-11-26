@@ -111,8 +111,9 @@ QT_QPA_PLATFORM=offscreen python -m pytest -m "not real_model and not real_host"
 - Letterbox/slate bars at frame edges are detected and forced to background.
 - Models, in preference order under `~/.nova_layer/models/matting/`:
   `birefnet_hr2k_matting_1280.onnx` (Swin-L "BiRefNet_HR-matting", trained at 2048, run
-  at 1280; best: on keyed long-hair ground truth edge MAE 0.087 vs 0.100 and half the
-  gross errors of HR 1024, same CPU time), `birefnet_hr_matting_1024.onnx`,
+  at 1280; on keyed ground truth over full clips: long flying hair edge MAE 0.095 vs
+  0.104 and gross errors 5.0% vs 7.0%; short hair equal (0.041 vs 0.040); less flicker
+  on both; same CPU time), `birefnet_hr_matting_1024.onnx`,
   `birefnet_lite_matting_1024.onnx`;
   `NOVA_BIREFNET_ONNX_MODEL` overrides. Create with `tools/prepare_birefnet_onnx.py`.
   License records: `03_AI/08_BIREFNET_MATTING_LICENSE_RECORD.md`.

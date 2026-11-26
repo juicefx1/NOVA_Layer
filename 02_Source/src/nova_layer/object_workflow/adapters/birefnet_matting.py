@@ -52,8 +52,8 @@ MODEL_FILENAME = "birefnet_lite_matting_1024.onnx"
 # far less alpha under-estimation in motion blur than lite, at roughly 5x the CPU time.
 HR_MODEL_FILENAME = "birefnet_hr_matting_1024.onnx"
 # Swin-L "BiRefNet_HR-matting" (trained at 2048) exported at 1280: preferred over both.
-# On keyed long-flying-hair ground truth: edge MAE 0.087 vs 0.100 (HR 1024), gross errors
-# 3.3% vs 6.3%; ~same CPU time. 2048 exceeds 7 GB on CPU; export 2048 for a 24 GB GPU.
+# Keyed ground truth, full clips: long flying hair edge MAE 0.095 vs 0.104 (HR 1024), gross
+# errors 5.0% vs 7.0%; short hair equal; less flicker on both; ~same CPU time. 2048 exceeds 7 GB on CPU; export 2048 for a 24 GB GPU.
 HR2K_MODEL_FILENAME = "birefnet_hr2k_matting_1280.onnx"
 HR_MODEL_FILENAMES = (HR2K_MODEL_FILENAME, HR_MODEL_FILENAME)
 IMAGENET_MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32)

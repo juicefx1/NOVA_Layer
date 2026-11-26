@@ -33,6 +33,25 @@ NOVA Layer는 실행하는 장치에 맞춰 엔진을 자동으로 고른다. �
    ```
    앱의 진단 화면에 "SAM 2.1 Large ready on NVIDIA GeForce RTX ... (24 GB)"가 보이면 된다.
 
+## 머리카락 매팅 모델 (BiRefNet HR-2K)
+
+Mac과 같은 모델 파일을 쓴다. `~/.nova_layer/models/matting/`(Windows:
+`%USERPROFILE%\.nova_layer\models\matting\`)에 있는 것 중 가장 좋은 것을 자동으로 고른다:
+`birefnet_hr2k_matting_1280.onnx` > `birefnet_hr_matting_1024.onnx` > lite.
+
+- Mac의 `birefnet_hr2k_matting_1280.onnx`(886 MB)를 그대로 복사하면 결과가 같다(권장 기본).
+- 3090(24 GB)에서는 원래 학습 해상도인 2048 변환을 시험할 수 있다. 변환은 앱 설치와
+  별개로 한 번만 한다:
+  ```bat
+  git clone https://github.com/ZhengPeng7/BiRefNet
+  python 02_Source\tools\prepare_birefnet_onnx.py --birefnet-repo BiRefNet ^
+    --source-revision <git rev-parse HEAD> --weights BiRefNet_HR-matting-epoch_135.pth ^
+    --backbone swin_v1_l --size 2048 --output birefnet_hr2k_matting_2048.onnx
+  ```
+  2048 파일은 아직 자동 선택 목록에 없다. `NOVA_BIREFNET_ONNX_MODEL`로 지정해 비교하고,
+  정답 벤치마크(`tools/research_fusion_benchmark.py`)에서 1280보다 좋으면 기본값으로 올린다.
+  Mac과 해상도가 다르면 `nova-render-parity`는 당연히 FAIL이다(모델 지문이 다름).
+
 ## 환경 변수
 
 | 변수 | 기본값 | 설명 |

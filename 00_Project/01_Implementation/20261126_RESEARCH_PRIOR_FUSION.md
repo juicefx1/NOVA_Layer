@@ -133,3 +133,19 @@ Exported as `birefnet_hr2k_matting_1280.onnx` (MIT; record in
 now preferred automatically. `prepare_birefnet_onnx.py` runs reference, export, verify and
 finalize in separate processes and exports without constant folding, so Swin-L at 1280
 exports in ~6 GB. Image: `06_Test/reports/research_prior/hr2k_vs_hr.jpg`.
+
+### Full-clip check (all frames; slate rows excluded)
+
+| | Long hair (24 f) MAE | gross | dtSSD | Short hair (22 f) MAE | gross | dtSSD |
+|---|---|---|---|---|---|---|
+| HR 1024 | 0.1036 | 7.03% | 0.178 | 0.0401 | 3.15% | 0.077 |
+| **HR-2K 1280** | **0.0953** | **4.96%** | 0.168 | 0.0406 | 3.38% | 0.070 |
+| HR-2K + smoothing standard | 0.0952 | 4.93% | 0.167 | 0.0405 | 3.37% | 0.069 |
+| HR-2K + smoothing strong | 0.0950 | 4.87% | 0.167 | 0.0404 | 3.32% | 0.066 |
+| HR-2K + research veto (MatAnyone 2) | 0.0954 | 5.14% | 0.170 | **0.0338** | **2.68%** | **0.062** |
+
+Correction: the 6+2-frame table above overstated the short-hair gain; over the whole
+short-hair clip HR-2K equals HR 1024 at the edge and flickers less. The long-hair gain
+holds. Temporal smoothing helps a little on both (strong > standard); presets unchanged
+because the gain is < 1% MAE. The research veto still removes the lookalike leak on top
+of HR-2K and stays neutral on long hair.
