@@ -15,6 +15,20 @@ including hair. Judge changes by measured quality and by looking at the frames.
 
 Owner: Juwon Lee (Dexter VFX). **Reply to the user in Korean.**
 
+### Working with the owner
+
+- "계속하자" / "진행해줘" = continue with your own recommended next step; do not stop to
+  ask when a reasonable default exists. Report progress in short Korean text messages
+  while long jobs run (what step, what was measured).
+- Test it yourself ("네가 테스트해줘"): run the pipeline on real clips, look at frames,
+  and use the ground-truth benchmarks (§6) before claiming a quality change. Report
+  negative results and corrections plainly.
+- Installing tools/models from GitHub for testing is allowed. Deleting regenerable,
+  no-effect files (caches, git temp files, transfer chunks, duplicate model copies) is
+  allowed; ask before deleting anything else.
+- Non-commercial research models are allowed only as opt-in research (§6).
+- Commit as `Juwon Lee <juicefx1@gmail.com>`; push only when asked.
+
 ## 2. One codebase, platform profiles
 
 Mac (Apple Silicon, MPS/CoreML) and Windows (NVIDIA RTX 3090 Ti 24 GB, CUDA) are the
@@ -175,6 +189,29 @@ Details and measurements: `00_Project/01_Implementation/20261124_BIREFNET_EDGE_T
 - Commit messages: imperative subject, a body that says what changed and the measured
   result.
 - Do not commit model weights, plates, or generated reports (all git-ignored).
+
+## 7b. Handoff: where the work stands (2026-11-26, Mac → PC)
+
+Last Mac commit before the PC move: see `git log`; the PC copy came on an SSD
+(`NOVA_for_PC`, with models in `nova_layer_models/matting`). Next steps on the PC
+(RTX 3090 Ti 24 GB), in order:
+
+1. Install per `05_Documents/User/WINDOWS_NVIDIA_SETUP.md`; copy the matting models to
+   `%USERPROFILE%\.nova_layer\models\matting`; run the Qt-free and full test suites.
+2. Check CUDA SAM 2 (`nova-video-benchmark`) and BiRefNet on CUDA
+   (`tools/benchmark_onnx_providers.py` on the HR-2K model); record s/frame.
+3. Render a reference shot on PC and compare with the Mac render (`nova-render-parity`)
+   to calibrate parity thresholds.
+4. Export HR-2K at native 2048 (`prepare_birefnet_onnx.py --size 2048`) and score it on
+   `06_Test/benchmarks` against the 1280 model; promote only if better.
+5. If Hugging Face is reachable: VideoMaMa and GVM via
+   `tools/research_external_benchmark.py` (`05_Documents/User/RESEARCH_MODELS_RUNBOOK.md`).
+6. Later: SAM 3.1 as an optional Windows tracker.
+
+History of decisions and measurements: `00_Project/01_Implementation/` (newest:
+`20261126_RESEARCH_PRIOR_FUSION.md`, `20261126_GREENSCREEN_TEST_AND_HAIR_RESEARCH.md`,
+`20261124_BIREFNET_EDGE_TRIAL.md`); benchmark build scripts in
+`00_Project/01_Implementation/benchmark_scripts/`.
 
 ## 8. Updating this file
 
