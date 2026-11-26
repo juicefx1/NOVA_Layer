@@ -9,6 +9,7 @@ from nova_layer.adapters.media.image_sequence_reader import (
     ImageSequenceReader,
     _load_openimageio,
     list_sequence_files,
+    sequence_first_frame_number,
 )
 from nova_layer.adapters.media.media_reader_factory import MediaReaderFactory
 from nova_layer.adapters.persistence.json_store import JsonProjectStore
@@ -178,6 +179,10 @@ def _export_render_from_project_locked(
         },
         smart_layer={"id": str(layer.id), "name": layer.name},
         frame_rate=shot.media.frame_rate,
+        source_frame_offset=(
+            sequence_first_frame_number(Path(shot.media.source_path))
+            if shot.media.source_path else 0
+        ),
         **scene_kwargs,  # type: ignore[arg-type]
     )
     return result.path

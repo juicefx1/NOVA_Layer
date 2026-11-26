@@ -171,9 +171,9 @@ QT_QPA_PLATFORM=offscreen python -m pytest -m "not real_model and not real_host"
   removal were measured and rejected (≤ 2% gain).
 - UI frame numbers: the workspace shows and accepts the media's own frame numbers
   (`frame_0180.png` → 180; `ui/frame_numbers.FrameSpinBox`, offset from
-  `sequence_first_frame_number`). Stored values, signals and render/export file names
-  are still 0-based indices; renaming render outputs to source numbers (for Nuke) is an
-  open item that touches render references and the Nuke plug-in.
+  `sequence_first_frame_number`). Exports (PNG/EXR/True Scene EXR) are named and ranged by
+  the same source numbers (`source_frame_offset` in `export_smart_layer_assets`), so Nuke
+  needs no offset. Stored values, signals and internal render files stay 0-based indices.
 - Mac speed (M1 Pro 16 GB, CPU): HR-2K 1280 18.3 s/inference, HR 1024 14.3 s. CoreML is
   slower for HR-2K (52.6 s, 54 partitions) and only 1.2x faster for HR 1024: keep CPU on
   Mac. Details: `05_Documents/User/RESEARCH_MODELS_RUNBOOK.md`.

@@ -32,6 +32,7 @@ from nova_layer.adapters.media.image_sequence_reader import (
     ImageSequenceReader,
     _load_openimageio,
     list_sequence_files,
+    sequence_first_frame_number,
 )
 from nova_layer.adapters.media.media_reader_factory import MediaReaderFactory
 from nova_layer.adapters.media.pyav_reader import PyAvMediaReader
@@ -5398,6 +5399,11 @@ class ProjectController(QObject):
             color_policy=load_render_color_metadata(package, render),
             should_cancel=should_cancel,
             report_progress=report_progress,
+            # Name files by the plate's own frame numbers so Nuke needs no offset.
+            source_frame_offset=(
+                sequence_first_frame_number(Path(shot.media.source_path))
+                if shot.media.source_path else 0
+            ),
             **snapshot.scene_kwargs,  # type: ignore[arg-type]
         )
         return result.path

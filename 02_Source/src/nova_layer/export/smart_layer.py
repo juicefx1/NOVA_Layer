@@ -236,7 +236,16 @@ def export_smart_layer_assets(
     config_source: str | None = None,
     should_cancel: Callable[[], bool] | None = None,
     report_progress: Callable[[int, int, str], None] | None = None,
+    source_frame_offset: int = 0,
 ) -> SmartLayerExportResult:
+    """Export a render for compositing.
+
+    Sequence files are named by source frame number (render index + ``source_frame_offset``,
+    e.g. ``frame_000180.exr`` for a plate numbered from 180) and the manifest's render range
+    uses the same numbers, so Nuke lines the layer up with the plate without an offset.
+    """
+    if source_frame_offset < 0:
+        raise SmartLayerExportError("source_frame_offset must not be negative.")
     try:
         destination_root = assert_path_outside_root(
             package_path,
@@ -282,6 +291,7 @@ def export_smart_layer_assets(
                 config_source=config_source,
                 should_cancel=should_cancel,
                 report_progress=report_progress,
+                source_frame_offset=int(source_frame_offset),
             )
     except ExternalWriteLeaseError as exc:
         raise SmartLayerExportError(str(exc)) from exc
@@ -309,7 +319,9 @@ def _export_smart_layer_assets_locked(
     config_source: str | None,
     should_cancel: Callable[[], bool] | None,
     report_progress: Callable[[int, int, str], None] | None,
+    source_frame_offset: int = 0,
 ) -> SmartLayerExportResult:
+    offset = int(source_frame_offset)
     if export_path.exists():
         raise SmartLayerExportError(f"Export destination already exists: {export_path}")
     staging_name = f".{safe_stem}.staging_{uuid4().hex}"
@@ -330,7 +342,9 @@ def _export_smart_layer_assets_locked(
             for frame in render.frames:
                 _raise_if_cancelled(cancel)
                 source = _package_render_file(package_path, frame.image_reference)
-                destination = _staging_child(staging_path, source.name)
+                destination = _staging_child(
+                    staging_path, f"frame_{frame.frame_number + offset:06d}{source.suffix.lower()}"
+                )
                 copy2(source, destination)
                 _raise_if_cancelled(cancel)
                 exported_files.append(
@@ -346,7 +360,9 @@ def _export_smart_layer_assets_locked(
                 source = _package_render_file(package_path, frame.image_reference)
                 rgba = load_rgba_png(source)
                 _raise_if_cancelled(cancel)
-                destination = _staging_child(staging_path, f"frame_{frame.frame_number:06d}.exr")
+                destination = _staging_child(
+                    staging_path, f"frame_{frame.frame_number + offset:06d}.exr"
+                )
                 write_openexr_rgba(destination, rgba)
                 _raise_if_cancelled(cancel)
                 exported_files.append(
@@ -383,6 +399,7 @@ def _export_smart_layer_assets_locked(
             )
         elif format is ExportFormat.SCENE_OPENEXR_SEQUENCE:
             exported_files, scene_tags = _export_scene_openexr_sequence(
+                source_frame_offset=offset,
                 staging_path=staging_path,
                 package_path=package_path,
                 render=render,
@@ -414,7 +431,7 @@ def _export_smart_layer_assets_locked(
             "project": dict(project),
             "shot": dict(shot),
             "smart_layer": dict(smart_layer),
-            "render": render.model_dump(mode="json"),
+            "render": _render_manifest(render, offset),
             "files": exported_files,
         }
         if format is ExportFormat.SCENE_OPENEXR_SEQUENCE:
@@ -429,8 +446,8 @@ def _export_smart_layer_assets_locked(
                     str(smart_layer.get("id")) if smart_layer.get("id") is not None else None
                 ),
                 source_render_version=int(render.version),
-                frame_start=int(render.frame_start),
-                frame_end=int(render.frame_end),
+                frame_start=int(render.frame_start) + offset,
+                frame_end=int(render.frame_end) + offset,
                 pixel_type="half",
                 config_path=config_path,
                 config_source=config_source,
@@ -473,6 +490,25 @@ def _export_smart_layer_assets_locked(
     )
 
 
+def _render_manifest(render: SmartLayerRender, offset: int) -> dict[str, Any]:
+    """The render record for the manifest, with its range in source frame numbers.
+
+    ``frame_start``/``frame_end`` (what Nuke reads) and each frame's ``source_frame_number``
+    are source numbers; the project's 0-based indices are kept as ``index_frame_start``/
+    ``index_frame_end`` and each frame's ``frame_number``.
+    """
+    record = render.model_dump(mode="json")
+    record["index_frame_start"] = record["frame_start"]
+    record["index_frame_end"] = record["frame_end"]
+    record["frame_start"] = int(render.frame_start) + offset
+    record["frame_end"] = int(render.frame_end) + offset
+    record["source_frame_offset"] = offset
+    for frame in record.get("frames") or []:
+        if isinstance(frame, dict) and "frame_number" in frame:
+            frame["source_frame_number"] = int(frame["frame_number"]) + offset
+    return record
+
+
 def _export_scene_openexr_sequence(
     *,
     staging_path: Path,
@@ -489,6 +525,7 @@ def _export_scene_openexr_sequence(
     frame_rate: float | None = None,
     should_cancel: Callable[[], bool] | None = None,
     report_progress: Callable[[int, int, str], None] | None = None,
+    source_frame_offset: int = 0,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Frame-at-a-time True Scene EXR export (Phase 10A-2 / 10B header metadata).
 
@@ -588,9 +625,10 @@ def _export_scene_openexr_sequence(
             raise SmartLayerExportError(str(exc)) from exc
         # Drop scene reference before next decode so only RGBA + mask live briefly.
         del scene
-        destination = _staging_child(staging_path, f"frame_{frame.frame_number:06d}.exr")
+        source_number = frame.frame_number + source_frame_offset
+        destination = _staging_child(staging_path, f"frame_{source_number:06d}.exr")
         assert header_template is not None
-        frame_metadata = header_template.with_frame_number(frame.frame_number)
+        frame_metadata = header_template.with_frame_number(source_number)
         try:
             header_result = write_scene_openexr_rgba(
                 destination,

@@ -244,3 +244,43 @@ def test_export_smart_layer_assets_all_formats(tmp_path: Path) -> None:
     assert exr.path.name.endswith("demo_exr")
     loaded = load_rgba_png(next(png.path.glob("frame_*.png")))
     assert loaded.shape == (12, 16, 4)
+
+
+def test_export_names_frames_by_source_frame_number(tmp_path: Path) -> None:
+    from nova_layer.host.nuke_plugin.nova_nuke import load_export
+
+    package, render = _write_rgba_package(tmp_path)
+    destination = tmp_path / "exports"
+    destination.mkdir()
+    result = export_smart_layer_assets(
+        package_path=package, destination_directory=destination, export_stem="plate180",
+        render=render, format=ExportFormat.PNG_SEQUENCE,
+        project={"id": "p", "name": "Demo"},
+        shot={"id": "s", "name": "Shot", "frame_rate": 24.0, "width": 16, "height": 12},
+        smart_layer={"id": "l", "name": "Layer"}, frame_rate=24.0, source_frame_offset=180,
+    )
+    names = sorted(path.name for path in result.path.glob("frame_*.png"))
+    assert names == ["frame_000180.png", "frame_000181.png", "frame_000182.png"]
+    manifest = json.loads((result.path / "manifest.json").read_text(encoding="utf-8"))
+    record = manifest["render"]
+    assert (record["frame_start"], record["frame_end"]) == (180, 182)
+    assert (record["index_frame_start"], record["index_frame_end"]) == (0, 2)
+    assert record["source_frame_offset"] == 180
+    assert [f["source_frame_number"] for f in record["frames"]] == [180, 181, 182]
+    # The pixels are the render's, frame for frame.
+    first = load_rgba_png(result.path / "frame_000180.png")
+    assert int(first[0, 0, 0]) == 40
+    # Nuke reads it on the plate's own frame numbers.
+    info = load_export(result.path)
+    assert (info["frame_start"], info["frame_end"]) == (180, 182)
+    assert info["file_pattern"] == "frame_%06d.png"
+
+
+def test_export_rejects_negative_frame_offset(tmp_path: Path) -> None:
+    package, render = _write_rgba_package(tmp_path)
+    with pytest.raises(SmartLayerExportError):
+        export_smart_layer_assets(
+            package_path=package, destination_directory=tmp_path, export_stem="bad",
+            render=render, format=ExportFormat.PNG_SEQUENCE, project={}, shot={},
+            smart_layer={}, frame_rate=24.0, source_frame_offset=-1,
+        )

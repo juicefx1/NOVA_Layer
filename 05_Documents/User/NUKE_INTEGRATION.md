@@ -73,7 +73,7 @@ nova-nuke-script exports/sh010/NOVA_Smart_Layer_1_v0003_png_sequence \
 | Option | Meaning |
 |---|---|
 | `--plate` | Source plate to composite under the Smart Layer |
-| `--plate-start-frame` | Movie: Nuke frame of the plate's first frame (default 0, matching NOVA's 0-based source frames). Sequence: frame offset |
+| `--plate-start-frame` | Movie: Nuke frame of the plate's first frame (default 0, matching NOVA's 0-based source frames). Sequence: frame offset (normally not needed, see below) |
 | `--source-colorspace` | Colorspace of the source RGB (default `sRGB`; `''` = Nuke default) |
 | `--snippet` | Nodes only, without a Root node, for pasting into an open script |
 | `--no-verify` | Skip SHA-256 checks (not recommended) |
@@ -85,6 +85,9 @@ Without `-o`, the script is written next to the export as `nova_import.nk`.
 - First-run check in Nuke is still pending. Confirm the Merge in a `.nk` from the command line
   has the plate on **B** and NOVA on **A**. The in-Nuke menu wires inputs explicitly by name.
 - One Smart Layer per import. Multiple layers are imported one after another.
-- Plate frame alignment assumes NOVA frame numbers equal the plate's 0-based frame index
-  (movie sources). Use `--plate-start-frame` for other numbering.
+- Image-sequence plates numbered contiguously (e.g. `plate_0180.exr` …) are exported with
+  the plate's own frame numbers (`frame_000180.exr` …, manifest range 180–…; the 0-based
+  indices are kept as `index_frame_start`/`index_frame_end`), so the layer and the plate
+  line up in Nuke without `--plate-start-frame`. Movie plates and sequences with gaps
+  keep 0-based numbering; use `--plate-start-frame` for those.
 - Sending corrected mattes from Nuke back into NOVA is not implemented yet.
