@@ -24,6 +24,7 @@ from nova_layer.research.licensing import require_research_model
 
 MATANYONE2_CHECKPOINT_ENV = "NOVA_MATANYONE2_CHECKPOINT"
 MATANYONE2_FILENAME = "matanyone2.pth"
+MATANYONE2_MAX_SIZE_ENV = "NOVA_MATANYONE2_MAX_SIZE"
 
 
 class PriorUnavailable(RuntimeError):
@@ -89,6 +90,7 @@ class MatAnyone2Prior:
         warmup: int = 10,
         mask_close_radius: int = 5,
         reanchor_every: int = 0,
+        max_internal_size: int | None = None,
         core_factory: Callable[[Path, str], Any] | None = None,
     ) -> None:
         require_research_model(self.model_id)
@@ -97,6 +99,13 @@ class MatAnyone2Prior:
         self.warmup = int(warmup)
         self.mask_close_radius = int(mask_close_radius)
         self.reanchor_every = int(reanchor_every)
+        # Short side MatAnyone 2 works at (alpha is returned at frame size); <= 0 means
+        # full resolution. Default 720 (env NOVA_MATANYONE2_MAX_SIZE): on the keyed
+        # benchmark 720 beat full 1080p (edge MAE 0.033 vs 0.039, dtSSD 0.058 vs 0.069)
+        # at 1.7 GB instead of ~6 GB RAM and 3.6 vs 8 s/frame on CPU.
+        if max_internal_size is None:
+            max_internal_size = int(os.environ.get(MATANYONE2_MAX_SIZE_ENV, "720") or 720)
+        self.max_internal_size = int(max_internal_size)
         self._core_factory = core_factory
         self._core: Any = None
         self._torch: Any = None
@@ -121,8 +130,10 @@ class MatAnyone2Prior:
         device = self._device_name
         checkpoint = self._checkpoint or find_matanyone2_checkpoint()
         self._checkpoint = checkpoint
-        factory = self._core_factory or _default_core_factory
-        self._core = factory(checkpoint, device)
+        if self._core_factory is not None:
+            self._core = self._core_factory(checkpoint, device)
+        else:
+            self._core = _default_core_factory(checkpoint, device)
 
     def _new_core(self) -> None:
         # InferenceCore keeps per-clip memory; a fresh one starts a new propagation.
@@ -137,6 +148,8 @@ class MatAnyone2Prior:
             raise ValueError("rgb must be HxWx3 and mask HxW of the same size")
         self._load()
         torch = self._torch
+        full_shape = mask.shape
+        rgb, mask = self._downscale(rgb, mask)
         contiguous = self._last_frame is not None and frame_number == self._last_frame + 1
         anchor_due = self.reanchor_every > 0 and self._since_anchor >= self.reanchor_every
         with torch.inference_mode():
@@ -165,7 +178,28 @@ class MatAnyone2Prior:
         self._since_anchor += 1
         if result.shape != mask.shape:
             raise PriorUnavailable(f"MatAnyone 2 returned {result.shape}, expected {mask.shape}")
+        if result.shape != full_shape:
+            result = _resize_float(result, full_shape)
         return result
+
+    def _downscale(
+        self, rgb: NDArray[np.uint8], mask: NDArray[np.bool_],
+    ) -> tuple[NDArray[np.uint8], NDArray[np.bool_]]:
+        # Done here rather than via upstream max_internal_size, whose mask resize
+        # expects an (objects, H, W) tensor.
+        height, width = mask.shape
+        short = min(height, width)
+        if self.max_internal_size <= 0 or short <= self.max_internal_size:
+            return rgb, mask
+        from PIL import Image
+
+        scale = self.max_internal_size / short
+        size = (max(1, round(width * scale)), max(1, round(height * scale)))
+        small_rgb = np.asarray(Image.fromarray(rgb).resize(size, Image.Resampling.BILINEAR))
+        small_mask = np.asarray(
+            Image.fromarray(mask.astype(np.uint8) * 255).resize(size, Image.Resampling.NEAREST)
+        ) > 127
+        return small_rgb, small_mask
 
     def metadata(self) -> dict[str, Any]:
         return {
@@ -174,6 +208,7 @@ class MatAnyone2Prior:
             "warmup": self.warmup,
             "mask_close_radius": self.mask_close_radius,
             "reanchor_every": self.reanchor_every,
+            "max_internal_size": self.max_internal_size,
             "anchor_frames": list(self._anchors),
             "checkpoint_name": self._checkpoint.name if self._checkpoint else None,
         }
@@ -204,6 +239,15 @@ def _default_core_factory(checkpoint: Path, device: str) -> Any:  # pragma: no c
     GlobalHydra.instance().clear()  # get_matanyone2_model initialises Hydra each call
     network = get_matanyone2_model(str(checkpoint), device)
     return InferenceCore(network, cfg=network.cfg)
+
+
+def _resize_float(alpha: NDArray[np.float32], shape: tuple[int, ...]) -> NDArray[np.float32]:
+    from PIL import Image
+
+    height, width = shape[:2]
+    image = Image.fromarray(np.ascontiguousarray(alpha, dtype=np.float32), mode="F")
+    resized = image.resize((width, height), Image.Resampling.BILINEAR)
+    return np.clip(np.asarray(resized, dtype=np.float32), 0.0, 1.0)
 
 
 class FolderPrior:

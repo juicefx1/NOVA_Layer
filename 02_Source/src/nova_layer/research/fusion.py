@@ -9,18 +9,18 @@ memory, so it leaks into lookalike background.
 ``fuse_prior_detail`` keeps the prior's low frequencies (where the object is) and the
 detail matte's high frequencies (how its edge looks), then gates the result by how
 close each pixel is to the prior's object, so detail cannot survive far from it.
-The default ``fringe_gate`` keeps the detail matte near the prior's object, lets
-sparse hair fringe reach further out than opaque lookalike blobs, and lets a confident
-prior fill what the detail pass missed (fast hair whips outside the mask band).
-Measured on a keyed presenter composited over a real crowd plate (edge-band MAE
-against the key, 22 frames; gross = share of band pixels off by > 0.3; dtSSD =
-temporal error):
+Two ground-truth benchmarks (a keyed subject composited over the LIE_103 crowd plate;
+edge-band MAE / share of errors > 0.3):
 
-    BiRefNet HR   0.045  3.8%  0.083
-    MatAnyone 2   0.039  3.6%  0.069
-    gate_fill     0.031  2.2%  0.070
-    fringe_gate   0.032  2.4%  0.072   (default: also keeps long-hair wisps that
-                                         gate_fill cuts on the real hair plate)
+    short hair + lookalike leak    long flying hair (LIE_101)
+    BiRefNet HR    0.045  3.8%     0.094   5.6%
+    MatAnyone 2    0.039  3.6%     0.194  26.0%
+    fringe_gate    0.032  2.4%     0.146  14.7%
+    veto (default) 0.033  2.5%     0.094   5.6%
+
+MatAnyone 2 fills the background between flying strands, so every mode that lets the
+prior add or cut matte loses badly on long hair; ``veto`` only removes opaque blobs
+away from the subject and is the one mode never worse than BiRefNet alone.
 """
 from __future__ import annotations
 
@@ -33,9 +33,11 @@ from nova_layer.temporal_smoothing import box_blur
 
 FusionMode = Literal[
     "prior_only", "detail_only", "lowhigh", "gate", "lowhigh_gate", "gate_fill", "fringe_gate",
+    "veto",
 ]
 FUSION_MODES: tuple[FusionMode, ...] = (
     "prior_only", "detail_only", "lowhigh", "gate", "lowhigh_gate", "gate_fill", "fringe_gate",
+    "veto",
 )
 # gate_fill: where the prior is confident (alpha 0.5 -> 0.95 ramp) it may add matte the
 # detail pass never saw, e.g. a hair whip outside NOVA's mask band.
@@ -44,6 +46,11 @@ FILL_LOW, FILL_HIGH = 0.5, 0.95
 # when the matte there is a sparse fringe (hair wisps), not an opaque blob (a lookalike
 # neighbour). "Mass" is the detail's local mean outside the prior's object.
 FRINGE_RADIUS, MASS_RADIUS, MASS_HIGH, MASS_SPAN = 24, 16, 0.35, 0.2
+# veto: the detail matte is kept everywhere except opaque blobs lying outside the
+# prior's object (grown by VETO_GROW px so their soft rims go too). It never adds
+# matte and never cuts sparse strands, so it cannot be worse than the detail matte on
+# hair the prior misses (MatAnyone 2 fills gaps between flying strands).
+VETO_MASS_RADIUS, VETO_GROW = 24, 8
 
 
 def max_filter(image: NDArray[np.float32], radius: int) -> NDArray[np.float32]:
@@ -82,7 +89,7 @@ def fuse_prior_detail(
     prior: NDArray[np.floating],
     detail: NDArray[np.floating],
     *,
-    mode: FusionMode = "fringe_gate",
+    mode: FusionMode = "veto",
     frequency_radius: int = 4,
     gate_radius: int = 3,
 ) -> NDArray[np.float32]:
@@ -97,6 +104,12 @@ def fuse_prior_detail(
         return p
     if mode == "detail_only":
         return d
+    if mode == "veto":
+        near = prior_reach(p, gate_radius)
+        mass = smooth(d * (1.0 - near), VETO_MASS_RADIUS)
+        blob = np.clip((mass - MASS_HIGH) / MASS_SPAN, 0.0, 1.0)
+        blob = np.clip(smooth(max_filter(blob, VETO_GROW), VETO_GROW // 2), 0.0, 1.0)
+        return np.asarray(d * (near + (1.0 - near) * (1.0 - blob)), dtype=np.float32)
     if mode == "fringe_gate":
         near = prior_reach(p, gate_radius)
         mass = smooth(d * (1.0 - near), MASS_RADIUS)

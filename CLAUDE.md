@@ -135,15 +135,18 @@ QT_QPA_PLATFORM=offscreen python -m pytest -m "not real_model and not real_host"
   diagnostics (`research_prior.commercial_use: false`). Never make one a default, never
   import model code outside `research/` (the UI imports only `research.licensing`),
   never ship their weights.
-- Research prior fusion (`research/fusion.py`, default `fringe_gate`): the prior (object
-  memory) decides *where* the subject is, BiRefNet decides *how the edge looks*; detail
-  is kept near the prior, sparse hair fringe may reach 24 px further than opaque
-  lookalike blobs, a confident prior fills what the detail pass missed. Benchmark
-  (keyed presenter over a real crowd plate, edge MAE): HR 0.045, MatAnyone 2 0.039,
-  fusion 0.032 (`tools/research_fusion_benchmark.py`). MatAnyone 2 runs in-process
-  (`video_prior.py`, streaming, flat memory); ZIM via ONNX (`zim_prior.py`); VideoMaMa
-  and GVM as external CUDA processes (`external_runner.py`, untested: weights are on
-  Hugging Face, which the sandbox cannot reach).
+- Research prior fusion (`research/fusion.py`, default `veto`): BiRefNet's matte is
+  kept everywhere except opaque blobs lying away from the prior's object (a lookalike
+  neighbour's hair); the prior never adds or cuts strands. Two ground-truth benchmarks
+  (keyed subject over the LIE_103 crowd plate, edge MAE): short hair + leak HR 0.045 →
+  veto 0.033; long flying hair HR 0.094 → veto 0.094 (MatAnyone 2 alone 0.19: it fills
+  the background between strands, so modes that let the prior add/cut matte, e.g.
+  `fringe_gate`, lose badly there). Tool: `tools/research_fusion_benchmark.py`.
+  MatAnyone 2 runs in-process (`video_prior.py`, streaming, works at 720 short side by
+  default: better than full 1080p on the benchmark, 1.7 GB RAM, 3.6 s/frame CPU); ZIM
+  via ONNX (`zim_prior.py`); VideoMaMa and GVM as external CUDA processes
+  (`external_runner.py`, untested: weights are on Hugging Face, unreachable here).
+  Veto radii are in pixels, tuned at 1080p.
 - Open items: strand-level validation needs a sharp-hair plate; BiRefNet_HR-matting 2K
   (`BiRefNet_HR-matting-epoch_135.pth`) at 2048 is a Windows/3090 candidate (exceeds
   7 GB on CPU); Mac CoreML timing for HR; SAM 3.1 as an optional Windows tracker.

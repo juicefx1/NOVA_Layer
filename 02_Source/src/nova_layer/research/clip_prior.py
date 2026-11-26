@@ -20,7 +20,7 @@ from nova_layer.research.licensing import require_research_model, research_prove
 from nova_layer.research.video_prior import VideoAlphaPrior
 
 # Chosen on the keyed-presenter-over-crowd benchmark (see the 2026-11-26 research note).
-DEFAULT_FUSION: FusionMode = "fringe_gate"
+DEFAULT_FUSION: FusionMode = "veto"
 DEFAULT_FREQUENCY_RADIUS = 4
 DEFAULT_GATE_RADIUS = 3
 GVM_RESTRICT_RADIUS = 24

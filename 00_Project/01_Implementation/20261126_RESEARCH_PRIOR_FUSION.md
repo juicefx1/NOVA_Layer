@@ -76,3 +76,33 @@ On the low-resolution fighter clip (590p) MatAnyone 2 and HR were equal (key MAE
   the Mac/PC, then score with the benchmark tool.
 - Ground truth with long hair (green-screen long-hair plate) to tune `fringe_gate`.
 - MatAnyone 2 on CUDA/MPS timing; 3090 run of VideoMaMa/GVM.
+
+## Update: long-hair ground truth changes the default to `veto`
+
+A second benchmark with long flying hair: the LIE_101 plate (f180–203) has a flat teal
+background, so it was keyed (blue-minus-red difference with a two-pass local clean
+plate) and composited as `comp = I + (1 - a)(crowd - clean_plate)`; the key alpha is the
+reference (grainy, but self-consistent with the composite). Results (f180–195):
+
+| Source | Long hair MAE | gross | Short hair + leak MAE | gross |
+|---|---|---|---|---|
+| BiRefNet HR | 0.094 | 5.6% | 0.045 | 3.8% |
+| MatAnyone 2 | 0.194 | 26.0% | 0.039 | 3.6% |
+| fringe_gate (previous default) | 0.146 | 14.7% | 0.032 | 2.4% |
+| **veto (new default)** | 0.094 | 5.6% | 0.033 | 2.6% |
+
+MatAnyone 2 fills the background between flying strands and around the whip (73% of
+`fringe_gate`'s extra errors came from its fill, the rest from cutting HR strands). The
+earlier conclusion from short hair alone was wrong for long hair. `veto` only removes
+opaque blobs away from the prior's object (their rims grown by 8 px), so it matches HR on
+long hair and keeps most of the leak removal. Image: `06_Test/reports/research_prior/research_prior_veto.jpg`.
+
+Temporal: a low-frequency-from-prior variant cut dtSSD (0.072 → 0.062) but drew a dark
+seam at the prior's edge inside hair fringe: rejected. NOVA's temporal smoothing "strong"
+on the fused matte: MAE 0.0319 → 0.0314, dtSSD 0.0715 → 0.0679, no visible artefacts.
+
+MatAnyone 2 memory: the streaming prior is bounded but needs ~6 GB at 1080p on CPU (it
+was OOM-killed at frame 16 in 7 GB). New `max_internal_size` (default 720, env
+`NOVA_MATANYONE2_MAX_SIZE`; resizing done in NOVA because upstream's resize breaks with a
+2-D mask): 1.7 GB, 3.6 s/frame, and better on the short-hair benchmark (prior MAE 0.039 →
+0.033, dtSSD 0.069 → 0.058); long hair unchanged in kind (0.18).

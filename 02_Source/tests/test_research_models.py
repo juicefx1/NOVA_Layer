@@ -103,11 +103,25 @@ def test_fringe_gate_keeps_sparse_wisps_but_not_opaque_blobs() -> None:
     detail[20:60, 90:115] = 0.9  # opaque lookalike neighbour
     blob = detail.copy()
     blob[20:60, 54:90] = 0.9  # wide opaque blob touching the subject
-    fused = fuse_prior_detail(prior, detail)
+    fused = fuse_prior_detail(prior, detail, mode="fringe_gate")
     assert fused[40, 59] > 0.4  # wisp kept beyond the tight gate
     assert fused[40, 100] == 0.0
-    assert fuse_prior_detail(prior, blob)[40, 62] < 0.1
+    assert fuse_prior_detail(prior, blob, mode="fringe_gate")[40, 62] < 0.1
     assert fuse_prior_detail(prior, detail, mode="gate")[40, 59] == 0.0
+
+
+def test_veto_keeps_strands_and_gaps_but_removes_opaque_blob() -> None:
+    prior = np.zeros((140, 260), np.float32)
+    prior[20:120, 10:60] = 1.0
+    prior[20:120, 60:90] = 1.0  # prior wrongly fills the gap between strands
+    detail = np.zeros_like(prior)
+    detail[20:120, 10:60] = 1.0
+    detail[20:120, 60:90:4] = 0.7  # strands with background gaps
+    detail[20:120, 140:250] = 0.9  # opaque lookalike away from the subject
+    fused = fuse_prior_detail(prior, detail)  # default veto
+    np.testing.assert_allclose(fused[20:120, 60:90], detail[20:120, 60:90])  # never adds
+    assert fused[70, 195] == 0.0
+    assert np.all(fused <= detail + 1e-6)
 
 
 def test_identity_modes_and_validation() -> None:
@@ -233,6 +247,16 @@ def test_matanyone2_restarts_on_gap_and_reanchors(research_on: None,
     assert [kind for kind, _ in log].count("track") == 1
 
 
+def test_matanyone2_max_internal_size_downscales_and_restores(
+        research_on: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    prior, log = fake_matanyone(monkeypatch, warmup=0, max_internal_size=3)
+    rgb, mask = frame(102)
+    alpha = prior.push(1, rgb, mask)  # 6x8 frame worked at 3x4
+    assert alpha.shape == (6, 8)
+    np.testing.assert_allclose(alpha, 0.4, atol=1e-5)
+    assert prior.metadata()["max_internal_size"] == 3
+
+
 def test_matanyone2_requires_opt_in(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv(RESEARCH_ENV, raising=False)
     with pytest.raises(ResearchModelDisabled):
@@ -350,7 +374,7 @@ def test_zim_prompts_with_mask_box(research_on: None, tmp_path: Path) -> None:
 
 
 # -- clip service -----------------------------------------------------------------
-H, W = 60, 80
+H, W = 120, 220
 
 
 class LeakyExtractor:
@@ -361,8 +385,8 @@ class LeakyExtractor:
         assert provider_options == recipe_options(
             AlphaExtractionRecipe(mode="color_affinity", research_prior="matanyone2"))
         rgba = np.zeros((H, W, 4), np.uint8)
-        rgba[..., 3][15:45, 2:20] = 255
-        rgba[..., 3][15:45, 55:75] = 200
+        rgba[..., 3][20:100, 5:40] = 255
+        rgba[..., 3][20:100, 100:210] = 230
         return FrameExtractionOutput(
             item.frame_number, rgba,
             {"algorithm": "test", "provider_id": "test.leak", "provider_version": "1",
@@ -381,7 +405,7 @@ class SubjectPrior:
         assert mask.dtype == bool and mask.shape == (H, W)
         self.pushed.append(number)
         alpha = np.zeros((H, W), np.float32)
-        alpha[15:45, 2:20] = 1.0
+        alpha[20:100, 5:40] = 1.0
         return alpha
 
     def metadata(self) -> dict[str, Any]:
@@ -424,10 +448,10 @@ def test_clip_service_fuses_prior_and_records_licence(
     result, staged = run_clip("matanyone2")
     assert prior.pushed == [3, 4, 5] and prior.closed
     for alpha in (staged[n][..., 3] for n in (3, 4, 5)):
-        assert alpha[30, 10] == 255 and alpha[30, 65] == 0
+        assert alpha[60, 20] == 255 and alpha[60, 160] == 0
     info = result.diagnostics["research_prior"]
     assert info["model_id"] == "matanyone2" and info["commercial_use"] is False
-    assert info["fusion"]["mode"] == "fringe_gate"
+    assert info["fusion"]["mode"] == "veto"
     assert result.alpha_extraction.recipe.research_prior == "matanyone2"
 
 
