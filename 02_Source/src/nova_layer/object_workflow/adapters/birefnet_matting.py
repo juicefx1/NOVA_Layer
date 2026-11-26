@@ -51,6 +51,11 @@ MODEL_FILENAME = "birefnet_lite_matting_1024.onnx"
 # Swin-L "BiRefNet-matting" export; preferred when installed. Sharper hair separation and
 # far less alpha under-estimation in motion blur than lite, at roughly 5x the CPU time.
 HR_MODEL_FILENAME = "birefnet_hr_matting_1024.onnx"
+# Swin-L "BiRefNet_HR-matting" (trained at 2048) exported at 1280: preferred over both.
+# On keyed long-flying-hair ground truth: edge MAE 0.087 vs 0.100 (HR 1024), gross errors
+# 3.3% vs 6.3%; ~same CPU time. 2048 exceeds 7 GB on CPU; export 2048 for a 24 GB GPU.
+HR2K_MODEL_FILENAME = "birefnet_hr2k_matting_1280.onnx"
+HR_MODEL_FILENAMES = (HR2K_MODEL_FILENAME, HR_MODEL_FILENAME)
 IMAGENET_MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32)
 IMAGENET_STD = np.array([0.229, 0.224, 0.225], dtype=np.float32)
 MIN_CONTEXT_PIXELS = 32
@@ -60,7 +65,7 @@ CancelChecker = Callable[[], bool]
 
 def _application_candidates() -> list[Path]:
     folder = Path.home() / ".nova_layer" / "models" / "matting"
-    return [folder / HR_MODEL_FILENAME, folder / MODEL_FILENAME]
+    return [folder / HR2K_MODEL_FILENAME, folder / HR_MODEL_FILENAME, folder / MODEL_FILENAME]
 
 
 def resolve_birefnet_model(
@@ -95,7 +100,8 @@ def probe_birefnet_availability(
         return (
             "unavailable",
             "MODEL_MISSING: no BiRefNet ONNX model configured "
-            f"(set {ENV_BIREFNET_ONNX_MODEL} or place {HR_MODEL_FILENAME} or "
+            f"(set {ENV_BIREFNET_ONNX_MODEL} or place {HR2K_MODEL_FILENAME}, "
+            f"{HR_MODEL_FILENAME} or "
             f"{MODEL_FILENAME} under "
             "~/.nova_layer/models/matting; create it with tools/prepare_birefnet_onnx.py)",
         )

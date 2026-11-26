@@ -41,9 +41,10 @@ def test_default_preset_restores_defaults_and_unknown_is_rejected() -> None:
 def test_hr_detection_uses_resolved_model_name(monkeypatch, tmp_path) -> None:
     from nova_layer.object_workflow.adapters import birefnet_matting
 
-    hr = tmp_path / birefnet_matting.HR_MODEL_FILENAME
-    monkeypatch.setattr(birefnet_matting, "resolve_birefnet_model", lambda: hr)
-    assert alpha_presets.hr_matting_model_installed()
+    for name in (birefnet_matting.HR_MODEL_FILENAME, birefnet_matting.HR2K_MODEL_FILENAME):
+        monkeypatch.setattr(birefnet_matting, "resolve_birefnet_model",
+                            lambda name=name: tmp_path / name)
+        assert alpha_presets.hr_matting_model_installed()
     monkeypatch.setattr(birefnet_matting, "resolve_birefnet_model", lambda: tmp_path / "x.onnx")
     assert not alpha_presets.hr_matting_model_installed()
     monkeypatch.setattr(birefnet_matting, "resolve_birefnet_model", lambda: None)

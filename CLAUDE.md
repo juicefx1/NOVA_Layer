@@ -109,8 +109,11 @@ QT_QPA_PLATFORM=offscreen python -m pytest -m "not real_model and not real_host"
   with outer falloff (band width) and inner falloff (¼ band) instead of hard clamps →
   optional edge foreground colour estimation → optional temporal smoothing.
 - Letterbox/slate bars at frame edges are detected and forced to background.
-- Models: `~/.nova_layer/models/matting/birefnet_hr_matting_1024.onnx` (Swin-L
-  "BiRefNet-matting", preferred) or `birefnet_lite_matting_1024.onnx`;
+- Models, in preference order under `~/.nova_layer/models/matting/`:
+  `birefnet_hr2k_matting_1280.onnx` (Swin-L "BiRefNet_HR-matting", trained at 2048, run
+  at 1280; best: on keyed long-hair ground truth edge MAE 0.087 vs 0.100 and half the
+  gross errors of HR 1024, same CPU time), `birefnet_hr_matting_1024.onnx`,
+  `birefnet_lite_matting_1024.onnx`;
   `NOVA_BIREFNET_ONNX_MODEL` overrides. Create with `tools/prepare_birefnet_onnx.py`.
   License records: `03_AI/08_BIREFNET_MATTING_LICENSE_RECORD.md`.
 - HR vs lite: HR fixes alpha under-estimation in motion blur and separates hair
@@ -147,9 +150,12 @@ QT_QPA_PLATFORM=offscreen python -m pytest -m "not real_model and not real_host"
   via ONNX (`zim_prior.py`); VideoMaMa and GVM as external CUDA processes
   (`external_runner.py`, untested: weights are on Hugging Face, unreachable here).
   Veto radii are in pixels, tuned at 1080p.
-- Open items: strand-level validation needs a sharp-hair plate; BiRefNet_HR-matting 2K
-  (`BiRefNet_HR-matting-epoch_135.pth`) at 2048 is a Windows/3090 candidate (exceeds
-  7 GB on CPU); Mac CoreML timing for HR; SAM 3.1 as an optional Windows tracker.
+- Ground-truth benchmarks (keyed plates composited over the LIE_103 crowd plate) live in
+  the cloud workspace; method in `20261126_RESEARCH_PRIOR_FUSION.md`. Exclude burned-in
+  slate rows (`--rows 45:1030`). Interior "pocket" opening and colour-projection haze
+  removal were measured and rejected (≤ 2% gain).
+- Open items: HR-2K at native 2048 on the 3090 (export there:
+  `prepare_birefnet_onnx.py --size 2048`); Mac CoreML timing for HR; SAM 3.1 as an optional Windows tracker.
 
 Details and measurements: `00_Project/01_Implementation/20261124_BIREFNET_EDGE_TRIAL.md`.
 

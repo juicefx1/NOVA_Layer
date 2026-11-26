@@ -47,16 +47,16 @@ PRESET_KEYS = tuple(preset.key for preset in PRESETS)
 
 
 def hr_matting_model_installed() -> bool:
-    """True when BiRefNet resolves to the HR (Swin-L) matting model."""
+    """True when BiRefNet resolves to an HR (Swin-L) matting model (1024 or 2K)."""
     try:
         from nova_layer.object_workflow.adapters.birefnet_matting import (
-            HR_MODEL_FILENAME,
+            HR_MODEL_FILENAMES,
             resolve_birefnet_model,
         )
     except ImportError:  # pragma: no cover - optional dependency missing
         return False
     resolved = resolve_birefnet_model()
-    return resolved is not None and resolved.name == HR_MODEL_FILENAME
+    return resolved is not None and resolved.name in HR_MODEL_FILENAMES
 
 
 def apply_alpha_preset(

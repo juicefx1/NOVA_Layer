@@ -26,6 +26,22 @@ HR model (added 2026-11-25), same source, license and export tool:
 | Parity vs PyTorch | max 8.3e-5, mean 1.9e-6 (fixed random input) |
 | Export environment | torch 2.15.0, onnxruntime 1.29.0 (cloud workspace, 7 GB RAM) |
 
+HR-2K model (added 2026-11-26), same source, license and export tool; preferred when
+installed (`birefnet_hr2k_matting_1280.onnx` > `birefnet_hr_matting_1024.onnx` > lite):
+
+| Item | Value |
+|---|---|
+| Weights | `BiRefNet_HR-matting-epoch_135.pth` (swin_v1_l, trained at 2048), GitHub release |
+| Weights SHA-256 | `93842d02b902ac384676df408e9ae237cae35d8950bd4c9ca8131f3c3367238e` |
+| Exported ONNX | `birefnet_hr2k_matting_1280.onnx`, 1280×1280, opset 17, 886 MB, no constant folding |
+| ONNX SHA-256 | `7ed39016420c8c8746ff97ddffd2b4dd628edee97dd3b11d415d4c2bc5513806` |
+| Parity vs PyTorch | max 1.5e-6 (fixed random input; ORT graph optimisation disabled) |
+| NOVA end-to-end vs PyTorch session | max 1/255 on a 1080p hair frame |
+| Export environment | torch 2.15.0, onnxruntime 1.29.0 (cloud workspace, 7 GB RAM; stages run in separate processes) |
+
+Why 1280: at 2048 (native) it does not fit 7 GB on CPU; export 2048 on a 24 GB GPU
+machine. At 1024 the 2K weights were worse than the HR 1024 model on short hair.
+
 No BiRefNet source is copied into NOVA Layer. The export tool imports a local checkout
 at export time. Its only substitution is evaluating BiRefNet's deformable convolution
 with an equivalent `grid_sample` formulation, written for NOVA, so the graph uses

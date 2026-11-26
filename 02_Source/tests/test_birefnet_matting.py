@@ -294,3 +294,15 @@ def test_engine_keeps_letterbox_bars_transparent(monkeypatch, tmp_path):
     assert result.diagnostics["letterbox_bars"]["bottom"] == 10
     rgba = np.frombuffer(result.image.data, dtype=np.uint8).reshape(height, width, 4)
     assert rgba[-10:, :, 3].max() == 0
+
+
+def test_application_models_prefer_hr2k_then_hr_then_lite(monkeypatch, tmp_path):
+    from nova_layer.object_workflow.adapters import birefnet_matting as module
+
+    folder = tmp_path / ".nova_layer" / "models" / "matting"
+    folder.mkdir(parents=True)
+    monkeypatch.setattr(module.Path, "home", classmethod(lambda cls: tmp_path))
+    names = [module.MODEL_FILENAME, module.HR_MODEL_FILENAME, module.HR2K_MODEL_FILENAME]
+    for name in names:
+        (folder / name).write_bytes(b"x" * 64)
+        assert resolve_birefnet_model(environ={}) == (folder / name).resolve()

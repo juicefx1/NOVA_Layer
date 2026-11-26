@@ -52,6 +52,8 @@ def main() -> None:
     for name in ("truth", "masks", "detail", "prior"):
         parser.add_argument(f"--{name}", type=Path, required=True)
     parser.add_argument("--frames", required=True, help="first-last, e.g. 100-121")
+    parser.add_argument("--rows", default="",
+                        help="score only rows start:end (exclude burned-in slates)")
     parser.add_argument("--prior-offset", type=int, default=0,
                         help="subtract from frame numbers to find prior files (0000.png...)")
     args = parser.parse_args()
@@ -68,6 +70,10 @@ def main() -> None:
     for number in range(first, last + 1):
         g = load_alpha(truth[number])
         band = edge_band(load_alpha(masks[number]) > 0.5)
+        if args.rows:
+            top, bottom = (int(v) for v in args.rows.split(":"))
+            band[:top] = False
+            band[bottom:] = False
         d = load_alpha(detail[number])
         p = load_alpha(prior[number - args.prior_offset])
         current = {"detail": d, "prior": p}

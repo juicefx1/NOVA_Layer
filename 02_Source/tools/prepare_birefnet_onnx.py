@@ -12,6 +12,10 @@ equivalent ``grid_sample`` formulation (standard ONNX ops). The exported model i
 checked against the original PyTorch model, which still uses torchvision's
 operator, on a fixed random input.
 
+Memory: each stage (reference forward, export, verification) runs in its own process,
+so the peak is the largest stage rather than their sum. That lets Swin-L
+(``BiRefNet_HR-matting``) export at ``--size 1280`` in about 6 GB.
+
 Output contract: input ``image`` float32 [1,3,S,S], RGB in 0..1 normalised with
 ImageNet mean/std; output ``alpha`` float32 [1,1,S,S] in 0..1 (sigmoid applied).
 """
@@ -94,24 +98,41 @@ def main() -> None:
     parser.add_argument("--backbone", choices=BACKBONES, default="swin_v1_t")
     parser.add_argument("--size", type=int, default=1024)
     parser.add_argument(
-        "--stage", choices=("all", "export", "verify"), default="all",
-        help="Run export and verification together (default) or as separate steps",
+        "--stage", choices=("all", "reference", "export", "verify", "finalize"), default="all",
+        help="All steps, each in a fresh process (default), or one step",
     )
     args = parser.parse_args()
     if args.output.exists():
         raise SystemExit("Output already exists; choose a new output path.")
+    if "--stage=" in " ".join(sys.argv):
+        raise SystemExit("Pass --stage as two arguments, e.g. --stage export.")
     if args.size < 256 or args.size % 32:
         raise SystemExit("Size must be a multiple of 32, at least 256.")
 
     building = args.output.with_suffix(".building.onnx")
     reference_path = args.output.with_suffix(".reference.npz")
-    if args.stage in ("all", "export"):
-        _export(args, building, reference_path)
-    if args.stage in ("all", "verify"):
+    if args.stage == "all":
+        import subprocess
+
+        base = [arg for arg in sys.argv[1:] if not arg.startswith("--stage")]
+        for stage in ("reference", "export", "verify", "finalize"):
+            command = [sys.executable, str(Path(__file__).resolve()), *base, "--stage", stage]
+            if subprocess.run(command).returncode != 0:
+                raise SystemExit(f"{stage} stage failed")
+        return
+    if args.stage == "reference":
+        _export(args, building, reference_path, reference_only=True)
+    elif args.stage == "export":
+        _export(args, building, reference_path, reference_only=False)
+    elif args.stage == "verify":
         _verify(args, building, reference_path)
+    else:
+        _finalize(args, building)
 
 
-def _export(args: argparse.Namespace, building: Path, reference_path: Path) -> None:
+def _export(
+    args: argparse.Namespace, building: Path, reference_path: Path, *, reference_only: bool,
+) -> None:
     import numpy as np
     import torch
 
@@ -146,22 +167,27 @@ def _export(args: argparse.Namespace, building: Path, reference_path: Path) -> N
         sample = (sample - torch.tensor([0.485, 0.456, 0.406]).view(1, 3, 1, 1)) / torch.tensor(
             [0.229, 0.224, 0.225]
         ).view(1, 3, 1, 1)
-        with torch.inference_mode():
-            reference = wrapper(sample).numpy()  # original torchvision deform_conv2d
-        np.savez_compressed(reference_path, sample=sample.numpy(), alpha=reference)
+        if reference_only:
+            with torch.inference_mode():
+                reference = wrapper(sample).numpy()  # original torchvision deform_conv2d
+            np.savez_compressed(reference_path, sample=sample.numpy(), alpha=reference)
+            return
+        if not reference_path.is_file():
+            raise SystemExit("Run the reference stage first.")
         deform_module.DeformableConv2d.forward = _grid_sample_forward
         args.output.parent.mkdir(parents=True, exist_ok=True)
         print("Exporting fixed-size BiRefNet ONNX", flush=True)
         with torch.inference_mode():
             torch.onnx.export(
                 wrapper, sample, building, input_names=["image"], output_names=["alpha"],
-                opset_version=17, dynamo=False,
+                # No constant folding: it duplicates weights in memory during export;
+                # ONNX Runtime folds constants when the model is loaded.
+                opset_version=17, dynamo=False, do_constant_folding=False,
             )
 
 
 def _verify(args: argparse.Namespace, building: Path, reference_path: Path) -> None:
     import numpy as np
-    import onnx
     import onnxruntime as ort
 
     # No torch here: importing it costs memory the parity session needs.
@@ -174,7 +200,8 @@ def _verify(args: argparse.Namespace, building: Path, reference_path: Path) -> N
     options = ort.SessionOptions()
     options.enable_cpu_mem_arena = False
     options.enable_mem_pattern = False
-    options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_BASIC
+    # Parity is numerical; graph optimisation would only add memory (Swin-L at 1280).
+    options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_DISABLE_ALL
     session = ort.InferenceSession(
         str(building), sess_options=options, providers=["CPUExecutionProvider"]
     )
@@ -183,6 +210,23 @@ def _verify(args: argparse.Namespace, building: Path, reference_path: Path) -> N
     difference = np.abs(actual - reference)
     if not np.isfinite(actual).all() or float(difference.max()) > 0.01:
         raise SystemExit(f"ONNX parity failed: maximum difference {difference.max()}")
+    print(f"ONNX parity ok: maximum difference {float(difference.max()):.2e}", flush=True)
+    building.with_suffix(".parity_ok").write_text(json.dumps({
+        "max": float(difference.max()), "mean": float(difference.mean()),
+        "onnxruntime": ort.__version__,
+    }))
+
+
+def _finalize(args: argparse.Namespace, building: Path) -> None:
+    """Record provenance in the model and publish it (own process: the graph is large)."""
+    import onnx
+
+    reference_path = building.with_name(
+        building.name.replace(".building.onnx", ".reference.npz"))
+    marker = building.with_suffix(".parity_ok")
+    if not building.is_file() or not marker.is_file():
+        raise SystemExit("Run the verify stage first.")
+    parity = json.loads(marker.read_text())
     graph = onnx.load(building)
     onnx.helper.set_model_props(graph, {
         "nova.input_contract": "rgb01_imagenet_normalized_nchw",
@@ -198,14 +242,15 @@ def _verify(args: argparse.Namespace, building: Path, reference_path: Path) -> N
     onnx.save(graph, building)
     del graph
     building.replace(args.output)
+    marker.unlink()
     reference_path.unlink()
     report = {
         "source": "https://github.com/ZhengPeng7/BiRefNet", "revision": args.source_revision,
         "license": "MIT", "weights": args.weights.name, "weights_sha256": sha256(args.weights),
         "backbone": args.backbone, "size": args.size, "onnx_sha256": sha256(args.output),
-        "max_parity_error": float(difference.max()),
-        "mean_parity_error": float(difference.mean()),
-        "torch": importlib.metadata.version("torch"), "onnxruntime": ort.__version__,
+        "max_parity_error": parity["max"],
+        "mean_parity_error": parity["mean"],
+        "torch": importlib.metadata.version("torch"), "onnxruntime": parity["onnxruntime"],
         "status": "passed",
     }
     report_path = args.output.with_suffix(".json")

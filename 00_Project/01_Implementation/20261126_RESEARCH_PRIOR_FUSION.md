@@ -106,3 +106,30 @@ was OOM-killed at frame 16 in 7 GB). New `max_internal_size` (default 720, env
 `NOVA_MATANYONE2_MAX_SIZE`; resizing done in NOVA because upstream's resize breaks with a
 2-D mask): 1.7 GB, 3.6 s/frame, and better on the short-hair benchmark (prior MAE 0.039 →
 0.033, dtSSD 0.069 → 0.058); long hair unchanged in kind (0.18).
+
+## Update: what limits BiRefNet on long hair, and the HR-2K model
+
+Error of HR 1024 on the long-hair benchmark by distance from the mask edge (slate rows
+excluded; an earlier count that blamed the definite foreground was an artefact of the
+burned-in slate strip): outside 0–48 px 56% (haze between strands 60%, missed strands
+40%), inside 0–48 px 23% (strands under-estimated), outside 48–120 px 19%, core ~0.
+
+Tried and rejected:
+- Opening interior pockets where the raw model alpha < 0.35 inside the definite
+  foreground: no false pockets on presenter/fighter, but only 0.0232 → 0.0227 on hair.
+- Re-solving alpha by projecting onto estimated F/B colours: 1% gain.
+
+Adopted: BiRefNet_HR-matting (2K weights) at 1280 through the same NOVA pipeline:
+
+| | Long hair MAE | gross | Short hair MAE | gross |
+|---|---|---|---|---|
+| HR 1024 (previous best) | 0.100 | 6.3% | 0.055 | 5.0% |
+| HR-2K @1024 | 0.092 | 3.8% | 0.062 | 5.6% |
+| **HR-2K @1280** | **0.087** | **3.3%** | **0.050** | **4.5%** |
+
+(6 long-hair and 2 short-hair frames; ~31 s/frame on 2 CPU cores, like HR 1024.)
+Exported as `birefnet_hr2k_matting_1280.onnx` (MIT; record in
+`03_AI/08_BIREFNET_MATTING_LICENSE_RECORD.md`) and installed in the app model folder; it is
+now preferred automatically. `prepare_birefnet_onnx.py` runs reference, export, verify and
+finalize in separate processes and exports without constant folding, so Swin-L at 1280
+exports in ~6 GB. Image: `06_Test/reports/research_prior/hr2k_vs_hr.jpg`.
