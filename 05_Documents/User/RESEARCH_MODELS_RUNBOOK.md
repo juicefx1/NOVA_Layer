@@ -85,3 +85,15 @@ python tools/benchmark_onnx_providers.py ~/.nova_layer/models/matting/birefnet_h
 총 시간과 프레임 수를 기록한다. CoreML 차이가 허용치 안이면 `NOVA_ONNX_PROVIDER=coreml`로
 한 번 더 렌더해 비교한다. 결과(맥 기종/메모리, 두 모델의 CPU·CoreML ms, 24프레임 총 시간)를
 알려 주면 문서와 기본값에 반영한다.
+
+### 측정 결과 (2026-11-26, MacBook Pro 14 M1 Pro 16 GB, onnxruntime 1.28)
+
+| 모델 | CPU s/프레임 | CoreML s/프레임 | CoreML 첫 준비 |
+|---|---|---|---|
+| HR-2K 1280 (기본) | **18.3** | 52.6 (2.9배 느림) | 571 s |
+| HR 1024 | 14.3 | **11.7** (1.2배 빠름) | 582 s |
+
+두 모델 모두 CoreML 54조각으로 나뉜다. HR-2K는 CPU↔CoreML 왕복 때문에 CoreML이 느리므로
+**맥 기본은 CPU 유지**(`NOVA_ONNX_PROVIDER` 설정 불필요). 24프레임 hair 샷: 추론만 약 7–8분.
+CoreML 첫 준비는 약 10분이고 디스크 여유가 수 GB 필요하다(디스크가 차면 실패).
+`benchmark_onnx_providers.py`는 이제 CPU보다 빠를 때만 recommend를 표시한다.

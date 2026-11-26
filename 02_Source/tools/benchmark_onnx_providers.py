@@ -5,9 +5,11 @@ Run on the machine that will render, for example on Apple Silicon:
     python tools/benchmark_onnx_providers.py ~/.nova_layer/models/matting/model.onnx
 
 For each available provider (CPU, CoreML, CUDA) the same fixed input is run several
-times. The report shows mean latency and the maximum difference from CPU output.
-Enable a provider for renders with NOVA_ONNX_PROVIDER=coreml (or cuda) only when its
-difference stays below the tolerance.
+times. The report shows mean latency and the maximum difference from CPU output. A
+provider is recommended only when it matches CPU within the tolerance *and* is faster
+than CPU (CoreML can be slower: on an M1 Pro the Swin-L HR-2K model at 1280 split into
+54 CoreML partitions and ran 52.6 s vs 18.3 s on CPU). Enable it for renders with
+NOVA_ONNX_PROVIDER=coreml (or cuda).
 """
 from __future__ import annotations
 
@@ -56,6 +58,7 @@ def main() -> int:
     available = list(ort.get_available_providers())
     results = []
     reference = None
+    cpu_mean: float | None = None
     for choice, name in CHOICES.items():
         if name not in available:
             results.append({"provider": choice, "status": "not available"})
@@ -75,24 +78,30 @@ def main() -> int:
             started = time.perf_counter()
             output = session.run(None, {input_name: data})[0]
             timings.append(time.perf_counter() - started)
+        mean_s = sum(timings) / len(timings)
         if choice == "cpu":
             reference = output
+            cpu_mean = mean_s
         difference = None if reference is None else float(np.abs(output - reference).max())
         results.append({
             "provider": choice, "status": "ok", "active": session.get_providers()[0],
-            "load_s": round(load_s, 2), "mean_s": round(sum(timings) / len(timings), 3),
+            "load_s": round(load_s, 2), "mean_s": round(mean_s, 3),
             "max_diff_vs_cpu": difference,
+            "speedup_vs_cpu": None if cpu_mean is None else round(cpu_mean / mean_s, 2),
             "recommended": choice != "cpu" and difference is not None
-            and difference <= args.tolerance,
+            and difference <= args.tolerance and cpu_mean is not None and mean_s < cpu_mean,
         })
     print(f"Model: {args.model.name}  onnxruntime {ort.__version__}")
-    print(f"{'provider':<8} {'status':<14} {'mean s':>8} {'max diff vs CPU':>16}  recommend")
+    print(f"{'provider':<8} {'status':<14} {'mean s':>8} {'vs CPU':>7} {'max diff vs CPU':>16}"
+          "  recommend")
     for item in results:
         if item["status"] != "ok":
             print(f"{item['provider']:<8} {item['status']}")
             continue
         diff = item["max_diff_vs_cpu"]
+        speed = item.get("speedup_vs_cpu")
         print(f"{item['provider']:<8} {item['active'][:14]:<14} {item['mean_s']:>8.3f} "
+              f"{'' if speed is None else f'{speed:.2f}x':>7} "
               f"{'n/a' if diff is None else f'{diff:.2e}':>16}  "
               f"{'yes' if item['recommended'] else '-'}")
     if args.json:
