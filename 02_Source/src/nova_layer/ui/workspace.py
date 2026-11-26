@@ -224,6 +224,10 @@ class WorkspaceWindow(QMainWindow):
         # Source frame number of index 0 (e.g. 180 for frame_0180.png); display only.
         self._frame_offset = 0
         self._frame_offset_signature: tuple[object, ...] | None = None
+        # Latest alpha preview (frame index, straight RGBA) and how to display it.
+        self._matte_preview: tuple[int, NDArray[np.uint8]] | None = None
+        self._matte_view_mode = "composite"
+        self._source_frame: tuple[int, NDArray[np.uint8]] | None = None
         self._displayed_media_signature: tuple[str, str | None, str] | None = None
         self._pending_skeleton_correction: SkeletonGuidance | None = None
         self._scrub_timer = QTimer(self)
@@ -405,6 +409,66 @@ class WorkspaceWindow(QMainWindow):
         self.performance_hud_expanded_action.setCheckable(True)
         self.performance_hud_expanded_action.setChecked(False)
         self.performance_hud_expanded_action.toggled.connect(self._toggle_performance_hud_expanded)
+        self._build_matte_view_menu(view_menu)
+
+    def _build_matte_view_menu(self, view_menu: QMenu) -> None:
+        """How alpha previews are shown: Alt+1…5, or M to cycle."""
+        from nova_layer.app.alpha_extraction import MATTE_VIEW_LABELS, MATTE_VIEW_MODES
+
+        menu = view_menu.addMenu("Matte View")
+        menu.setObjectName("matteViewMenu")
+        self._matte_view_group = QActionGroup(self)
+        self._matte_view_group.setExclusive(True)
+        self.matte_view_actions: dict[str, QAction] = {}
+        for index, mode in enumerate(MATTE_VIEW_MODES, start=1):
+            action = menu.addAction(MATTE_VIEW_LABELS[mode])
+            action.setObjectName(f"matteView_{mode}")
+            action.setCheckable(True)
+            action.setShortcut(f"Alt+{index}")
+            action.setChecked(mode == self._matte_view_mode)
+            action.triggered.connect(lambda _checked=False, m=mode: self.set_matte_view_mode(m))
+            self._matte_view_group.addAction(action)
+            self.matte_view_actions[mode] = action
+        menu.addSeparator()
+        cycle = menu.addAction("Next Matte View")
+        cycle.setObjectName("matteViewCycle")
+        cycle.setShortcut("M")
+        cycle.triggered.connect(self._cycle_matte_view)
+
+    def set_matte_view_mode(self, mode: str) -> None:
+        from nova_layer.app.alpha_extraction import MATTE_VIEW_MODES
+
+        if mode not in MATTE_VIEW_MODES:
+            raise ValueError(f"unknown matte view mode: {mode!r}")
+        self._matte_view_mode = mode
+        action = self.matte_view_actions.get(mode)
+        if action is not None and not action.isChecked():
+            action.setChecked(True)
+        self._show_matte_preview()
+
+    def _cycle_matte_view(self) -> None:
+        from nova_layer.app.alpha_extraction import MATTE_VIEW_MODES
+
+        index = MATTE_VIEW_MODES.index(self._matte_view_mode)
+        self.set_matte_view_mode(MATTE_VIEW_MODES[(index + 1) % len(MATTE_VIEW_MODES)])
+
+    def _show_matte_preview(self) -> bool:
+        """Redraw the stored alpha preview if it belongs to the current frame."""
+        from nova_layer.app.alpha_extraction import MATTE_VIEW_LABELS, render_matte_view
+
+        preview = self._matte_preview
+        if preview is None or preview[0] != self._current_frame:
+            return False
+        frame_number, rgba = preview
+        source = self._source_frame
+        plate = source[1] if source is not None and source[0] == frame_number else None
+        self.viewer.set_frame(render_matte_view(rgba, self._matte_view_mode, source_rgb=plate))
+        self.viewer.set_mask_overlay(None)
+        self.frame_label.setText(
+            f"Frame {self._frame_text(frame_number)} · Alpha preview · "
+            f"{MATTE_VIEW_LABELS[self._matte_view_mode]} (M: next view)"
+        )
+        return True
 
     def _toggle_performance_hud(self, enabled: bool) -> None:
         self._performance_hud_settings = PerformanceHudSettings(
@@ -2095,6 +2159,7 @@ class WorkspaceWindow(QMainWindow):
         )
         if media_signature != self._displayed_media_signature:
             self.viewer.clear_frame()
+            self._matte_preview = None
             self._displayed_media_signature = media_signature
         self.viewer.clear_object_select_marker()
         self.viewer.clear_interaction_hud()
@@ -2171,6 +2236,7 @@ class WorkspaceWindow(QMainWindow):
         self._discard_skeleton_correction()
         previous = int(self._current_frame)
         self._current_frame = frame_number
+        self._source_frame = (int(frame_number), frame)
         self.viewer.set_frame(frame)
         if int(frame_number) != previous:
             self.viewer.clear_interaction_hud()
@@ -3072,18 +3138,13 @@ class WorkspaceWindow(QMainWindow):
         frame_number: int,
         rgba: NDArray[np.uint8],
     ) -> None:
-        from nova_layer.app.alpha_extraction import composite_alpha_preview
-
+        self._matte_preview = (int(frame_number), np.asarray(rgba, dtype=np.uint8).copy())
         if frame_number != self._current_frame:
             self.statusBar().showMessage(
                 f"Alpha preview completed for frame {self._frame_text(frame_number)}"
             )
             return
-        self.viewer.set_frame(composite_alpha_preview(rgba))
-        self.viewer.set_mask_overlay(None)
-        self.frame_label.setText(
-            f"Frame {self._frame_text(frame_number)} · Background Removal preview"
-        )
+        self._show_matte_preview()
         self.statusBar().showMessage(
             f"Background Removal preview ready — frame {self._frame_text(frame_number)} "
             "(use Process Clip then Export for a full range)"

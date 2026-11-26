@@ -86,3 +86,51 @@ def composite_alpha_preview(rgba: NDArray[np.uint8]) -> NDArray[np.uint8]:
         .astype(np.uint8)
     )
     return np.asarray(composited, dtype=np.uint8)
+
+
+# Ways to look at a straight-alpha RGBA result in the viewer (display only).
+MATTE_VIEW_MODES: tuple[str, ...] = ("composite", "alpha", "overlay", "black", "source")
+MATTE_VIEW_LABELS: dict[str, str] = {
+    "composite": "Checkerboard",
+    "alpha": "Alpha",
+    "overlay": "Red Overlay",
+    "black": "Over Black",
+    "source": "Source RGB",
+}
+
+
+def render_matte_view(
+    rgba: NDArray[np.uint8], mode: str, *, source_rgb: NDArray[np.uint8] | None = None,
+) -> NDArray[np.uint8]:
+    """Return an RGB image showing ``rgba`` in one matte review mode.
+
+    composite: over a checkerboard; alpha: the matte in grey; overlay: the picture with
+    everything the matte excludes tinted red (roto-style review of hair edges); black:
+    premultiplied over black; source: the RGB channels without alpha.
+    ``source_rgb`` (the plate frame) is used for overlay and source when given, because a
+    render's RGB outside the matte may hold estimated edge colour, not the plate.
+    """
+    if rgba.ndim != 3 or rgba.shape[2] != 4:
+        raise ValueError("rgba must be HxWx4")
+    if mode not in MATTE_VIEW_MODES:
+        raise ValueError(f"unknown matte view mode: {mode!r}")
+    if mode == "composite":
+        return composite_alpha_preview(rgba)
+    if source_rgb is not None and source_rgb.shape != (*rgba.shape[:2], 3):
+        source_rgb = None
+    alpha = rgba[:, :, 3:4].astype(np.float32) / 255.0
+    rgb = rgba[:, :, :3].astype(np.float32)
+    if mode == "alpha":
+        grey = np.repeat(rgba[:, :, 3:4], 3, axis=2)
+        return np.ascontiguousarray(grey, dtype=np.uint8)
+    if mode == "source":
+        plate = rgba[:, :, :3] if source_rgb is None else source_rgb
+        return np.ascontiguousarray(plate, dtype=np.uint8)
+    if mode == "black":
+        result = rgb * alpha
+    else:  # overlay
+        red = np.array([220.0, 30.0, 30.0], dtype=np.float32)
+        plate = rgb if source_rgb is None else source_rgb.astype(np.float32)
+        tinted = plate * 0.45 + red * 0.55
+        result = plate * alpha + tinted * (1.0 - alpha)
+    return np.asarray(np.rint(result).clip(0, 255), dtype=np.uint8)

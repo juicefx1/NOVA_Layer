@@ -174,6 +174,10 @@ QT_QPA_PLATFORM=offscreen python -m pytest -m "not real_model and not real_host"
   `sequence_first_frame_number`). Exports (PNG/EXR/True Scene EXR) are named and ranged by
   the same source numbers (`source_frame_offset` in `export_smart_layer_assets`), so Nuke
   needs no offset. Stored values, signals and internal render files stay 0-based indices.
+- Matte review: View → Matte View (Alt+1…5, M cycles) redraws the alpha preview as
+  checkerboard, alpha, red overlay on the plate, over black, or source
+  (`app/alpha_extraction.render_matte_view`). Viewer zoom for edge inspection is still
+  missing.
 - Mac speed (M1 Pro 16 GB, CPU): HR-2K 1280 18.3 s/inference, HR 1024 14.3 s. CoreML is
   slower for HR-2K (52.6 s, 54 partitions) and only 1.2x faster for HR 1024: keep CPU on
   Mac. Details: `05_Documents/User/RESEARCH_MODELS_RUNBOOK.md`.

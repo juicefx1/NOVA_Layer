@@ -83,3 +83,26 @@ def test_alpha_modes_are_accessible_from_advanced_menu(tmp_path, qtbot):
     assert action.isChecked()
     assert sum(action.isChecked() for action in alpha.actions()) == 1
     assert window.controller.shutdown()
+
+
+def test_matte_view_modes_redraw_the_alpha_preview(tmp_path, qtbot, monkeypatch):
+    window = _workspace(tmp_path, qtbot)
+    frames = []
+    monkeypatch.setattr(window.viewer, "set_frame", lambda image: frames.append(image.copy()))
+    rgba = np.zeros((20, 30, 4), np.uint8)
+    rgba[..., :3] = (200, 150, 100)
+    rgba[:, 15:, 3] = 255
+    window._background_removal_preview_ready(0, rgba)
+    assert "Checkerboard" in window.frame_label.text()
+    window.matte_view_actions["alpha"].trigger()
+    assert frames[-1][0, 20].tolist() == [255, 255, 255] and frames[-1][0, 0].tolist() == [0, 0, 0]
+    window._cycle_matte_view()  # alpha -> overlay
+    assert window._matte_view_mode == "overlay"
+    assert frames[-1][0, 20].tolist() == [200, 150, 100]  # kept matte untouched
+    assert frames[-1][0, 0, 0] > frames[-1][0, 0, 1]  # excluded area tinted red
+    assert "Red Overlay" in window.frame_label.text()
+    window._current_frame = 2  # another frame: nothing to redraw
+    count = len(frames)
+    window.set_matte_view_mode("black")
+    assert len(frames) == count
+    assert window.controller.shutdown()
