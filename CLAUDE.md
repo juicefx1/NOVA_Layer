@@ -169,6 +169,11 @@ QT_QPA_PLATFORM=offscreen python -m pytest -m "not real_model and not real_host"
   the cloud workspace; method in `20261126_RESEARCH_PRIOR_FUSION.md`. Exclude burned-in
   slate rows (`--rows 45:1030`). Interior "pocket" opening and colour-projection haze
   removal were measured and rejected (≤ 2% gain).
+- UI frame numbers: the workspace shows and accepts the media's own frame numbers
+  (`frame_0180.png` → 180; `ui/frame_numbers.FrameSpinBox`, offset from
+  `sequence_first_frame_number`). Stored values, signals and render/export file names
+  are still 0-based indices; renaming render outputs to source numbers (for Nuke) is an
+  open item that touches render references and the Nuke plug-in.
 - Mac speed (M1 Pro 16 GB, CPU): HR-2K 1280 18.3 s/inference, HR 1024 14.3 s. CoreML is
   slower for HR-2K (52.6 s, 54 partitions) and only 1.2x faster for HR 1024: keep CPU on
   Mac. Details: `05_Documents/User/RESEARCH_MODELS_RUNBOOK.md`.

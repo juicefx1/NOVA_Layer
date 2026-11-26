@@ -24,7 +24,6 @@ from PySide6.QtWidgets import (
     QProgressBar,
     QPushButton,
     QSizePolicy,
-    QSpinBox,
     QStatusBar,
     QToolButton,
     QVBoxLayout,
@@ -32,6 +31,7 @@ from PySide6.QtWidgets import (
 )
 
 from nova_layer.adapters.color.settings import ResolvedColorSettings
+from nova_layer.adapters.media.image_sequence_reader import sequence_first_frame_number
 from nova_layer.adapters.persistence.safe_paths import (
     UnsafePackagePathError,
     assert_path_outside_root,
@@ -98,6 +98,7 @@ from nova_layer.ui.color_pipeline_diagnostics_dialog import ColorPipelineDiagnos
 from nova_layer.ui.color_settings_dialog import ColorSettingsDialog
 from nova_layer.ui.depth_assist_panel import DepthAssistPanel
 from nova_layer.ui.false_color_controls import FalseColorControlsPanel
+from nova_layer.ui.frame_numbers import FrameSpinBox
 from nova_layer.ui.guidance_viewer import ClickTool, GuidanceMode, GuidanceViewer
 from nova_layer.ui.histogram_panel import HistogramPanel
 from nova_layer.ui.lifecycle_timeline import LifecycleTimeline
@@ -220,6 +221,9 @@ class WorkspaceWindow(QMainWindow):
         self.correction_dialog: CorrectionDialog | None = None
         self._pending_frame = 0
         self._current_frame = 0
+        # Source frame number of index 0 (e.g. 180 for frame_0180.png); display only.
+        self._frame_offset = 0
+        self._frame_offset_signature: tuple[object, ...] | None = None
         self._displayed_media_signature: tuple[str, str | None, str] | None = None
         self._pending_skeleton_correction: SkeletonGuidance | None = None
         self._scrub_timer = QTimer(self)
@@ -739,7 +743,9 @@ class WorkspaceWindow(QMainWindow):
             suffix = f" · Using {device}"
         if getattr(diagnostics, "used_cpu_fallback", False):
             suffix = " · Using CPU fallback"
-        self.depth_assist_panel.set_status(f"Analyzing Scene · frame {frame_number}{suffix}")
+        self.depth_assist_panel.set_status(
+            f"Analyzing Scene · frame {self._frame_text(frame_number)}{suffix}"
+        )
 
     def _depth_analysis_ready(self, depth_frame: object) -> None:
         if not self.controller.one_click_in_progress:
@@ -751,7 +757,8 @@ class WorkspaceWindow(QMainWindow):
             return
         frame_number = getattr(depth_frame, "frame_number", "?")
         self.depth_assist_panel.set_status(
-            f"Depth ready · frame {frame_number}. Depth Regions are spatial priors, not mattes."
+            f"Depth ready · frame {self._frame_text(frame_number)}. "
+            "Depth Regions are spatial priors, not mattes."
         )
         if self.depth_assist_panel.overlay_check.isChecked():
             self._apply_depth_overlay_to_viewer()
@@ -1448,9 +1455,9 @@ class WorkspaceWindow(QMainWindow):
         self.media_name = QLabel("No media")
         self.media_details = QLabel("—")
         self.media_details.setWordWrap(True)
-        self.range_start = QSpinBox()
-        self.range_end = QSpinBox()
-        self.master_frame = QSpinBox()
+        self.range_start = FrameSpinBox()
+        self.range_end = FrameSpinBox()
+        self.master_frame = FrameSpinBox()
         self.apply_button = QPushButton("Apply Shot Settings")
         self.apply_button.clicked.connect(self._apply_shot_settings)
         for spinbox in (self.range_start, self.range_end, self.master_frame):
@@ -1894,7 +1901,7 @@ class WorkspaceWindow(QMainWindow):
         answer = QMessageBox.question(
             self,
             "Remove Mask Correction",
-            f"Restore the previous tracked mask on Frame {frame_number}? "
+            f"Restore the previous tracked mask on Frame {self._frame_text(frame_number)}? "
             "The correction stays in history. Rerun tracking to update neighboring frames.",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
@@ -2097,8 +2104,10 @@ class WorkspaceWindow(QMainWindow):
             f"{shot.media.width} × {shot.media.height}\n"
             f"{shot.media.frame_rate:.3f} fps\n{shot.media.frame_count} frames"
         )
+        self._update_frame_offset(shot)
         for spinbox in (self.range_start, self.range_end, self.master_frame):
             spinbox.setRange(0, maximum)
+            spinbox.set_offset(self._frame_offset)
             spinbox.setEnabled(True)
         self.range_start.setValue(shot.range_start)
         self.range_end.setValue(shot.range_end)
@@ -2144,6 +2153,20 @@ class WorkspaceWindow(QMainWindow):
         self._refresh_first_use_instruction()
         self._refresh_workflow_enabled()
 
+    def _update_frame_offset(self, shot: Shot) -> None:
+        """Show frames by the media's own numbers (frame_0180.png → 180)."""
+        source = shot.media.source_path
+        signature = (str(shot.id), source, str(shot.media.fingerprint))
+        if signature == self._frame_offset_signature:
+            return
+        self._frame_offset_signature = signature
+        self._frame_offset = sequence_first_frame_number(Path(source)) if source else 0
+
+    def _frame_text(self, frame_index: object) -> str:
+        if isinstance(frame_index, bool) or not isinstance(frame_index, int):
+            return str(frame_index)
+        return str(frame_index + self._frame_offset)
+
     def set_frame(self, frame_number: int, frame: NDArray[np.uint8]) -> None:
         self._discard_skeleton_correction()
         previous = int(self._current_frame)
@@ -2179,7 +2202,7 @@ class WorkspaceWindow(QMainWindow):
             )
         )
         self.remove_pose_button.setVisible(has_correction)
-        self.frame_label.setText(f"Frame {frame_number}")
+        self.frame_label.setText(f"Frame {self._frame_text(frame_number)}")
         self._last_pixel_inspection_key = None
         if self.pixel_inspector_dock.isVisible() and self._pixel_hover_xy is not None:
             self._schedule_pixel_inspection(*self._pixel_hover_xy)
@@ -2192,7 +2215,7 @@ class WorkspaceWindow(QMainWindow):
         self._discard_skeleton_correction()
         self.correct_pose_button.setEnabled(False)
         self.remove_pose_button.setVisible(False)
-        self.frame_label.setText(f"Frame {frame_number}")
+        self.frame_label.setText(f"Frame {self._frame_text(frame_number)}")
         self._pending_frame = frame_number
         self._scrub_timer.start()
 
@@ -2204,7 +2227,8 @@ class WorkspaceWindow(QMainWindow):
         self.range_end.setValue(end)
         self.master_frame.setValue(master)
         self.statusBar().showMessage(
-            f"Shot Range preview: {start}–{end} · Master Frame {master} · Apply to save"
+            f"Shot Range preview: {self._frame_text(start)}–{self._frame_text(end)} · "
+            f"Master Frame {self._frame_text(master)} · Apply to save"
         )
 
     def _apply_shot_settings(self) -> None:
@@ -2405,13 +2429,15 @@ class WorkspaceWindow(QMainWindow):
         self.correct_pose_button.setEnabled(True)
         self.remove_pose_button.setVisible(True)
         self.retrack_pose_button.setVisible(True)
-        self.statusBar().showMessage(f"Artist pose correction saved · Frame {frame_number}")
+        self.statusBar().showMessage(
+            f"Artist pose correction saved · Frame {self._frame_text(frame_number)}"
+        )
 
     def _remove_skeleton_correction(self) -> None:
         answer = QMessageBox.question(
             self,
             "Remove Pose Correction",
-            f"Restore the model-tracked pose on Frame {self._current_frame}?",
+            f"Restore the model-tracked pose on Frame {self._frame_text(self._current_frame)}?",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         )
@@ -2433,7 +2459,9 @@ class WorkspaceWindow(QMainWindow):
             self.lifecycle_legend.setText(self.timeline.lifecycle_summary())
             self.retrack_pose_button.setVisible(bool(shot.smart_layers[0].skeleton_corrections))
             self.depth_pose_export_button.setVisible(self._pose_export_available(shot))
-        self.statusBar().showMessage(f"Pose correction removed · Frame {frame_number}")
+        self.statusBar().showMessage(
+            f"Pose correction removed · Frame {self._frame_text(frame_number)}"
+        )
 
     def _skeleton_retracking_ready(self, observations: list[object]) -> None:
         shot = self.controller.active_shot
@@ -2498,7 +2526,7 @@ class WorkspaceWindow(QMainWindow):
         if shot is not None:
             self.depth_pose_export_button.setVisible(self._pose_export_available(shot))
         self.statusBar().showMessage(
-            f"Skeleton fusion {candidate.status} · Frame {candidate.frame_number}"
+            f"Skeleton fusion {candidate.status} · Frame {self._frame_text(candidate.frame_number)}"
         )
 
     def _discard_skeleton_correction(self) -> None:
@@ -2609,7 +2637,9 @@ class WorkspaceWindow(QMainWindow):
             return
         self.viewer.clear_depth_region_mask()
         self.viewer.set_mask_overlay(mask)
-        self.frame_label.setText(f"Frame {frame_number} · Hypothesis {confidence:.0%}")
+        self.frame_label.setText(
+            f"Frame {self._frame_text(frame_number)} · Hypothesis {confidence:.0%}"
+        )
         self._show_review_controls(True)
         self.proposal_status_label.setText("Proposal ready")
         self.statusBar().showMessage(
@@ -2685,7 +2715,7 @@ class WorkspaceWindow(QMainWindow):
         if frame_number == self._current_frame:
             self.viewer.set_mask_overlay(mask)
         self.statusBar().showMessage(
-            f"Frame {frame_number} correction saved ({confidence:.0%}); "
+            f"Frame {self._frame_text(frame_number)} correction saved ({confidence:.0%}); "
             "rerun tracking to update neighbors."
         )
 
@@ -2699,7 +2729,7 @@ class WorkspaceWindow(QMainWindow):
         if frame_number == self._current_frame:
             self.viewer.set_mask_overlay(mask)
         self.statusBar().showMessage(
-            f"Frame {frame_number} original mask restored ({confidence:.0%}); "
+            f"Frame {self._frame_text(frame_number)} original mask restored ({confidence:.0%}); "
             "rerun tracking to update neighbors."
         )
 
@@ -3045,13 +3075,17 @@ class WorkspaceWindow(QMainWindow):
         from nova_layer.app.alpha_extraction import composite_alpha_preview
 
         if frame_number != self._current_frame:
-            self.statusBar().showMessage(f"Alpha preview completed for frame {frame_number}")
+            self.statusBar().showMessage(
+                f"Alpha preview completed for frame {self._frame_text(frame_number)}"
+            )
             return
         self.viewer.set_frame(composite_alpha_preview(rgba))
         self.viewer.set_mask_overlay(None)
-        self.frame_label.setText(f"Frame {frame_number} · Background Removal preview")
+        self.frame_label.setText(
+            f"Frame {self._frame_text(frame_number)} · Background Removal preview"
+        )
         self.statusBar().showMessage(
-            f"Background Removal preview ready — frame {frame_number} "
+            f"Background Removal preview ready — frame {self._frame_text(frame_number)} "
             "(use Process Clip then Export for a full range)"
         )
 

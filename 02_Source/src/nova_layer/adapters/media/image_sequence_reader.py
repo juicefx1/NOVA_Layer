@@ -62,6 +62,33 @@ def list_sequence_files(folder: Path) -> list[Path]:
     )
 
 
+_TRAILING_NUMBER = re.compile(r"(\d+)$")
+
+
+def sequence_first_frame_number(path: Path) -> int:
+    """Frame number of the first image, when the sequence is numbered contiguously.
+
+    ``frame_0180.png … frame_0187.png`` → 180. Video files, folders without trailing
+    numbers and sequences with gaps or repeats return 0 (frames are then shown by index).
+    """
+    try:
+        folder = path.expanduser()
+        if not folder.is_dir():
+            return 0
+        files = list_sequence_files(folder)
+    except OSError:
+        return 0
+    numbers: list[int] = []
+    for file in files:
+        match = _TRAILING_NUMBER.search(file.stem)
+        if match is None:
+            return 0
+        numbers.append(int(match.group(1)))
+    if not numbers or numbers != list(range(numbers[0], numbers[0] + len(numbers))):
+        return 0
+    return numbers[0]
+
+
 def sequence_fingerprint(files: list[Path]) -> str:
     digest = hashlib.sha256()
 
