@@ -229,3 +229,19 @@ History of decisions and measurements: `00_Project/01_Implementation/` (newest:
 At the end of a work session that changes behaviour, defaults, versions or open items,
 update §6 (and §2/§5 if conventions change) in the same commit as the work. Keep it
 short; put measurements in the trial records, not here.
+
+## 9. Sibling project: NOVA Comp (`../nova-comp`)
+
+NOVA Comp is the compositing platform of the NOVA series (node-graph engine, radial wheel UI, parts such as the
+muzzle flash, render queue, Nuke export/plug-in). NOVA Layer is one "slice" in it (prep / separation).
+Read `../nova-comp/CLAUDE.md` for the platform context when a task touches both.
+
+- Comp reads Layer **snapshots** (accepted per-frame masks, RGBA extractions) and Layer's **model files**; it never
+  imports Layer code. Keep the snapshot format backward compatible or tell the Comp side
+  (`host/snapshot_export.py` accepted versions).
+- Comp uses `03_AI/models/face/face_detection_yunet_2023mar.onnx` (YuNet, MIT; SHA256 pinned in
+  `nova-comp/nova_graph/face.py`) and, through env vars, the SAM 2 / depth / BiRefNet weights
+  (`NOVA_COMP_SAM_PYTHON`, `NOVA_COMP_SAM_CHECKPOINT`, `NOVA_COMP_DEPTH_MODEL`, `NOVA_COMP_MATTING_WEIGHTS`,
+  `NOVA_FACE_MODEL`). These weights are not in git: copy them with the models when moving to the PC.
+- On the PC keep `NOVA_Layer` and `nova-comp` side by side under one folder (Comp's default face-model path assumes it);
+  Comp's Windows setup is `../nova-comp/WINDOWS_SETUP.md`.
