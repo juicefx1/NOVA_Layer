@@ -4,6 +4,9 @@ Read this first in every session, on every machine. Claude conversation history 
 stored per device; **this repository is the shared memory**. Keep this file current
 (see "Updating this file").
 
+**Moving to a new machine or Claude account?** Read `HANDOFF.md` next: the full history,
+measured results, rejected approaches and the ordered next steps.
+
 ## 1. Project and priority
 
 NOVA Layer is a VFX tool (Python 3.12, PySide6 desktop) that separates objects from
