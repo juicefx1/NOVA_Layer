@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#f4f6f9" />
+    <title>Weekly progress · Northstar</title>
+    <link rel="stylesheet" href="/styles.css" />
+    <link rel="stylesheet" href="/table-tweaks.css" />
+    <script src="/app.js" defer></script>
+  </head>
+  <body>
+    <div class="app-shell">
+      <aside class="sidebar">
+        <a class="brand" href="#top" aria-label="Northstar dashboard home">
+          <span class="brand-mark"><span></span><span></span><span></span><span></span></span>
+          <span>northstar<span class="brand-dot">.</span></span>
+        </a>
+        <div class="workspace-switcher">
+          <span class="workspace-avatar">N</span>
+          <span class="workspace-copy"><strong>Northstar Studio</strong><small>Company workspace</small></span>
+          <span class="chevron">⌄</span>
+        </div>
+        <div class="nav-label">WORKSPACE</div>
+        <nav class="nav-list" aria-label="Main navigation">
+          <a href="#overview" class="nav-item active"><span class="nav-icon">◫</span> Overview <span class="nav-current"></span></a>
+          <a href="#projects" class="nav-item"><span class="nav-icon">▦</span> Projects <span class="nav-count">08</span></a>
+          <a href="#trends" class="nav-item"><span class="nav-icon">⌁</span> Analytics</a>
+          <a href="#notes" class="nav-item"><span class="nav-icon">☷</span> Weekly notes <span class="nav-count new-count">3</span></a>
+        </nav>
+        <div class="sidebar-spacer"></div>
+        <div class="sidebar-card">
+          <span class="sidebar-card-icon">✳</span>
+          <strong>Make your week<br />count.</strong>
+          <p>Small, steady progress adds up to the big picture.</p>
+          <div class="sidebar-card-art"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+        </div>
+        <button class="profile-button" type="button">
+          <span class="profile-avatar">JL</span><span><strong>Juwon Lee</strong><small>Workspace admin</small></span><span class="more">···</span>
+        </button>
+      </aside>
+
+      <main id="top" class="main-content">
+        <header class="topbar">
+          <div class="breadcrumb"><span>Workspace</span><span class="crumb-slash">/</span><strong>Overview</strong></div>
+          <div class="top-actions">
+            <span class="data-status" id="data-status"><span class="status-pulse"></span><span>Syncing sources</span></span>
+            <button class="icon-button" type="button" aria-label="Notifications">♧<i></i></button>
+            <button class="top-avatar" type="button" aria-label="Account">JL</button>
+          </div>
+        </header>
+
+        <div class="page-wrap">
+          <section id="overview" class="page-heading">
+            <div>
+              <div class="eyebrow"><span class="eyebrow-line"></span> WEEKLY PULSE</div>
+              <h1>Your week, <span>in focus.</span></h1>
+              <p class="heading-subtitle">A clear view of the work moving us forward.</p>
+            </div>
+            <div class="heading-actions">
+              <div class="week-picker"><span class="calendar-icon">▦</span><span id="week-label">This week</span><span class="picker-divider"></span><span class="picker-caret">⌄</span></div>
+              <button class="refresh-button" id="refresh-button" type="button"><span class="refresh-icon">↻</span><span>Refresh</span></button>
+            </div>
+          </section>
+
+          <div id="notice" class="notice" hidden></div>
+
+          <section class="kpi-grid" aria-label="Weekly key performance indicators">
+            <article class="kpi-card kpi-primary">
+              <div class="kpi-top"><span class="kpi-label">OVERALL PROGRESS</span><span class="kpi-icon purple-icon">◉</span></div>
+              <div class="kpi-value-row"><strong id="kpi-completion">—</strong><span class="kpi-change positive" id="kpi-completion-change">This week</span></div>
+              <div class="mini-track"><span id="completion-track"></span></div>
+              <div class="kpi-foot"><span>Across active metrics</span><span id="metric-count">—</span></div>
+            </article>
+            <article class="kpi-card">
+              <div class="kpi-top"><span class="kpi-label">PROJECTS ON TRACK</span><span class="kpi-icon green-icon">↗</span></div>
+              <div class="kpi-value-row"><strong id="kpi-on-track">—</strong><span class="kpi-outof" id="projects-total">of — projects</span></div>
+              <div class="kpi-foot kpi-bottom-gap"><span class="tiny-dot green-dot"></span><span>On pace or completed</span></div>
+            </article>
+            <article class="kpi-card">
+              <div class="kpi-top"><span class="kpi-label">NEEDS ATTENTION</span><span class="kpi-icon amber-icon">⌁</span></div>
+              <div class="kpi-value-row"><strong id="kpi-at-risk">—</strong><span class="kpi-change neutral">Projects at risk</span></div>
+              <div class="kpi-foot kpi-bottom-gap"><span class="tiny-dot amber-dot"></span><span>At risk or blocked</span></div>
+            </article>
+            <article class="kpi-card">
+              <div class="kpi-top"><span class="kpi-label">OPEN BLOCKERS</span><span class="kpi-icon red-icon">⊘</span></div>
+              <div class="kpi-value-row"><strong id="kpi-blockers">—</strong><span class="kpi-change blocker-change" id="blocker-source">from Slack</span></div>
+              <div class="kpi-foot kpi-bottom-gap"><span class="tiny-dot red-dot"></span><span>Updates needing a follow-up</span></div>
+            </article>
+          </section>
+
+          <section class="content-grid">
+            <article id="trends" class="panel trend-panel">
+              <div class="panel-heading">
+                <div><div class="section-kicker">MOMENTUM</div><h2>Progress over time</h2><p>Average metric completion by week</p></div>
+                <div class="chart-legend"><span class="legend-dot"></span>Completion <button class="dots-button" aria-label="Chart options">···</button></div>
+              </div>
+              <div class="chart-wrap"><div class="chart-y-labels"><span>100%</span><span>75%</span><span>50%</span><span>25%</span><span>0%</span></div><svg id="trend-chart" viewBox="0 0 760 208" role="img" aria-label="Weekly progress trend chart" preserveAspectRatio="none"></svg></div>
+              <div class="chart-x-labels" id="chart-x-labels"></div>
+              <div class="chart-foot"><span class="chart-insight-icon">↗</span><span id="trend-insight">Progress trend will appear when weekly metric history is available.</span></div>
+            </article>
+
+            <article class="panel focus-panel">
+              <div class="panel-heading focus-heading"><div><div class="section-kicker">WEEK AT A GLANCE</div><h2>Focus areas</h2></div><button class="dots-button" aria-label="More focus options">···</button></div>
+              <div class="focus-ring-wrap"><div class="focus-ring" id="focus-ring"><div class="focus-ring-center"><strong id="focus-percent">—</strong><span>completion</span></div></div></div>
+              <div class="focus-legend">
+                <div><span class="legend-square ls-green"></span><span>On track</span><strong id="focus-ontrack">—</strong></div>
+                <div><span class="legend-square ls-amber"></span><span>At risk</span><strong id="focus-risk">—</strong></div>
+                <div><span class="legend-square ls-red"></span><span>Blocked</span><strong id="focus-blocked">—</strong></div>
+              </div>
+              <div class="focus-footer"><span class="focus-footer-icon">✦</span><span id="focus-summary">You’re building steady momentum this week.</span></div>
+            </article>
+          </section>
+
+          <section class="lower-grid">
+            <article id="projects" class="panel projects-panel">
+              <div class="panel-heading project-heading">
+                <div><div class="section-kicker">DELIVERY</div><h2>Project progress</h2><p>Current week goals across your workspace</p></div>
+                <div class="project-tools"><label class="search-box"><span>⌕</span><input id="project-search" type="search" placeholder="Search projects" aria-label="Search projects" /></label><select class="filter-button" id="owner-filter" aria-label="Filter by owner"><option>All owners</option></select></div>
+              </div>
+              <div class="table-wrap"><table><thead><tr><th>PROJECT</th><th>OWNER</th><th>PROGRESS</th><th>STATUS</th><th></th></tr></thead><tbody id="project-rows"></tbody></table><div class="empty-state" id="projects-empty" hidden>No current week metrics found. Add rows in the configured sheet.</div></div>
+              <div class="table-footer"><span id="project-row-count">Showing —</span><button class="text-button" id="show-all-button" type="button">Show all projects <span>→</span></button></div>
+            </article>
+
+            <article id="notes" class="panel notes-panel">
+              <div class="panel-heading notes-heading"><div><div class="section-kicker">FROM YOUR TEAM</div><h2>Blockers &amp; notes</h2></div><button class="text-button notes-link" type="button">View all <span>→</span></button></div>
+              <div class="notes-list" id="notes-list"></div>
+              <div class="notes-empty" id="notes-empty" hidden><span class="notes-empty-icon">✓</span><strong id="notes-empty-title">All clear for now</strong><span id="notes-empty-subtitle">Team notes from this week will show here.</span></div>
+              <div class="slack-source"><span class="slack-mark">✳</span><span id="notes-source-label">Synced from configured Slack channels</span><span class="source-live-dot" id="notes-source-indicator"></span></div>
+            </article>
+          </section>
+
+          <footer class="page-footer"><span>Northstar internal workspace</span><span id="refreshed-at">Updated just now</span></footer>
+        </div>
+      </main>
+    </div>
+  </body>
+</html>

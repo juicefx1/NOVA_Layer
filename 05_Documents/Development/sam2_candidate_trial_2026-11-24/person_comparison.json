@@ -1,0 +1,16 @@
+{
+  "source_identity_verified": false,
+  "artist_approved": false,
+  "frame": 75,
+  "sam2_candidate": 0,
+  "results": {
+    "old": {
+      "algorithm": "color_affinity_matting_v1",
+      "soft_fraction": 0.042235
+    },
+    "new": {
+      "algorithm": "statistical_color_matting_v2",
+      "soft_fraction": 0.037801
+    }
+  }
+}

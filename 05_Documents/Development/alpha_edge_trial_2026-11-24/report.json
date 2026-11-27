@@ -1,0 +1,30 @@
+{
+  "candidate_video": "/Users/juwon.lee/Desktop/NOVA_Layer/04_Assets/yukjo_composite/LIE_112_046_0020_genjutsu_720p_raw.mp4",
+  "existing_alpha": "/Users/juwon.lee/Desktop/NOVA_Layer/04_Assets/yukjo_composite/LIE_112_046_0020_alpha_BW_PNG",
+  "source_identity_verified": false,
+  "ground_truth_available": false,
+  "meaning": "Visual review trial only; soft fractions and changes do not measure accuracy.",
+  "frames": [
+    {
+      "frame": 75,
+      "existing_soft_fraction": 0.0,
+      "legacy_soft_fraction": 0.256258,
+      "new_soft_fraction": 0.205587,
+      "legacy_to_new_band_mean_absolute_change": 0.207072
+    },
+    {
+      "frame": 134,
+      "existing_soft_fraction": 0.0,
+      "legacy_soft_fraction": 0.23189,
+      "new_soft_fraction": 0.204142,
+      "legacy_to_new_band_mean_absolute_change": 0.216916
+    },
+    {
+      "frame": 136,
+      "existing_soft_fraction": 0.0,
+      "legacy_soft_fraction": 0.24017,
+      "new_soft_fraction": 0.214472,
+      "legacy_to_new_band_mean_absolute_change": 0.21589
+    }
+  ]
+}

@@ -1,0 +1,51 @@
+{
+  "video": "/Users/juwon.lee/Desktop/NOVA_Layer/04_Assets/LIE_103_031_0020_comp_comp_02_v001.mov",
+  "video_sha256": "6eed2b155cb381a6e5239d2d3fd04c6c75af43716b8c57b0d42c15157ffecfb0",
+  "frame": 67,
+  "dimensions": [
+    1920,
+    1080
+  ],
+  "box": [
+    730,
+    210,
+    700,
+    770
+  ],
+  "positive": [
+    [
+      1060,
+      490
+    ],
+    [
+      1030,
+      790
+    ]
+  ],
+  "negative": [
+    [
+      1500,
+      520
+    ]
+  ],
+  "selected_score": 0.9526070356369019,
+  "candidate_scores": [
+    0.9526070356369019,
+    0.7618250250816345,
+    0.8841983079910278
+  ],
+  "inference_seconds": 8.99,
+  "algorithms": {
+    "previous": {
+      "algorithm": "color_affinity_matting_v1",
+      "soft_fraction": 0.025798
+    },
+    "statistical": {
+      "algorithm": "statistical_color_matting_v2",
+      "soft_fraction": 0.024444
+    }
+  },
+  "artist_approved": false,
+  "ground_truth_available": false,
+  "scope": "single-frame review only"
+}

@@ -87,3 +87,16 @@ def test_real_engine_preserves_rgb_and_records_optional_depth():
     assert result.diagnostics['algorithm']=='statistical_color_matting_v2'
     assert result.diagnostics['depth_guidance_used']
     np.testing.assert_array_equal(np.frombuffer(result.image.data,np.uint8).reshape(64,96,4)[:,:,:3],rgb)
+
+
+def test_cancel_stops_refinement_before_publishing_result():
+    from nova_layer.object_workflow.adapters.local_matting_extraction import LocalMattingExtractionEngine
+    from nova_layer.object_workflow.domain.binary_mask import BinaryMask
+    from nova_layer.object_workflow.ports.precision_extraction import PrecisionExtractionRequest, PrecisionExtractionError
+    rgb,truth,_=fixture()
+    request=PrecisionExtractionRequest('cancel-edge',96,64,rgb.tobytes(),
+        BinaryMask.from_pixels(96,64,np.where(truth>=.5,255,0).astype(np.uint8).tobytes()),
+        {'should_cancel':lambda:True})
+    result=LocalMattingExtractionEngine().extract(request)
+    assert isinstance(result,PrecisionExtractionError)
+    assert result.error_code=='CANCELLED'

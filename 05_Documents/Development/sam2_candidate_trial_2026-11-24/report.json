@@ -1,0 +1,9 @@
+{
+  "frame": 75,
+  "video": "LIE_112_046_0020_genjutsu_720p_raw.mp4",
+  "source_identity_verified": false,
+  "artist_approved": false,
+  "segmentation": "SAM2.1 tiny CPU; one positive, one negative, one box; candidate 2",
+  "matting": "statistical_color_matting_v2",
+  "alpha_soft_fraction": 0.03898654513888889
+}

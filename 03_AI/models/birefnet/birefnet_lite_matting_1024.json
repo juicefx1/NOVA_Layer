@@ -1,0 +1,15 @@
+{
+  "source": "https://github.com/ZhengPeng7/BiRefNet",
+  "revision": "f7079632d681ecf12161fcea8905682934e59e51",
+  "license": "MIT",
+  "weights": "BiRefNet_lite-matting-epoch_110.pth",
+  "weights_sha256": "30d504b91664e42387f8980e5efc6927c26e67733c0e7278d03e91c5c65182c3",
+  "backbone": "swin_v1_t",
+  "size": 1024,
+  "onnx_sha256": "1627445fabf95f2e4d4f1593879f1287f6dab7eaa38f03fd30faa2609bc89db7",
+  "max_parity_error": 1.8209218978881836e-05,
+  "mean_parity_error": 9.548771231493447e-07,
+  "torch": "2.7.1+cpu",
+  "onnxruntime": "1.32.0",
+  "status": "passed"
+}

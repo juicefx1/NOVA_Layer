@@ -47,3 +47,13 @@ generated_images/
 
 # Scratch project packages created at the documentation root
 00_Project/*.nova/
+
+# Review media from internal client plates and one-off upload scripts (may hold
+# signed URLs): keep local only.
+genjutsu_work/
+Claude outputs/
+05_Documents/Development/**/*.png
+05_Documents/Development/**/*.jpg
+05_Documents/Development/**/*.npy
+05_Documents/Development/**/*.mp4
+05_Documents/Development/**/*.mov
