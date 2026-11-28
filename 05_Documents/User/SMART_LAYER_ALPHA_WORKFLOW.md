@@ -115,7 +115,8 @@ ViTMatte처럼 입력 크기가 고정된 모델은 이전에 프레임 전체�
 |---|---|---|---|
 | Hair / natural background | 8px (2026-11-29 변경, 이전 48px) | 켬 | Off |
 | Blue / green screen | 48px | HR 모델이면 켬, lite면 끔 | Off |
-| Fast motion / motion blur | 48px | HR 모델이면 켬, lite면 끔 | Standard |
+| Fast motion / motion blur | 8px (2026-11-29 변경, 이전 48px) | HR 모델이면 켬, lite면 끔 | Standard |
+| Flying hair / changing silhouette (신규) | 48px | HR 모델이면 켬, lite면 끔 | Standard |
 | Defaults | 8px | 끔 | Off |
 
 HR 모델(`birefnet_hr_matting_1024.onnx`)이 설치돼 있는지는 자동으로 확인한다. 머리카락이
@@ -203,7 +204,7 @@ cp 03_AI/models/birefnet/birefnet_hr_matting_1024.onnx ~/.nova_layer/models/matt
 - 경계 영역 밖을 바로 0으로 자르지 않고, 같은 폭(Edge region 값)만큼 거리에 따라 서서히
   0으로 줄인다. 밴드보다 길게 뻗은 머리카락이 직선으로 잘리지 않는다.
 - **머리카락 샷 권장 설정 (2026-11-29 개정):** 정적인 머리카락은 Edge region 8px(Hair 프리셋),
-  빠르게 날리는 긴 머리는 48px(Fast motion 프리셋). 정답 벤치마크에서 48px는 날리는 긴 머리에서만 유리했다.
+  머리카락이 마스크 밖으로 날려 모양이 바뀌는 샷은 48px(Flying hair 프리셋). 정답 벤치마크에서 48px는 그 경우에만 유리했다.
   - 자연 배경(하늘·실내 등): Edge colour(가장자리 색 제거)를 켜면 경계 halo가 줄어든다.
   - **블루/그린스크린:** HR 모델이면 Edge colour를 **켠다**. HR은 알파가 정확해서 반투명
     머리카락의 스크린 색이 거의 0으로 빠진다(푸른 기운: 켬 +1~4, 끔 +13~17, 단순
@@ -295,4 +296,9 @@ nova-temporal-smooth --source 원본프레임폴더 --alpha 알파폴더 --outpu
 **빠르게 움직여도 모양이 그대로면 8 px가 약 절반의 오차**였습니다. 48 px가 유리했던 것은 머리카락이 날려
 **실루엣 모양이 프레임마다 바뀌는** 경우뿐입니다. Analyze shot은 이제 연속 프레임의 "모양 변화"(중심을 맞춘 뒤 마스크
 차이)가 3.5% 이상일 때만 48 px를 추천하고, 움직이기만 하면 8 px + 시간 평활 Standard를 추천합니다.
+
+### 프리셋 정리 (2026-11-29)
+- **Fast motion**: 48 → **8 px** + 시간 평활 Standard (빠른 강체 움직임·모션 블러에서 48 px는 오차가 약 2배).
+- **Flying hair / changing silhouette** (신규): 48 px + 시간 평활 Standard. 머리카락·천이 마스크 밖으로 날려 모양이 바뀌는 샷용.
+- Hair 8 px, Screen 48 px, Defaults 8 px는 그대로. Analyze shot의 "모양 변화" 판정이 Flying hair에 해당하는 설정을 추천합니다.
 

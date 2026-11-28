@@ -60,13 +60,17 @@ def test_preset_fills_recommended_settings_and_keeps_mode(qtbot):
     dialog = AlphaEdgeSettingsDialog(original, hr_model=True)
     qtbot.addWidget(dialog)
     assert dialog.preset.currentData() == ""
-    dialog.preset.setCurrentIndex(dialog.preset.findData("motion"))
+    dialog.preset.setCurrentIndex(dialog.preset.findData("flying_hair"))
     selected = dialog.selected_recipe()
     assert selected.mode == "birefnet_onnx"
     assert selected.matting_unknown_radius == 48
     assert selected.matting_refinement_strength == 1.0
     assert selected.foreground_color == "estimated"
     assert selected.temporal_smoothing == "standard"
+    assert dialog.preset.currentData() == "flying_hair"
+    dialog.preset.setCurrentIndex(dialog.preset.findData("motion"))
+    assert dialog.selected_recipe().matting_unknown_radius == 8
+    assert dialog.selected_recipe().temporal_smoothing == "standard"
     assert dialog.preset.currentData() == "motion"
     dialog.unknown_radius.setValue(30)  # manual edit returns the preset to Custom
     assert dialog.preset.currentData() == ""

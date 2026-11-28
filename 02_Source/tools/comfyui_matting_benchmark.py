@@ -262,7 +262,8 @@ def main() -> int:
     r.add_argument("--masks", type=Path, required=True)
     r.add_argument("--out", type=Path, required=True)
     r.add_argument("--range", required=True, help="first-last frame number, e.g. 100-121")
-    r.add_argument("--preset", default="hair", choices=("hair", "screen", "motion", "default"))
+    r.add_argument("--preset", default="hair",
+                   choices=("hair", "screen", "motion", "flying_hair", "default"))
     t = sub.add_parser("track", help="SAM 3 (ComfyUI) or SAM 2.1 tracking from one master mask")
     t.add_argument("--tracker", choices=("comfyui_sam3", "sam2"), default="comfyui_sam3")
     t.add_argument("--rows", default="", help="score only rows start:end")

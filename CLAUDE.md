@@ -147,8 +147,8 @@ QT_QPA_PLATFORM=offscreen python -m pytest -m "not real_model and not real_host"
 - HR vs lite: HR fixes alpha under-estimation in motion blur and separates hair
   strands/gaps far better; ~5× slower (≈30 s/frame on 2 CPU cores, ~6 GB RAM).
 - Recommended settings (revised 2026-11-29, keyed ground truth): 48 px edge region only for fast,
-  flying hair (Motion preset); 8 px is more accurate on every other clip tested, so the Hair preset
-  is now 8 px (Screen/Motion stay 48 px). With HR, Edge colour **on** (also
+  flying hair (new Flying hair preset); 8 px is more accurate on every other clip tested, incl. fast
+  rigid motion blur, so Hair and Motion presets are now 8 px (Screen stays 48 px). With HR, Edge colour **on** (also
   for blue/green screen); with lite on screens or heavy motion blur, Edge colour off.
   These are the Matte Edge Settings presets in `app/alpha_presets.py` (keep the two in
   sync when the evidence changes).

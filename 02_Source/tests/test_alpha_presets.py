@@ -25,7 +25,11 @@ def test_screen_and_motion_edge_colour_depend_on_model(hr_model: bool, expected:
     assert screen.matting_unknown_radius == 48
     motion = apply_alpha_preset(base, "motion", hr_model=hr_model)
     assert motion.foreground_color == expected
-    assert motion.matting_unknown_radius == 48
+    assert motion.matting_unknown_radius == 8  # narrow since the 2026-11-29 motion benchmarks
+    flying = apply_alpha_preset(base, "flying_hair", hr_model=hr_model)
+    assert flying.foreground_color == expected
+    assert flying.matting_unknown_radius == 48
+    assert flying.temporal_smoothing == "standard"
     assert motion.temporal_smoothing == "standard"
 
 
@@ -36,7 +40,7 @@ def test_default_preset_restores_defaults_and_unknown_is_rejected() -> None:
     )
     reset = apply_alpha_preset(custom, "default", hr_model=True)
     assert reset == AlphaExtractionRecipe(mode="neural_onnx")
-    assert set(PRESET_KEYS) == {"hair", "screen", "motion", "default"}
+    assert set(PRESET_KEYS) == {"hair", "screen", "motion", "flying_hair", "default"}
     with pytest.raises(ValueError):
         apply_alpha_preset(custom, "cinematic", hr_model=True)
 
