@@ -1,0 +1,36 @@
+# NOVA Layer 연구 아카이브 (Research Archive)
+
+KAIST 박사 논문을 위한 연구 기록 백업입니다. 실험마다 **질문 → 조건 → 방법 → 결과(수치·그림) → 판단 →
+재현 방법**을 한 폴더에 남기고, 원본 로그와 작은 결과 파일(JSON, 비교 이미지)을 함께 보관합니다.
+
+Purpose: a complete, citable record of NOVA Layer research for a PhD thesis (KAIST). Every
+experiment gets one dated folder with an `ENTRY.md` (question, setup, method, results,
+decision, reproduction) plus raw logs and small artefacts.
+
+## 규칙 (Claude/다른 도구 포함, 모든 세션 공통)
+
+1. 실험·측정·설계 결정이 있으면 같은 날 `YYYY-MM-DD_<주제>/ENTRY.md`를 만든다 (템플릿: `_TEMPLATE.md`).
+2. 수치는 원본 로그에서 그대로 옮기고, 로그 파일을 `logs/`에 같이 둔다. 작은 그림은 `figures/`.
+3. 음성 결과(안 된 것, 기각한 방법)도 반드시 남긴다. 이전 결론이 뒤집히면 새 항목에서 명시한다.
+4. 하드웨어·소프트웨어 버전, git 커밋, 모델 파일명/해시, 데이터 프레임 범위를 적는다.
+5. **올리지 않는 것**: 모델 가중치, 원본 플레이트(LIE/GIFT 등 사내 소스, 배포 금지), API 키.
+   비교 이미지는 논문 사용 전 소스 사용 허가를 확인한다.
+6. 상세 기술 기록은 기존대로 `00_Project/01_Implementation/` trial record에 쓰고, 여기서는 연구 관점
+   요약과 원자료를 보관하며 서로 링크한다.
+
+## 백업 위치
+
+- 이 폴더(git 추적) → GitHub `juicefx1/NOVA_Layer` 푸시 시 원격 백업.
+- claude.ai 프로젝트 "NOVA_Layer"의 `claude/research_log.md` (요약 사본, 기기와 무관하게 열람).
+- 대용량 결과(렌더 시퀀스)는 git 제외(`06_Test/benchmarks/*`); 외장 SSD에 별도 보관 권장.
+
+## 색인 (Index)
+
+| 날짜 | 항목 | 핵심 결과 |
+|---|---|---|
+| 2026-07 ~ 2026-11-27 | 이전 기록: `00_Project/01_Implementation/*.md`, `HANDOFF.md` §4–§7 | BiRefNet HR-2K 기본값, 트라이맵, 시간 스무딩, 연구용 prior 융합 등 |
+| 2026-11-28 | [ComfyUI 추론 런타임과 SAM 3.1 트래킹](2026-11-28_comfyui_runtime/ENTRY.md) | ComfyUI BiRefNet은 머리카락 부적합; SAM 3.1(7프레임 청크)이 SAM 2.1 Tiny보다 마스크·최종 알파 모두 소폭 우수 |
+| 2026-11-28 | [윈도우 실패 원인과 플랫폼 결정](2026-11-28_windows_persistence/ENTRY.md) | 저장 계층이 POSIX 전용 → 테스트 실패 14→687 재현; PC는 ComfyUI 서버로 |
+| 2026-11-28 | [Beeble·재조명 패스 조사](2026-11-28_relighting_survey/ENTRY.md) | 리버스 엔지니어링 불가(EULA); MoGe-3 normal은 인물 상반신 양호·클로즈업 실패, 80–117 s/frame; `--gpu-only`로 ComfyUI BiRefNet 2 s/frame |
+| 2026-11-28 | [BiRefNet 매팅 가중치를 ComfyUI(MPS)에서](2026-11-28_birefnet_matting_in_comfyui/ENTRY.md) | 정규화 접기 변환으로 ONNX와 ≤2% 동등; HR-2K@1024는 긴 머리 기본값과 동등(0.0964 vs 0.0953), 2.7 s/frame(6.7배). 추가: 보조 노드로 1280 + 8-bit 버림 보정 → short 0.0379 / long 0.0950(기본 0.0406/0.0953), 4.1 s/frame |
+| 2026-11-28 | [그린스크린: ComfyUI HR-2K 1280 vs 기본 ONNX](2026-11-28_greenscreen_comfyui/ENTRY.md) | 매트 사실상 동일(경계 차이 0.002), 4–5배 빠름, 깜빡임 +5–8% → 원인은 리샘플링(8-bit 아님); NOVA 리샘플링+16-bit로 ONNX 재현(깜빡임 0.0167/0.0134 vs 0.0166/0.0133) |

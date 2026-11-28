@@ -1,0 +1,7 @@
+== fighter ComfyUI parity profile
+frame 119: 5.09 s
+{"runtime": "comfyui", "preset": "screen", "frames": "90-119", "seconds_per_frame_mean": 4.885, "seconds_first_frame": 7.828, "seconds_per_frame_after_first": 4.783}
+== presenter ComfyUI parity profile
+frame 129: 6.13 s
+{"runtime": "comfyui", "preset": "screen", "frames": "100-129", "seconds_per_frame_mean": 5.573, "seconds_first_frame": 6.388, "seconds_per_frame_after_first": 5.545}
+DONE

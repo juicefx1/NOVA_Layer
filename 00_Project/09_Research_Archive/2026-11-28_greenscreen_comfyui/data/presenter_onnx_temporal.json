@@ -1,0 +1,286 @@
+{
+  "schema": "nova.temporal_stability.v1",
+  "suite": "onnx_hr2k",
+  "generated_at": "2026-11-28T14:06:34.446958+00:00",
+  "source": "../06_Test/reports/greenscreen/presenter/frames",
+  "alpha": "../06_Test/reports/greenscreen/presenter/onnx_hr2k",
+  "settings": {
+    "flow": "opencv_farneback",
+    "fb_tolerance_px": 1.0,
+    "photometric_tolerance": 0.04,
+    "edge_dilation_px": 4,
+    "strong_change": 0.1
+  },
+  "summary": {
+    "pairs": 29,
+    "mean_warp_error": 0.013266113939984092,
+    "worst_warp_error": 0.019228750839829445,
+    "worst_frame": 102,
+    "mean_strong_change_share": 0.016286641911254292,
+    "mean_raw_change": 0.0711292019435044,
+    "mean_reliable_share": 0.9446643264836664
+  },
+  "pairs": [
+    {
+      "frame": 101,
+      "warp_error": 0.016254359856247902,
+      "strong_change_share": 0.029996361320840534,
+      "scored_pixels": 43972,
+      "edge_pixels": 47057,
+      "reliable_share": 0.9344412095968718,
+      "raw_change": 0.06782595813274384
+    },
+    {
+      "frame": 102,
+      "warp_error": 0.019228750839829445,
+      "strong_change_share": 0.04187203255708795,
+      "scored_pixels": 44230,
+      "edge_pixels": 47666,
+      "reliable_share": 0.927915075735325,
+      "raw_change": 0.07125389575958252
+    },
+    {
+      "frame": 103,
+      "warp_error": 0.01800631731748581,
+      "strong_change_share": 0.038512703085813976,
+      "scored_pixels": 45855,
+      "edge_pixels": 49010,
+      "reliable_share": 0.9356253825749847,
+      "raw_change": 0.08579929172992706
+    },
+    {
+      "frame": 104,
+      "warp_error": 0.013585585169494152,
+      "strong_change_share": 0.017289266874798148,
+      "scored_pixels": 46445,
+      "edge_pixels": 49591,
+      "reliable_share": 0.93656106954891,
+      "raw_change": 0.09326549619436264
+    },
+    {
+      "frame": 105,
+      "warp_error": 0.01502258237451315,
+      "strong_change_share": 0.021972614462986734,
+      "scored_pixels": 46740,
+      "edge_pixels": 49775,
+      "reliable_share": 0.9390256152687092,
+      "raw_change": 0.09848924726247787
+    },
+    {
+      "frame": 106,
+      "warp_error": 0.013308309018611908,
+      "strong_change_share": 0.013297701763762694,
+      "scored_pixels": 46775,
+      "edge_pixels": 48995,
+      "reliable_share": 0.9546892540055107,
+      "raw_change": 0.09356505423784256
+    },
+    {
+      "frame": 107,
+      "warp_error": 0.01003496814519167,
+      "strong_change_share": 0.005439005439005439,
+      "scored_pixels": 46332,
+      "edge_pixels": 47835,
+      "reliable_share": 0.9685794920037629,
+      "raw_change": 0.08364882320165634
+    },
+    {
+      "frame": 108,
+      "warp_error": 0.0116153908893466,
+      "strong_change_share": 0.006718393014680933,
+      "scored_pixels": 44207,
+      "edge_pixels": 47319,
+      "reliable_share": 0.9342336059510978,
+      "raw_change": 0.06997570395469666
+    },
+    {
+      "frame": 109,
+      "warp_error": 0.012886901386082172,
+      "strong_change_share": 0.016988312041315574,
+      "scored_pixels": 44148,
+      "edge_pixels": 46813,
+      "reliable_share": 0.9430713690641489,
+      "raw_change": 0.055631186813116074
+    },
+    {
+      "frame": 110,
+      "warp_error": 0.013033871538937092,
+      "strong_change_share": 0.01284860103153955,
+      "scored_pixels": 43818,
+      "edge_pixels": 46749,
+      "reliable_share": 0.9373034717320157,
+      "raw_change": 0.0484173558652401
+    },
+    {
+      "frame": 111,
+      "warp_error": 0.012555226683616638,
+      "strong_change_share": 0.010005633802816901,
+      "scored_pixels": 44375,
+      "edge_pixels": 47883,
+      "reliable_share": 0.9267380907629013,
+      "raw_change": 0.04675424098968506
+    },
+    {
+      "frame": 112,
+      "warp_error": 0.01576380990445614,
+      "strong_change_share": 0.02701458173445894,
+      "scored_pixels": 45605,
+      "edge_pixels": 48653,
+      "reliable_share": 0.9373522701580581,
+      "raw_change": 0.06213010475039482
+    },
+    {
+      "frame": 113,
+      "warp_error": 0.01103986520320177,
+      "strong_change_share": 0.01225326382390946,
+      "scored_pixels": 44886,
+      "edge_pixels": 46388,
+      "reliable_share": 0.9676209364490816,
+      "raw_change": 0.040318407118320465
+    },
+    {
+      "frame": 114,
+      "warp_error": 0.013840876519680023,
+      "strong_change_share": 0.015475952238009473,
+      "scored_pixels": 44973,
+      "edge_pixels": 46348,
+      "reliable_share": 0.970333131958229,
+      "raw_change": 0.04540052264928818
+    },
+    {
+      "frame": 115,
+      "warp_error": 0.017023056745529175,
+      "strong_change_share": 0.03383395003506735,
+      "scored_pixels": 41349,
+      "edge_pixels": 47955,
+      "reliable_share": 0.8622458554895214,
+      "raw_change": 0.08118967711925507
+    },
+    {
+      "frame": 116,
+      "warp_error": 0.014798716641962528,
+      "strong_change_share": 0.022141388581369603,
+      "scored_pixels": 44261,
+      "edge_pixels": 47390,
+      "reliable_share": 0.9339734121122599,
+      "raw_change": 0.0736980140209198
+    },
+    {
+      "frame": 117,
+      "warp_error": 0.013294867239892483,
+      "strong_change_share": 0.01272681738496915,
+      "scored_pixels": 43923,
+      "edge_pixels": 46455,
+      "reliable_share": 0.9454956409428479,
+      "raw_change": 0.057252198457717896
+    },
+    {
+      "frame": 118,
+      "warp_error": 0.011605437844991684,
+      "strong_change_share": 0.012818409767300167,
+      "scored_pixels": 42673,
+      "edge_pixels": 45970,
+      "reliable_share": 0.9282793125951707,
+      "raw_change": 0.05303390696644783
+    },
+    {
+      "frame": 119,
+      "warp_error": 0.01245725154876709,
+      "strong_change_share": 0.012726823016212084,
+      "scored_pixels": 44473,
+      "edge_pixels": 47374,
+      "reliable_share": 0.938763878920927,
+      "raw_change": 0.061000701040029526
+    },
+    {
+      "frame": 120,
+      "warp_error": 0.010638994164764881,
+      "strong_change_share": 0.007720294613541574,
+      "scored_pixels": 45076,
+      "edge_pixels": 47886,
+      "reliable_share": 0.9413189658772919,
+      "raw_change": 0.06290757656097412
+    },
+    {
+      "frame": 121,
+      "warp_error": 0.012927749194204807,
+      "strong_change_share": 0.01098804307136723,
+      "scored_pixels": 45413,
+      "edge_pixels": 47043,
+      "reliable_share": 0.9653508492230513,
+      "raw_change": 0.0653427243232727
+    },
+    {
+      "frame": 122,
+      "warp_error": 0.00993405282497406,
+      "strong_change_share": 0.004933561373503486,
+      "scored_pixels": 45606,
+      "edge_pixels": 46582,
+      "reliable_share": 0.9790477008286462,
+      "raw_change": 0.06466007977724075
+    },
+    {
+      "frame": 123,
+      "warp_error": 0.011784957721829414,
+      "strong_change_share": 0.00704027642803153,
+      "scored_pixels": 46305,
+      "edge_pixels": 47843,
+      "reliable_share": 0.9678531864640595,
+      "raw_change": 0.06981052458286285
+    },
+    {
+      "frame": 124,
+      "warp_error": 0.01253089401870966,
+      "strong_change_share": 0.012039417309340189,
+      "scored_pixels": 46680,
+      "edge_pixels": 48068,
+      "reliable_share": 0.9711242406590663,
+      "raw_change": 0.0726943165063858
+    },
+    {
+      "frame": 125,
+      "warp_error": 0.012036722153425217,
+      "strong_change_share": 0.011577455576147389,
+      "scored_pixels": 45865,
+      "edge_pixels": 47906,
+      "reliable_share": 0.9573957333110675,
+      "raw_change": 0.07958690077066422
+    },
+    {
+      "frame": 126,
+      "warp_error": 0.014133586548268795,
+      "strong_change_share": 0.021657642648896292,
+      "scored_pixels": 45619,
+      "edge_pixels": 47984,
+      "reliable_share": 0.9507127375791931,
+      "raw_change": 0.08565525710582733
+    },
+    {
+      "frame": 127,
+      "warp_error": 0.011586612090468407,
+      "strong_change_share": 0.010679150845702451,
+      "scored_pixels": 46352,
+      "edge_pixels": 48598,
+      "reliable_share": 0.9537841063418248,
+      "raw_change": 0.08833762258291245
+    },
+    {
+      "frame": 128,
+      "warp_error": 0.011112269014120102,
+      "strong_change_share": 0.008977053774741636,
+      "scored_pixels": 45672,
+      "edge_pixels": 48150,
+      "reliable_share": 0.9485358255451714,
+      "raw_change": 0.08851782232522964
+    },
+    {
+      "frame": 129,
+      "warp_error": 0.012675321660935879,
+      "strong_change_share": 0.012767907809157973,
+      "scored_pixels": 45818,
+      "edge_pixels": 48852,
+      "reliable_share": 0.9378940473266192,
+      "raw_change": 0.0965842455625534
+    }
+  ]
+}

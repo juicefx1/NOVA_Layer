@@ -1,0 +1,65 @@
+== short_hair
+SAM 2.1 Tiny video propagation ready on Apple MPS (sam2.1_hiera_tiny.pt).
+frame loading (JPEG):   0%|          | 0/22 [00:00<?, ?it/s]frame loading (JPEG):  18%|█▊        | 4/22 [00:00<00:00, 32.85it/s]frame loading (JPEG):  36%|███▋      | 8/22 [00:00<00:00, 36.53it/s]frame loading (JPEG):  55%|█████▍    | 12/22 [00:00<00:00, 38.02it/s]frame loading (JPEG):  77%|███████▋  | 17/22 [00:00<00:00, 38.83it/s]frame loading (JPEG):  95%|█████████▌| 21/22 [00:00<00:00, 39.14it/s]frame loading (JPEG): 100%|██████████| 22/22 [00:00<00:00, 38.32it/s]
+/Users/juwon.lee/Desktop/NOVA_Layer/02_Source/.venv/lib/python3.12/site-packages/sam2/sam2_video_predictor.py:786: UserWarning: cannot import name '_C' from 'sam2' (/Users/juwon.lee/Desktop/NOVA_Layer/02_Source/.venv/lib/python3.12/site-packages/sam2/__init__.py)
+
+Skipping the post-processing step due to the error above. You can still use SAM 2 and it's OK to ignore the error above, although some post-processing functionality may be limited (which doesn't affect the results in most cases; see https://github.com/facebookresearch/sam2/blob/main/INSTALL.md).
+  pred_masks_gpu = fill_holes_in_mask_scores(
+propagate in video:   0%|          | 0/22 [00:00<?, ?it/s]propagate in video:   9%|▉         | 2/22 [00:01<00:16,  1.21it/s]propagate in video:  14%|█▎        | 3/22 [00:02<00:14,  1.34it/s]propagate in video:  18%|█▊        | 4/22 [00:02<00:12,  1.40it/s]propagate in video:  23%|██▎       | 5/22 [00:03<00:11,  1.44it/s]propagate in video:  27%|██▋       | 6/22 [00:04<00:12,  1.25it/s]propagate in video:  32%|███▏      | 7/22 [00:05<00:11,  1.26it/s]propagate in video:  36%|███▋      | 8/22 [00:06<00:12,  1.11it/s]propagate in video:  41%|████      | 9/22 [00:07<00:10,  1.23it/s]propagate in video:  45%|████▌     | 10/22 [00:08<00:10,  1.13it/s]propagate in video:  50%|█████     | 11/22 [00:08<00:09,  1.16it/s]propagate in video:  55%|█████▍    | 12/22 [00:09<00:08,  1.12it/s]propagate in video:  59%|█████▉    | 13/22 [00:10<00:08,  1.07it/s]propagate in video:  64%|██████▎   | 14/22 [00:12<00:07,  1.02it/s]propagate in video:  68%|██████▊   | 15/22 [00:12<00:06,  1.08it/s]propagate in video:  73%|███████▎  | 16/22 [00:13<00:05,  1.05it/s]propagate in video:  77%|███████▋  | 17/22 [00:14<00:04,  1.01it/s]propagate in video:  82%|████████▏ | 18/22 [00:15<00:03,  1.09it/s]propagate in video:  86%|████████▋ | 19/22 [00:16<00:02,  1.17it/s]propagate in video:  91%|█████████ | 20/22 [00:17<00:01,  1.26it/s]propagate in video:  95%|█████████▌| 21/22 [00:17<00:00,  1.23it/s]propagate in video: 100%|██████████| 22/22 [00:18<00:00,  1.22it/s]propagate in video: 100%|██████████| 22/22 [00:18<00:00,  1.17it/s]
+propagate in video: 0it [00:00, ?it/s]propagate in video: 0it [00:00, ?it/s]
+frame 101: confidence 0.994  IoU 0.9788
+frame 102: confidence 0.995  IoU 0.9778
+frame 103: confidence 0.993  IoU 0.9792
+frame 104: confidence 0.993  IoU 0.9804
+frame 105: confidence 0.993  IoU 0.9803
+frame 106: confidence 0.991  IoU 0.9815
+frame 107: confidence 0.991  IoU 0.9818
+frame 108: confidence 0.991  IoU 0.9813
+frame 109: confidence 0.991  IoU 0.9809
+frame 110: confidence 0.991  IoU 0.9812
+frame 111: confidence 0.991  IoU 0.9803
+frame 112: confidence 0.989  IoU 0.9803
+frame 113: confidence 0.989  IoU 0.9809
+frame 114: confidence 0.989  IoU 0.9813
+frame 115: confidence 0.990  IoU 0.9808
+frame 116: confidence 0.992  IoU 0.9807
+frame 117: confidence 0.992  IoU 0.9827
+frame 118: confidence 0.993  IoU 0.9821
+frame 119: confidence 0.993  IoU 0.9821
+frame 120: confidence 0.993  IoU 0.9829
+frame 121: confidence 0.993  IoU 0.9830
+{"tracker": "sam2", "checkpoint": "sam2.1_hiera_tiny", "device": "mps", "frames": 22, "seconds_total": 33.166, "seconds_per_frame": 1.579, "mean_iou_vs_truth": 0.98097, "min_iou_vs_truth": 0.97775}
+== long_hair
+SAM 2.1 Tiny video propagation ready on Apple MPS (sam2.1_hiera_tiny.pt).
+frame loading (JPEG):   0%|          | 0/24 [00:00<?, ?it/s]frame loading (JPEG):  17%|█▋        | 4/24 [00:00<00:00, 34.31it/s]frame loading (JPEG):  33%|███▎      | 8/24 [00:00<00:00, 35.90it/s]frame loading (JPEG):  50%|█████     | 12/24 [00:00<00:00, 36.53it/s]frame loading (JPEG):  67%|██████▋   | 16/24 [00:00<00:00, 36.69it/s]frame loading (JPEG):  83%|████████▎ | 20/24 [00:00<00:00, 36.67it/s]frame loading (JPEG): 100%|██████████| 24/24 [00:00<00:00, 36.80it/s]frame loading (JPEG): 100%|██████████| 24/24 [00:00<00:00, 36.52it/s]
+/Users/juwon.lee/Desktop/NOVA_Layer/02_Source/.venv/lib/python3.12/site-packages/sam2/sam2_video_predictor.py:786: UserWarning: cannot import name '_C' from 'sam2' (/Users/juwon.lee/Desktop/NOVA_Layer/02_Source/.venv/lib/python3.12/site-packages/sam2/__init__.py)
+
+Skipping the post-processing step due to the error above. You can still use SAM 2 and it's OK to ignore the error above, although some post-processing functionality may be limited (which doesn't affect the results in most cases; see https://github.com/facebookresearch/sam2/blob/main/INSTALL.md).
+  pred_masks_gpu = fill_holes_in_mask_scores(
+propagate in video:   0%|          | 0/24 [00:00<?, ?it/s]propagate in video:   8%|▊         | 2/24 [00:00<00:05,  4.08it/s]propagate in video:  12%|█▎        | 3/24 [00:00<00:06,  3.27it/s]propagate in video:  17%|█▋        | 4/24 [00:01<00:06,  2.90it/s]propagate in video:  21%|██        | 5/24 [00:01<00:07,  2.59it/s]propagate in video:  25%|██▌       | 6/24 [00:02<00:07,  2.29it/s]propagate in video:  29%|██▉       | 7/24 [00:02<00:08,  2.08it/s]propagate in video:  33%|███▎      | 8/24 [00:03<00:10,  1.58it/s]propagate in video:  38%|███▊      | 9/24 [00:04<00:09,  1.59it/s]propagate in video:  42%|████▏     | 10/24 [00:05<00:09,  1.52it/s]propagate in video:  46%|████▌     | 11/24 [00:05<00:08,  1.56it/s]propagate in video:  50%|█████     | 12/24 [00:06<00:09,  1.32it/s]propagate in video:  54%|█████▍    | 13/24 [00:07<00:08,  1.32it/s]propagate in video:  58%|█████▊    | 14/24 [00:08<00:08,  1.17it/s]propagate in video:  62%|██████▎   | 15/24 [00:09<00:07,  1.28it/s]propagate in video:  67%|██████▋   | 16/24 [00:10<00:07,  1.11it/s]propagate in video:  71%|███████   | 17/24 [00:11<00:06,  1.13it/s]propagate in video:  75%|███████▌  | 18/24 [00:11<00:04,  1.25it/s]propagate in video:  79%|███████▉  | 19/24 [00:12<00:03,  1.35it/s]propagate in video:  83%|████████▎ | 20/24 [00:13<00:02,  1.43it/s]propagate in video:  88%|████████▊ | 21/24 [00:13<00:02,  1.31it/s]propagate in video:  92%|█████████▏| 22/24 [00:14<00:01,  1.36it/s]propagate in video:  96%|█████████▌| 23/24 [00:15<00:00,  1.41it/s]propagate in video: 100%|██████████| 24/24 [00:15<00:00,  1.46it/s]propagate in video: 100%|██████████| 24/24 [00:15<00:00,  1.51it/s]
+propagate in video: 0it [00:00, ?it/s]propagate in video: 0it [00:00, ?it/s]
+frame 181: confidence 0.997  IoU 0.9714
+frame 182: confidence 0.995  IoU 0.9701
+frame 183: confidence 0.995  IoU 0.9710
+frame 184: confidence 0.992  IoU 0.9659
+frame 185: confidence 0.982  IoU 0.9631
+frame 186: confidence 0.981  IoU 0.9626
+frame 187: confidence 0.984  IoU 0.9640
+frame 188: confidence 0.986  IoU 0.9654
+frame 189: confidence 0.977  IoU 0.9685
+frame 190: confidence 0.954  IoU 0.9677
+frame 191: confidence 0.966  IoU 0.9136
+frame 192: confidence 0.980  IoU 0.9228
+frame 193: confidence 0.944  IoU 0.9265
+frame 194: confidence 0.954  IoU 0.9203
+frame 195: confidence 0.972  IoU 0.9072
+frame 196: confidence 0.977  IoU 0.9012
+frame 197: confidence 0.982  IoU 0.9277
+frame 198: confidence 0.988  IoU 0.9319
+frame 199: confidence 0.967  IoU 0.9293
+frame 200: confidence 0.981  IoU 0.9439
+frame 201: confidence 0.983  IoU 0.9609
+frame 202: confidence 0.984  IoU 0.9624
+frame 203: confidence 0.974  IoU 0.9629
+{"tracker": "sam2", "checkpoint": "sam2.1_hiera_tiny", "device": "mps", "frames": 24, "seconds_total": 18.94, "seconds_per_frame": 0.823, "mean_iou_vs_truth": 0.94698, "min_iou_vs_truth": 0.90124}
+DONE

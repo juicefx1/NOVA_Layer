@@ -1,0 +1,105 @@
+# Linux run with Windows-like persistence (fcntl=None, no dir-fd removal), 2026-11-28
+# baseline failures+errors: 14; simulated: 687
+## per test file (simulated)
+     57 FAILED tests/test_project_asset_transactions.py
+     41 ERROR tests/test_host_clip_render.py
+     38 FAILED tests/test_object_workflow_store_durability.py
+     32 FAILED tests/test_project_store_durability_integration.py
+     27 FAILED tests/test_media_flow.py
+     25 FAILED tests/test_project_store_lease_purposes.py
+     21 FAILED tests/test_object_workflow_recovery_publish.py
+     21 FAILED tests/test_full_range_propagation_decode.py
+     19 FAILED tests/test_object_workflow_historical_assets.py
+     19 FAILED tests/test_host_session.py
+     18 FAILED tests/test_object_workflow_migrations.py
+     15 ERROR tests/test_host_render_preflight.py
+     14 FAILED tests/test_object_workflow_controller_sessions.py
+     13 FAILED tests/test_project_package_lock_integration.py
+     13 FAILED tests/test_object_workflow_backup_tombstones.py
+     13 ERROR tests/test_host_frame_preview.py
+     12 FAILED tests/test_project_controller_one_click_proposal.py
+     11 FAILED tests/test_sam2_reference_comparison.py
+     11 FAILED tests/test_project_package_lease.py
+     11 FAILED tests/test_project_controller_namespace_durability.py
+     11 FAILED tests/test_object_workflow_session_lease.py
+     11 ERROR tests/test_host_preview_export.py
+     10 FAILED tests/test_real_footage_benchmark.py
+     10 FAILED tests/test_project_controller_depth.py
+     10 FAILED tests/test_processing_stale_results.py
+     10 FAILED tests/test_phase_10d_export_jobs.py
+     10 FAILED tests/test_benchmark_baseline.py
+      9 FAILED tests/test_project_controller_depth_region.py
+      9 FAILED tests/test_alpha_recipe_persistence.py
+      8 FAILED tests/test_directory_lease.py
+      7 FAILED tests/test_project_store.py
+      7 FAILED tests/test_project_controller_depth_guidance.py
+      6 FAILED tests/test_project_store_crash_recovery.py
+      6 FAILED tests/test_phase_8d_export_color_policy.py
+      5 FAILED tests/test_render_operation.py
+      5 FAILED tests/test_phase_10c3b_sam_source_v2_opt_in.py
+      5 FAILED tests/test_phase_10a_true_scene_export.py
+      5 FAILED tests/test_phase_10a_scene_streaming.py
+      5 FAILED tests/test_object_workflow_first_slice.py
+      5 FAILED tests/test_macos_dev_launcher.py
+      5 FAILED tests/test_depth_pose_dataset.py
+      5 ERROR tests/test_vfx_delivery.py
+      4 FAILED tests/test_smart_layer_export.py
+      4 FAILED tests/test_project_controller_durability_baseline.py
+      4 FAILED tests/test_project_controller_color_transform.py
+      4 FAILED tests/test_object_workflow_service_busy_persistence.py
+      4 FAILED tests/test_domain.py
+      4 FAILED tests/test_background_removal_engine_packaging.py
+      3 FAILED tests/test_project_controller_processing_policy.py
+      3 FAILED tests/test_object_workflow_shutdown_guard.py
+      3 FAILED tests/test_object_workflow_host_delivery.py
+      3 FAILED tests/test_object_workflow_batch.py
+      3 FAILED tests/test_color_pipeline_golden.py
+      3 FAILED tests/test_color_pipeline_diagnostics.py
+      3 ERROR tests/test_host_render_targets.py
+      3 ERROR tests/test_ai_background.py
+      2 FAILED tests/test_render_readiness.py
+      2 FAILED tests/test_processing_job_shutdown.py
+      2 FAILED tests/test_phase_8c1_preview_cache_path.py
+      2 FAILED tests/test_phase_10b_scene_color_space_metadata.py
+      2 FAILED tests/test_phase_10b_exr_header_metadata.py
+      2 FAILED tests/test_object_workflow_interactive_prompts.py
+      2 FAILED tests/test_object_workflow_generations.py
+      2 FAILED tests/test_image_sequence_e2e.py
+      2 FAILED tests/test_host_render_preflight.py
+      2 FAILED tests/test_diagnostics.py
+      2 FAILED tests/test_depth_guidance_extension.py
+      2 FAILED tests/test_depth_backend_availability.py
+      2 FAILED tests/test_atomic_png_stores.py
+      1 FAILED tests/test_safe_package_paths.py
+      1 FAILED tests/test_render_commit_validation.py
+      1 FAILED tests/test_relighting.py
+      1 FAILED tests/test_rc_sprint_01.py
+      1 FAILED tests/test_project_migrations.py
+      1 FAILED tests/test_project_color_settings.py
+      1 FAILED tests/test_phase_8c3_propagation_source_policy.py
+      1 FAILED tests/test_object_workflow_update_intent.py
+      1 FAILED tests/test_object_workflow_sam2_provider.py
+      1 FAILED tests/test_object_workflow_real_precision_extraction.py
+      1 FAILED tests/test_object_workflow_provider_registry.py
+      1 FAILED tests/test_object_workflow_precision_extraction_registry.py
+      1 FAILED tests/test_object_workflow_matting.py
+      1 FAILED tests/test_object_workflow_extraction.py
+      1 FAILED tests/test_object_workflow_candidates.py
+      1 FAILED tests/test_object_workflow_automation.py
+      1 FAILED tests/test_host_render_targets.py
+      1 FAILED tests/test_depth_pose_comparison.py
+## baseline failures
+FAILED tests/test_atomic_png_stores.py::test_rollback_preserves_asset_replaced_after_materialization
+FAILED tests/test_atomic_png_stores.py::test_fallback_reservation_failure_cleans_placeholder
+FAILED tests/test_background_removal_engine_packaging.py::test_sdist_rebuilds_wheel_without_checkout_plugins
+FAILED tests/test_background_removal_engine_packaging.py::test_resolver_preserves_checkout_engine_path
+FAILED tests/test_background_removal_engine_packaging.py::test_checkout_engine_still_extracts
+FAILED tests/test_background_removal_engine_packaging.py::test_wheel_bundles_engine_and_installed_copy_extracts_outside_repo
+FAILED tests/test_color_pipeline_golden.py::test_color_pipeline_doc_mentions_source_transform_version
+FAILED tests/test_depth_backend_availability.py::test_missing_model_unavailable
+FAILED tests/test_depth_backend_availability.py::test_create_adapter_from_explicit_path
+FAILED tests/test_macos_dev_launcher.py::test_launcher_scripts_exist_and_are_valid_bash
+FAILED tests/test_macos_dev_launcher.py::test_create_dev_app_writes_bundle_and_checkout_root
+FAILED tests/test_macos_dev_launcher.py::test_dry_run_resolves_venv_executable
+FAILED tests/test_macos_dev_launcher.py::test_missing_venv_fails_without_gui
+FAILED tests/test_macos_dev_launcher.py::test_missing_executable_fails_without_gui

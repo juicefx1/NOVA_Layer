@@ -1,0 +1,19 @@
+== render short_hair from sam2_masks
+{"runtime": "onnx", "preset": "hair", "frames": "101-121", "seconds_per_frame_mean": 19.294, "seconds_first_frame": 25.98, "seconds_per_frame_after_first": 18.959}
+== render short_hair from sam3_chunk7_masks
+{"runtime": "onnx", "preset": "hair", "frames": "101-121", "seconds_per_frame_mean": 18.897, "seconds_first_frame": 23.76, "seconds_per_frame_after_first": 18.654}
+== score short_hair
+source                                       MAE   gross   dtSSD
+../06_Test/benchmarks/short_hair/hr2k     0.0405   3.35%  0.0698
+nchmarks/short_hair/hr2k_from_sam2_masks  0.0404   3.32%  0.0653
+s/short_hair/hr2k_from_sam3_chunk7_masks  0.0400   3.30%  0.0599
+== render long_hair from sam2_masks
+{"runtime": "onnx", "preset": "hair", "frames": "181-203", "seconds_per_frame_mean": 19.898, "seconds_first_frame": 23.767, "seconds_per_frame_after_first": 19.722}
+== render long_hair from sam3_chunk7_masks
+{"runtime": "onnx", "preset": "hair", "frames": "181-203", "seconds_per_frame_mean": 19.477, "seconds_first_frame": 24.115, "seconds_per_frame_after_first": 19.266}
+== score long_hair
+source                                       MAE   gross   dtSSD
+../06_Test/benchmarks/long_hair/hr2k      0.0957   5.01%  0.1688
+enchmarks/long_hair/hr2k_from_sam2_masks  0.1042   6.88%  0.1767
+ks/long_hair/hr2k_from_sam3_chunk7_masks  0.1013   6.18%  0.1806
+DONE

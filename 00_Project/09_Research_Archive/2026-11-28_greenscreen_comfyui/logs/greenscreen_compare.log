@@ -1,0 +1,17 @@
+== fighter ComfyUI 1280
+frame 118: 3.18 s
+frame 119: 3.51 s
+{"runtime": "comfyui", "preset": "screen", "frames": "90-119", "seconds_per_frame_mean": 4.283, "seconds_first_frame": 6.938, "seconds_per_frame_after_first": 4.192}
+== fighter ONNX default (HR-2K 1280, CPU)
+frame 118: 19.77 s
+frame 119: 19.70 s
+{"runtime": "onnx", "preset": "screen", "frames": "90-119", "seconds_per_frame_mean": 19.664, "seconds_first_frame": 26.669, "seconds_per_frame_after_first": 19.422}
+== presenter ComfyUI 1280
+frame 128: 5.65 s
+frame 129: 4.51 s
+{"runtime": "comfyui", "preset": "screen", "frames": "100-129", "seconds_per_frame_mean": 5.367, "seconds_first_frame": 12.822, "seconds_per_frame_after_first": 5.11}
+== presenter ONNX default (HR-2K 1280, CPU)
+frame 128: 19.86 s
+frame 129: 19.58 s
+{"runtime": "onnx", "preset": "screen", "frames": "100-129", "seconds_per_frame_mean": 20.031, "seconds_first_frame": 25.743, "seconds_per_frame_after_first": 19.834}
+DONE

@@ -1,0 +1,88 @@
+{
+  "runtime": "comfyui",
+  "preset": "screen",
+  "frames": "100-129",
+  "seconds_per_frame_mean": 5.573,
+  "seconds_first_frame": 6.388,
+  "seconds_per_frame_after_first": 5.545,
+  "diagnostics_last_frame": {
+    "edge_blur_radius": 0.0,
+    "expand_contract_pixels": 0,
+    "cleanup_radius": 0,
+    "premultiply_alpha": false,
+    "matting_unknown_radius": 48,
+    "matting_foreground_threshold": 0.95,
+    "matting_background_threshold": 0.05,
+    "matting_refinement_strength": 1.0,
+    "matting_preserve_known_regions": true,
+    "foreground_color": "estimated",
+    "matting_backend": "birefnet_onnx",
+    "feather_radius": 0.0,
+    "remove_small_regions": false,
+    "small_region_threshold": 0,
+    "crop_mode": "full_source",
+    "crop_padding": 0,
+    "algorithm": "birefnet_crop_matting_v3",
+    "depth_guidance_used": false,
+    "backend_id": "birefnet_comfyui",
+    "provider_id": "local.matting",
+    "runtime_backend": "comfyui",
+    "device": "mps",
+    "execution_provider": "mps",
+    "model_fingerprint": "comfyui:birefnet_hr2k_matting_normfold.safetensors@1280",
+    "inference_resolution": [
+      1280,
+      1280
+    ],
+    "inference_ms": 5137.402,
+    "matting_tiling": null,
+    "outer_falloff_pixels": 48,
+    "inner_falloff_pixels": 12,
+    "letterbox_bars": {
+      "top": 0,
+      "bottom": 0,
+      "left": 0,
+      "right": 0
+    },
+    "trimap_algorithm": "round_band_v3",
+    "unknown_region_radius": 48,
+    "trimap_counts": {
+      "background": 1450124,
+      "unknown": 272502,
+      "foreground": 350974
+    },
+    "unknown_pixel_fraction": 0.13141493055555556,
+    "alpha_min": 0.0,
+    "alpha_max": 1.0,
+    "soft_alpha_pixel_count": 33056,
+    "known_region_preservation": true,
+    "source_dimensions": [
+      1920,
+      1080
+    ],
+    "output_dimensions": [
+      1920,
+      1080
+    ],
+    "model_input_dimensions": [
+      1280,
+      1280
+    ],
+    "resized": true,
+    "padded": false,
+    "rgb_policy": "estimated_foreground",
+    "foreground_estimation": {
+      "algorithm": "multilevel_foreground_v1",
+      "soft_pixels": 33056,
+      "region": [
+        614,
+        70,
+        860,
+        1010
+      ],
+      "color_space": "srgb_transfer_linearized"
+    },
+    "alpha_policy": "birefnet_crop_matting_v3",
+    "quality_mode": "alpha_matting"
+  }
+}
