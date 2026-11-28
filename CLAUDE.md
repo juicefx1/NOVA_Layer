@@ -34,6 +34,16 @@ Owner: Juwon Lee (Dexter VFX). **Reply to the user in Korean.**
 
 ## 2. One codebase, platform profiles
 
+**Decision 2026-11-28:** the NOVA Layer desktop app runs on the **Mac**. The Windows PC
+(RTX 3090 Ti) is a **ComfyUI inference server** reached over the LAN
+(`NOVA_COMFYUI_URL=http://<PC>:8188`, `05_Documents/User/PC_COMFYUI_SERVER.md`). Reason: the
+persistence layer (`adapters/persistence/`, ~5k lines) needs POSIX `fcntl` locks, dir-fd removal,
+unlink-while-open and directory fsync and fails closed without them; on Linux, disabling just
+`fcntl` and dir-fd removal turns 14 offline-test failures into 687. Windows NOVA app is on
+hold (simplest future route: WSL2, no code change). The rules below still apply to code that
+must run on both (e.g. ComfyUI graphs, CUDA/MPS profiles).
+
+
 Mac (Apple Silicon, MPS/CoreML) and Windows (NVIDIA RTX 3090 Ti 24 GB, CUDA) are the
 same product. Do **not** fork the code per machine.
 
@@ -186,6 +196,38 @@ QT_QPA_PLATFORM=offscreen python -m pytest -m "not real_model and not real_host"
 - Mac speed (M1 Pro 16 GB, CPU): HR-2K 1280 18.3 s/inference, HR 1024 14.3 s. CoreML is
   slower for HR-2K (52.6 s, 54 partitions) and only 1.2x faster for HR 1024: keep CPU on
   Mac. Details: `05_Documents/User/RESEARCH_MODELS_RUNBOOK.md`.
+- ComfyUI runtime (2026-11-28, `20261128_COMFYUI_RUNTIME.md`, user doc
+  `05_Documents/User/COMFYUI_INTEGRATION.md`): `NOVA_BIREFNET_RUNTIME=comfyui` runs the
+  BiRefNet inference step in a running ComfyUI (core `RemoveBackground` node, 1024, MPS/CUDA)
+  over HTTP (`adapters/comfyui/`, stdlib, no ComfyUI code imported); crop/trimap/falloff
+  unchanged; diagnostics record `runtime: comfyui`; unreachable server = error, never an ONNX
+  fallback. Default stays ONNX. Optional tracker `NOVA_TRACKER=comfyui_sam3`
+  (`adapters/capabilities/comfyui_sam3_video.py`, core `SAM3_VideoTrack`, bidirectional per
+  keyframe, chunks of `NOVA_COMFYUI_SAM3_CHUNK`=7; SAM 2.1 stays default). Measured on the Mac
+  (2026-11-28): ComfyUI BiRefNet (Comfy-Org general weights) is NOT for hair (long hair MAE
+  0.162 vs 0.095, strands lost) and runs on CPU fp16 (13.8 s/frame); SAM 3.1 loses the object
+  after 7 frames in one pass, so chunks of 7 → IoU 0.990 / 0.950 (short / long hair), 4.4 s/frame.
+  vs SAM 2.1 Tiny: masks IoU 0.981 / 0.947; final HR-2K alpha long hair MAE 0.104 → 0.101,
+  gross 6.9% → 6.2% (recommended for hair shots when ComfyUI runs; SAM 2.1 stays default).
+  Mac Comfy Desktop needs startup arg `--gpu-only` (else CPU fp16): ComfyUI BiRefNet then ~2 s/frame
+  on MPS (vs ONNX HR-2K 18 s CPU). Matting weights in ComfyUI need ImageNet normalisation folded
+  in (`tools/convert_birefnet_for_comfyui.py`, "normfold"): parity with ONNX ≤2% at equal size;
+  HR-2K normfold @1024 = long hair 0.0964 (default 0.0953) but short hair 0.0489 (0.0406), 2.7 s/f.
+  Default unchanged; ComfyUI runtime prefers matting+hr+normfold files.
+  1280 in ComfyUI: NOVA helper node `02_Source/comfyui_nodes/nova_birefnet_resolution` (no ComfyUI
+  imports) + `NOVA_COMFYUI_BIREFNET_SIZE=1280`. ComfyUI's 8-bit mask transfer truncates; NOVA decodes
+  mid-bin with 254/255→1 (`decode_comfyui_mask_8bit`). Result: short 0.0379 / long 0.0950 vs default
+  0.0406 / 0.0953 at ~4 s/frame (MPS) — recommended fast path on Mac. Green-screen clips (screen preset):
+  same matte as ONNX (edge-band diff 0.002), 4–5x faster, but flicker +5–8% (Farneback). Cause:
+  ComfyUI's resampling (bicubic in, bicubic on logits out), not 8-bit transfer. "Parity" profile
+  `NOVA_COMFYUI_BIREFNET_SIZE=1280 NOVA_COMFYUI_MASK_BITS=16 NOVA_COMFYUI_BIREFNET_RESAMPLE=nova`
+  (node `NovaMaskPNG16`) reproduces ONNX: hair 0.0407/0.0957, flicker 0.0167/0.0134; end-to-end
+  on the Mac 4.8–5.5 s/f vs ONNX 19.4–19.8 (same output as the relay measurement).
+  Side finding: bicubic/logit upsampling lowers short-hair MAE 7% but raises flicker — test as an
+  ONNX-path option later.
+  Relighting passes: MoGe-3 normals good on upper-body shots, fail on the close-up composite
+  (research archive 2026-11-28_relighting_survey).
+  Next: SAM 3.1 vs SAM 2.1 on the same clips; `SAM3_Detect` first-frame selection.
 - Open items: HR-2K at native 2048 on the 3090 (export there:
   `prepare_birefnet_onnx.py --size 2048`); Mac CoreML timing for HR; SAM 3.1 as an optional Windows tracker.
 
@@ -205,6 +247,11 @@ Details and measurements: `00_Project/01_Implementation/20261124_BIREFNET_EDGE_T
 - Do not commit model weights, plates, or generated reports (all git-ignored).
 
 ## 7b. Handoff: where the work stands (2026-11-26, Mac → PC)
+
+> Superseded on 2026-11-28 (see §2): the PC now runs ComfyUI as a server; NOVA stays on the
+> Mac. PC tasks: set up ComfyUI per `PC_COMFYUI_SERVER.md`, probe from the Mac, test whether
+> SAM 3.1 still stops after 7 frames on CUDA. Items 1–3 below (Windows NOVA install, render
+> parity) are on hold; items 4–5 (HR-2K 2048 export, VideoMaMa/GVM) still need a CUDA Python.
 
 Last Mac commit before the PC move: see `git log`; the PC copy came on an SSD
 (`NOVA_for_PC`, with models in `nova_layer_models/matting`). Next steps on the PC
@@ -248,3 +295,15 @@ Read `../nova-comp/CLAUDE.md` for the platform context when a task touches both.
   `NOVA_FACE_MODEL`). These weights are not in git: copy them with the models when moving to the PC.
 - On the PC keep `NOVA_Layer` and `nova-comp` side by side under one folder (Comp's default face-model path assumes it);
   Comp's Windows setup is `../nova-comp/WINDOWS_SETUP.md`.
+
+## 10. Research archive (owner's KAIST PhD thesis) — always keep it current
+
+All research is backed up for the owner's PhD thesis in `00_Project/09_Research_Archive/`
+(index and rules in its `README.md`, template `_TEMPLATE.md`). After every experiment,
+measurement, rejected approach or design decision, add a dated `YYYY-MM-DD_<topic>/ENTRY.md`
+(question, setup with versions/commit/models/licences, method, metric definitions, results
+tables, interpretation and limits, decision, reproduction commands) and copy the raw logs,
+small JSON reports and comparison figures next to it; update the README index. Record
+negative results too. Never put model weights, API keys or raw internal plates there. Keep
+the claude.ai project doc `claude/research_log.md` in sync (short summary per entry).
+

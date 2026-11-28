@@ -53,7 +53,17 @@ def hr_matting_model_installed() -> bool:
             HR_MODEL_FILENAMES,
             resolve_birefnet_model,
         )
+        from nova_layer.object_workflow.adapters.comfyui_birefnet import (
+            RUNTIME_COMFYUI,
+            birefnet_runtime,
+        )
+        from nova_layer.object_workflow.adapters.neural_matting import MattingBackendError
     except ImportError:  # pragma: no cover - optional dependency missing
+        return False
+    try:
+        if birefnet_runtime() == RUNTIME_COMFYUI:
+            return True  # ComfyUI's core BiRefNet is always the Swin-L (HR-class) network
+    except MattingBackendError:
         return False
     resolved = resolve_birefnet_model()
     return resolved is not None and resolved.name in HR_MODEL_FILENAMES

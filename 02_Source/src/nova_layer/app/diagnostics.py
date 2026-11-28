@@ -181,6 +181,13 @@ class StartupDiagnostics:
 
     def _propagation_check(self) -> DiagnosticCheck:
         selection = select_temporal_propagation()
+        if selection.mode.startswith("comfyui_sam3_"):
+            return DiagnosticCheck(
+                name="Temporal Propagation",
+                status=DiagnosticStatus.PASS,
+                message=selection.message,
+                version="SAM 3 (ComfyUI)",
+            )
         if selection.mode.startswith("sam2_video_"):
             return DiagnosticCheck(
                 name="Temporal Propagation",

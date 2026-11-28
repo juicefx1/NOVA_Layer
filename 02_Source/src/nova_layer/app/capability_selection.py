@@ -13,6 +13,12 @@ from nova_layer.adapters.capabilities.browser_depth_pose import (
 from nova_layer.adapters.capabilities.browser_depth_pose_http import (
     LocalDepthPoseHttpProvider,
 )
+from nova_layer.adapters.capabilities.comfyui_sam3_video import (
+    TRACKER_COMFYUI_SAM3,
+    ComfyUISam3PropagationCapability,
+    ComfyUISam3UnavailableError,
+    selected_tracker,
+)
 from nova_layer.adapters.capabilities.mediapipe_pose import (
     MediaPipePoseDetectionCapability,
     mediapipe_pose_ready,
@@ -361,6 +367,24 @@ def select_temporal_propagation() -> PropagationSelection:
             capability=MockPropagationCapability(),
             mode="mock",
             message="Mock Mode explicitly selected by NOVA_AI_MODE.",
+        )
+
+    if selected_tracker() == TRACKER_COMFYUI_SAM3:
+        # Explicit opt-in (NOVA_TRACKER=comfyui_sam3): never fall back to SAM 2 or Mock.
+        sam3 = ComfyUISam3PropagationCapability()
+        try:
+            checkpoint = sam3.ensure_ready()
+        except ComfyUISam3UnavailableError as exc:
+            raise RuntimeError(
+                f"SAM 3 via ComfyUI was explicitly requested but is not ready: {exc}"
+            ) from exc
+        return PropagationSelection(
+            capability=sam3,
+            mode=f"comfyui_sam3_{sam3.provenance.device}",
+            message=(
+                f"SAM 3 video tracking via ComfyUI ready on {sam3.provenance.device} "
+                f"({checkpoint}, {sam3.client.base_url})."
+            ),
         )
 
     runtime = _sam2_runtime()

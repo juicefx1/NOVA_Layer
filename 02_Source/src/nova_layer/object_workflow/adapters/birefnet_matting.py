@@ -53,7 +53,8 @@ MODEL_FILENAME = "birefnet_lite_matting_1024.onnx"
 HR_MODEL_FILENAME = "birefnet_hr_matting_1024.onnx"
 # Swin-L "BiRefNet_HR-matting" (trained at 2048) exported at 1280: preferred over both.
 # Keyed ground truth, full clips: long flying hair edge MAE 0.095 vs 0.104 (HR 1024), gross
-# errors 5.0% vs 7.0%; short hair equal; less flicker on both; ~same CPU time. 2048 exceeds 7 GB on CPU; export 2048 for a 24 GB GPU.
+# errors 5.0% vs 7.0%; short hair equal; less flicker on both; ~same CPU time.
+# 2048 exceeds 7 GB on CPU; export 2048 for a 24 GB GPU.
 HR2K_MODEL_FILENAME = "birefnet_hr2k_matting_1280.onnx"
 HR_MODEL_FILENAMES = (HR2K_MODEL_FILENAME, HR_MODEL_FILENAME)
 IMAGENET_MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32)
@@ -275,8 +276,7 @@ class BiRefNetMattingBackend:
         if should_cancel():
             raise MattingCancelled()
         started = time.perf_counter()
-        session = self.ensure_session()
-        model_h, model_w = _model_size(session)
+        model_size = self._prepare_inference()
         labels = trimap.as_array()
         alpha = np.zeros((height, width), dtype=np.float32)
         # Context must cover the outer falloff (one more unknown_radius past the band).
@@ -284,10 +284,34 @@ class BiRefNetMattingBackend:
             labels, min_margin=max(MIN_CONTEXT_PIXELS, 2 * int(trimap.unknown_radius))
         )
         if box is None:
-            self._record(started, None, (model_w, model_h), width, height)
+            self._record(started, None, model_size, width, height)
             return alpha
         y0, x0, y1, x1 = box
-        crop = Image.fromarray(np.ascontiguousarray(source_rgb[y0:y1, x0:x1]))
+        crop_alpha = self._infer_crop(
+            np.ascontiguousarray(source_rgb[y0:y1, x0:x1]), model_size, should_cancel
+        )
+        if crop_alpha.shape != (y1 - y0, x1 - x0):
+            raise MattingBackendError("INFERENCE_FAILED", "crop alpha has the wrong size")
+        alpha[y0:y1, x0:x1] = np.clip(crop_alpha, 0.0, 1.0)
+        self._record(started, box, model_size, width, height)
+        return alpha
+
+    def _prepare_inference(self) -> tuple[int, int]:
+        """Make the runtime ready; return the model's (width, height)."""
+        model_h, model_w = _model_size(self.ensure_session())
+        return model_w, model_h
+
+    def _infer_crop(
+        self,
+        crop_rgb: NDArray[np.uint8],
+        model_size: tuple[int, int],
+        should_cancel: CancelChecker,
+    ) -> NDArray[np.float32]:
+        """Alpha in 0..1 at the crop's own size (subclasses swap the runtime here)."""
+        session = self.ensure_session()
+        model_w, model_h = model_size
+        crop_h, crop_w = crop_rgb.shape[:2]
+        crop = Image.fromarray(crop_rgb)
         resized = np.asarray(
             crop.resize((model_w, model_h), Image.Resampling.BILINEAR), dtype=np.float32
         ) / 255.0
@@ -306,15 +330,20 @@ class BiRefNetMattingBackend:
             raise MattingBackendError("INFERENCE_FAILED", "Model alpha must be finite")
         if raw.min() < -1e-3 or raw.max() > 1.0 + 1e-3:
             raw = 1.0 / (1.0 + np.exp(-raw))  # logits from a model exported without sigmoid
-        crop_alpha = np.asarray(
+        return np.asarray(
             Image.fromarray(np.clip(raw, 0.0, 1.0)).resize(
-                (x1 - x0, y1 - y0), Image.Resampling.BILINEAR
+                (crop_w, crop_h), Image.Resampling.BILINEAR
             ),
             dtype=np.float32,
         )
-        alpha[y0:y1, x0:x1] = np.clip(crop_alpha, 0.0, 1.0)
-        self._record(started, box, (model_w, model_h), width, height)
-        return alpha
+
+    def _runtime_metadata(self) -> dict[str, Any]:
+        return {
+            "runtime": "onnxruntime",
+            "execution_provider": _provider(self._session),
+            "model_fingerprint": self._fingerprint,
+            "model_name": None if self._resolved_model is None else self._resolved_model.name,
+        }
 
     def _record(
         self,
@@ -332,10 +361,7 @@ class BiRefNetMattingBackend:
             scale = round(min(model_size[0] / crop[2], model_size[1] / crop[3]), 6)
         self.last_run_metadata = {
             "backend_id": self.backend_id,
-            "runtime": "onnxruntime",
-            "execution_provider": _provider(self._session),
-            "model_fingerprint": self._fingerprint,
-            "model_name": None if self._resolved_model is None else self._resolved_model.name,
+            **self._runtime_metadata(),
             "inference_resolution": [model_size[0], model_size[1]],
             "source_resolution": [width, height],
             "crop": crop,

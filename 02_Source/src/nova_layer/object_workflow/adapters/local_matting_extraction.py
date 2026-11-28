@@ -15,6 +15,14 @@ from nova_layer.object_workflow.adapters.birefnet_matting import (
     apply_outer_falloff,
     inner_falloff_pixels,
 )
+from nova_layer.object_workflow.adapters.comfyui_birefnet import (
+    BACKEND_ID as COMFYUI_BIREFNET_BACKEND_ID,
+)
+from nova_layer.object_workflow.adapters.comfyui_birefnet import (
+    RUNTIME_COMFYUI,
+    ComfyUIBiRefNetMattingBackend,
+    birefnet_runtime,
+)
 from nova_layer.object_workflow.adapters.foreground_estimation import (
     ForegroundEstimationCancelled,
     decontaminate_rgb,
@@ -225,6 +233,11 @@ class LocalMattingExtractionEngine:
             return self._backend_cache[backend_id]
         if backend_id == COLOR_AFFINITY_BACKEND_ID:
             backend: MattingBackend = ColorAffinityMattingBackend()
+        elif backend_id == COMFYUI_BIREFNET_BACKEND_ID or (
+            backend_id == BIREFNET_BACKEND_ID and birefnet_runtime() == RUNTIME_COMFYUI
+        ):
+            # NOVA_BIREFNET_RUNTIME=comfyui: same crop matting, inference in ComfyUI.
+            backend = ComfyUIBiRefNetMattingBackend()
         elif backend_id == BIREFNET_BACKEND_ID:
             backend = BiRefNetMattingBackend(session_factory=self._neural_session_factory)
         elif backend_id == NEURAL_BACKEND_ID:

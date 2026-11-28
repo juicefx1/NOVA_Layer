@@ -10,10 +10,18 @@ from numpy.typing import NDArray
 from nova_layer.domain.models import AlphaExtractionMode as AlphaExtractionMode
 from nova_layer.domain.models import AlphaExtractionRecipe, AlphaExtractionRecord
 from nova_layer.object_workflow.adapters.birefnet_matting import probe_birefnet_availability
+from nova_layer.object_workflow.adapters.comfyui_birefnet import (
+    RUNTIME_COMFYUI,
+    birefnet_runtime,
+    probe_comfyui_birefnet,
+)
 from nova_layer.object_workflow.adapters.local_matting_extraction import (
     LocalMattingExtractionEngine,
 )
-from nova_layer.object_workflow.adapters.neural_matting import probe_neural_matting_availability
+from nova_layer.object_workflow.adapters.neural_matting import (
+    MattingBackendError,
+    probe_neural_matting_availability,
+)
 
 ALPHA_EXTRACTION_MODES = ("mask_refine", "color_affinity", "neural_onnx", "birefnet_onnx")
 
@@ -62,7 +70,14 @@ def matting_availability(mode: AlphaExtractionMode) -> tuple[bool, str]:
         status, message = probe_neural_matting_availability()
         return status == "available", message
     if mode == "birefnet_onnx":
-        status, message = probe_birefnet_availability()
+        try:
+            runtime = birefnet_runtime()
+        except MattingBackendError as exc:
+            return False, f"{exc.code}: {exc.message}"
+        if runtime == RUNTIME_COMFYUI:
+            status, message = probe_comfyui_birefnet()
+        else:
+            status, message = probe_birefnet_availability()
         return status == "available", message
     raise ValueError(f"Not a matting mode: {mode}")
 

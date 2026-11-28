@@ -178,6 +178,9 @@ CPU RAM (export it on the 3090: `prepare_birefnet_onnx.py --size 2048`).
 
 ## 9. Next steps on the Windows PC (in order)
 
+> **2026-11-28 change:** NOVA runs on the Mac; the PC is a ComfyUI inference server
+> (`05_Documents/User/PC_COMFYUI_SERVER.md`, CLAUDE.md §2). Steps 1–3 below are on hold.
+
 1. Copy/clone (see `PC에서_시작하기.txt` on the SSD), install per
    `05_Documents/User/WINDOWS_NVIDIA_SETUP.md`, copy models to
    `%USERPROFILE%\.nova_layer\models\matting\`, then run
