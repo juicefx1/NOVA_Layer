@@ -3097,7 +3097,10 @@ class WorkspaceWindow(QMainWindow):
     def _request_alpha_edge_settings(self) -> None:
         if self.controller.alpha_extraction_mode == "mask_refine":
             return
-        dialog = AlphaEdgeSettingsDialog(self.controller.alpha_extraction_recipe, self)
+        dialog = AlphaEdgeSettingsDialog(
+            self.controller.alpha_extraction_recipe, self,
+            shot_analyzer=self.controller.analyze_shot_for_matting,
+        )
         if not dialog.exec():
             return
         runtime = dialog.selected_runtime()

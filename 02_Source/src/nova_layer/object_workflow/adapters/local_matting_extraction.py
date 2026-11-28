@@ -10,6 +10,7 @@ from nova_layer.object_workflow.adapters.birefnet_matting import (
     BACKEND_ID as BIREFNET_BACKEND_ID,
 )
 from nova_layer.object_workflow.adapters.birefnet_matting import (
+    INPUT_RESAMPLE_MODES,
     BiRefNetMattingBackend,
     apply_inner_falloff,
     apply_outer_falloff,
@@ -174,6 +175,7 @@ class LocalMattingExtractionEngine:
         matting_refinement_strength: float = 1.0,
         matting_preserve_known_regions: bool = True,
         foreground_color: str = "source",
+        matting_input_resample: str = "bilinear",
         matting_backend: str = COLOR_AFFINITY_BACKEND_ID,
         matting_onnx_model_path: str | None = None,
         backend: MattingBackend | None = None,
@@ -187,6 +189,8 @@ class LocalMattingExtractionEngine:
             raise ValueError("matting thresholds are unordered")
         if foreground_color not in FOREGROUND_COLOR_POLICIES:
             raise ValueError(f"unsupported foreground_color: {foreground_color!r}")
+        if matting_input_resample not in INPUT_RESAMPLE_MODES:
+            raise ValueError(f"unsupported matting_input_resample: {matting_input_resample!r}")
         if matting_backend not in {
             COLOR_AFFINITY_BACKEND_ID, NEURAL_BACKEND_ID, BIREFNET_BACKEND_ID,
         }:
@@ -201,6 +205,7 @@ class LocalMattingExtractionEngine:
         self.matting_refinement_strength = float(matting_refinement_strength)
         self.matting_preserve_known_regions = bool(matting_preserve_known_regions)
         self.foreground_color = str(foreground_color)
+        self.matting_input_resample = str(matting_input_resample)
         self.matting_backend_id = str(matting_backend)
         self.matting_onnx_model_path = matting_onnx_model_path
         self._injected_backend = backend
@@ -347,6 +352,8 @@ class LocalMattingExtractionEngine:
                     should_cancel=should_cancel,
                     **({"depth": request.provider_options.get("depth_guidance")}
                        if isinstance(backend, ColorAffinityMattingBackend) else {}),
+                    **({"input_resample": settings["matting_input_resample"]}
+                       if isinstance(backend, BiRefNetMattingBackend) else {}),
                 )
             except (_Cancelled, MattingCancelled):
                 return _cancelled(request.request_id)
@@ -638,6 +645,9 @@ def _resolve_settings(
             "foreground_color": _foreground_color(
                 raw.get("foreground_color", engine.foreground_color)
             ),
+            "matting_input_resample": _input_resample(
+                raw.get("matting_input_resample", engine.matting_input_resample)
+            ),
             "matting_backend": str(
                 raw.get("matting_backend", engine.matting_backend_id)
             ),
@@ -658,6 +668,7 @@ def _resolve_settings(
         "matting_refinement_strength": engine.matting_refinement_strength,
         "matting_preserve_known_regions": engine.matting_preserve_known_regions,
         "foreground_color": engine.foreground_color,
+        "matting_input_resample": engine.matting_input_resample,
         "matting_backend": engine.matting_backend_id,
         "feather_radius": 0.0,
         "remove_small_regions": False,
@@ -665,6 +676,13 @@ def _resolve_settings(
         "crop_mode": "full_source",
         "crop_padding": 0,
     }
+
+
+def _input_resample(value: Any) -> str:
+    text = str(value)
+    if text not in INPUT_RESAMPLE_MODES:
+        raise ValueError(f"unsupported matting_input_resample: {text!r}")
+    return text
 
 
 def _foreground_color(value: Any) -> str:

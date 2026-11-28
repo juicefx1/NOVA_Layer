@@ -45,6 +45,14 @@ from nova_layer.object_workflow.adapters.trimap import (
 )
 
 BACKEND_ID = "birefnet_onnx"
+# Crop → model-size resize. "bilinear" is the historical behaviour; "bicubic" (recipe field
+# matting_input_resample, Schema 1.8) sharpens the input. Output resize stays bilinear: the
+# 2026-11-29 trial found output upsampling makes no measurable difference.
+INPUT_RESAMPLE_MODES = ("bilinear", "bicubic")
+_INPUT_FILTERS = {
+    "bilinear": Image.Resampling.BILINEAR,
+    "bicubic": Image.Resampling.BICUBIC,
+}
 ALGORITHM_NAME = "birefnet_crop_matting_v3"  # v3: inner falloff into definite foreground
 ENV_BIREFNET_ONNX_MODEL = "NOVA_BIREFNET_ONNX_MODEL"
 MODEL_FILENAME = "birefnet_lite_matting_1024.onnx"
@@ -269,7 +277,13 @@ class BiRefNetMattingBackend:
         source_rgb: NDArray[np.uint8],
         trimap: Trimap,
         should_cancel: CancelChecker,
+        input_resample: str = "bilinear",
     ) -> NDArray[np.float32]:
+        if input_resample not in INPUT_RESAMPLE_MODES:
+            raise MattingBackendError(
+                "CONFIG_INVALID", f"unsupported input resample {input_resample!r}"
+            )
+        self._input_resample = input_resample
         height, width, channels = source_rgb.shape
         if channels != 3:
             raise MattingBackendError("MODEL_INVALID", "source_rgb must be HxWx3")
@@ -296,6 +310,10 @@ class BiRefNetMattingBackend:
         self._record(started, box, model_size, width, height)
         return alpha
 
+    def input_filter(self) -> Image.Resampling:
+        """PIL filter for the crop → model-size resize of the current call."""
+        return _INPUT_FILTERS[getattr(self, "_input_resample", "bilinear")]
+
     def _prepare_inference(self) -> tuple[int, int]:
         """Make the runtime ready; return the model's (width, height)."""
         model_h, model_w = _model_size(self.ensure_session())
@@ -313,7 +331,7 @@ class BiRefNetMattingBackend:
         crop_h, crop_w = crop_rgb.shape[:2]
         crop = Image.fromarray(crop_rgb)
         resized = np.asarray(
-            crop.resize((model_w, model_h), Image.Resampling.BILINEAR), dtype=np.float32
+            crop.resize((model_w, model_h), self.input_filter()), dtype=np.float32
         ) / 255.0
         tensor = ((resized - IMAGENET_MEAN) / IMAGENET_STD).transpose(2, 0, 1)[None]
         input_name = str(session.get_inputs()[0].name)
@@ -368,6 +386,7 @@ class BiRefNetMattingBackend:
             "crop_to_model_scale": scale,
             "inference_ms": round((time.perf_counter() - started) * 1000.0, 3),
             "resized_for_inference": True,
+            "input_resample": getattr(self, "_input_resample", "bilinear"),
         }
 
 def _provider(session: OnnxInferenceSession | None) -> str:

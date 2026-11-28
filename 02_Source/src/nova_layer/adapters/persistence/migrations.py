@@ -5,7 +5,7 @@ from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any
 
-CURRENT_SCHEMA_VERSION = "1.7"
+CURRENT_SCHEMA_VERSION = "1.8"
 Manifest = dict[str, Any]
 Migration = Callable[[Manifest], Manifest]
 
@@ -92,6 +92,13 @@ def migrate_1_6_to_1_7(manifest: Manifest) -> Manifest:
     return migrated
 
 
+def migrate_1_7_to_1_8(manifest: Manifest) -> Manifest:
+    """Add optional alpha recipe BiRefNet input resample; absent means bilinear."""
+    migrated = deepcopy(manifest)
+    migrated["schema_version"] = "1.8"
+    return migrated
+
+
 class MigrationRegistry:
     def __init__(self) -> None:
         self._migrations: dict[str, tuple[str, Migration]] = {
@@ -103,6 +110,7 @@ class MigrationRegistry:
             "1.4": ("1.5", migrate_1_4_to_1_5),
             "1.5": ("1.6", migrate_1_5_to_1_6),
             "1.6": ("1.7", migrate_1_6_to_1_7),
+            "1.7": ("1.8", migrate_1_7_to_1_8),
         }
 
     def migrate(self, manifest: Manifest) -> MigrationResult:

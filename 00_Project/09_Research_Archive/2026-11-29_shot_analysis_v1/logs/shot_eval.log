@@ -1,0 +1,14 @@
+short_hair                   screen=none  cov=0.01 detail=3.37 scale=1.19 shift=0.008 iou=0.974 -> hair    bicubic
+long_hair                    screen=none  cov=0.02 detail=1.60 scale=1.12 shift=0.055 iou=0.848 -> motion  bilinear
+kb_102_013_man (comp)        screen=none  cov=0.34 detail=1.66 scale=1.15 shift=0.004 iou=0.987 -> hair    bicubic
+kb_102_013_man (plate)       screen=blue  cov=0.85 detail=1.21 scale=1.15 shift=0.004 iou=0.987 -> screen  bilinear
+kb_101_056_flyaway (comp)    screen=none  cov=0.00 detail=2.24 scale=1.02 shift=0.003 iou=0.981 -> hair    bicubic
+kb_101_056_flyaway (plate)   screen=blue  cov=0.75 detail=1.32 scale=1.02 shift=0.003 iou=0.981 -> screen  bilinear
+kb_102_008_messy (comp)      screen=none  cov=0.20 detail=1.73 scale=1.18 shift=0.012 iou=0.972 -> hair    bicubic
+kb_102_008_messy (plate)     screen=blue  cov=0.40 detail=0.75 scale=1.18 shift=0.012 iou=0.972 -> screen  bilinear
+kb_116_028_longback (comp)   screen=none  cov=0.06 detail=1.03 scale=1.17 shift=0.001 iou=0.997 -> default bicubic
+kb_116_028_longback (plate)  screen=blue  cov=0.50 detail=0.73 scale=1.17 shift=0.001 iou=0.997 -> screen  bilinear
+kb_102_014_green (comp)      screen=none  cov=0.33 detail=2.38 scale=1.15 shift=0.004 iou=0.986 -> hair    bicubic
+kb_102_014_green (plate)     screen=green cov=0.61 detail=1.04 scale=1.15 shift=0.004 iou=0.986 -> screen  bilinear
+fighter (green)              screen=green cov=1.00 detail=6.84 scale=2.17 shift=0.121 iou=0.647 -> screen  bilinear
+presenter (green)            screen=green cov=1.00 detail=5.42 scale=1.19 shift=0.013 iou=0.961 -> screen  bilinear

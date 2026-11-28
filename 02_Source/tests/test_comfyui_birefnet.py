@@ -455,6 +455,54 @@ def test_backend_nova_resample_sends_model_size_and_resizes_back():
     assert exc.value.code == "CONFIG_INVALID"
 
 
+def test_bicubic_input_resample_reaches_the_model_input(monkeypatch):
+    rgb, labels = _scene()
+    fake = FakeComfyUI(nodes=CORE_NODES | {"NovaMaskPNG16"})
+    backend = ComfyUIBiRefNetMattingBackend(
+        client=_client(fake),
+        environ={"NOVA_COMFYUI_MASK_BITS": "16", "NOVA_COMFYUI_BIREFNET_RESAMPLE": "nova"},
+    )
+    backend.estimate_alpha(
+        source_rgb=rgb, trimap=LabelTrimap(labels), should_cancel=lambda: False,
+        input_resample="bicubic",
+    )
+    (uploaded,) = fake.uploads.values()
+    crop = Image.fromarray(np.ascontiguousarray(rgb[0:120, 10:146]))
+    expected = np.asarray(crop.resize((1024, 1024), Image.Resampling.BICUBIC))
+    np.testing.assert_array_equal(np.asarray(Image.open(io.BytesIO(uploaded))), expected)
+    assert backend.last_run_metadata["input_resample"] == "bicubic"
+    with pytest.raises(MattingBackendError):
+        backend.estimate_alpha(
+            source_rgb=rgb, trimap=LabelTrimap(labels), should_cancel=lambda: False,
+            input_resample="lanczos",
+        )
+
+
+def test_engine_passes_recipe_input_resample_to_birefnet(monkeypatch):
+    from nova_layer.app.alpha_extraction import recipe_options
+    from nova_layer.domain.models import AlphaExtractionRecipe
+
+    seen: list[str] = []
+
+    class Recording(BiRefNetMattingBackend):
+        def estimate_alpha(self, *, source_rgb, trimap, should_cancel, input_resample="x"):
+            seen.append(input_resample)
+            return np.zeros(source_rgb.shape[:2], np.float32)
+
+    rgb, labels = _scene()
+    engine = LocalMattingExtractionEngine(matting_backend="birefnet_onnx", backend=Recording())
+    recipe = AlphaExtractionRecipe(mode="birefnet_onnx", matting_input_resample="bicubic")
+    mask = (labels > 0).astype(np.uint8) * 255
+    result = engine.extract(PrecisionExtractionRequest(
+        request_id="r", source_width=rgb.shape[1], source_height=rgb.shape[0],
+        source_rgb=rgb.tobytes(),
+        mask=BinaryMask.from_pixels(rgb.shape[1], rgb.shape[0], mask.tobytes()),
+        provider_options=recipe_options(recipe),
+    ))
+    assert seen == ["bicubic"]
+    assert result.diagnostics["matting_input_resample"] == "bicubic"
+
+
 def test_backend_errors_are_stable_matting_errors():
     rgb, labels = _scene()
     trimap = LabelTrimap(labels)

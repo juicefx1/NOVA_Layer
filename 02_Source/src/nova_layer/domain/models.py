@@ -294,6 +294,11 @@ class AlphaExtractionRecipe(DomainModel):
     # object-aware video matte fused with this recipe's edge matte; absent in Schema
     # <= 1.6 projects, which rendered without it.
     research_prior: ResearchPrior = "off"
+    # BiRefNet only. How the crop is resized to the model's input size. "bicubic" gives a
+    # sharper input: on keyed ground truth (2026-11-29) edge MAE lower on 6 of 7 clips
+    # (short hair -5%), but reference-free flicker +2-5% on green-screen clips. Absent in
+    # Schema <= 1.7 projects, which used bilinear.
+    matting_input_resample: Literal["bilinear", "bicubic"] = "bilinear"
 
 
 class AlphaExtractionRecord(DomainModel):
@@ -435,7 +440,7 @@ class ProjectColorSettings(DomainModel):
 
 
 class Project(DomainModel):
-    schema_version: Literal["1.7"] = "1.7"
+    schema_version: Literal["1.8"] = "1.8"
     id: UUID = Field(default_factory=uuid4)
     name: str
     created_at: datetime = Field(default_factory=utc_now)

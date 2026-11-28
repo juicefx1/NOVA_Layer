@@ -1,0 +1,114 @@
+"""Shot analysis features and recommendation rules (Qt-free, synthetic shots)."""
+
+from __future__ import annotations
+
+import numpy as np
+import pytest
+
+from nova_layer.app.shot_analysis import (
+    RULES_VERSION,
+    analyze_shot,
+    apply_recommendations,
+    recommend,
+)
+from nova_layer.domain.models import AlphaExtractionRecipe
+
+H, W = 360, 480
+
+
+def _disc(cx: float, cy: float, radius: float = 80.0) -> np.ndarray:
+    yy, xx = np.mgrid[0:H, 0:W]
+    return (xx - cx) ** 2 + (yy - cy) ** 2 <= radius**2
+
+
+def _frame(background: np.ndarray, mask: np.ndarray, hairy: bool = False) -> np.ndarray:
+    rgb = background.copy()
+    rgb[mask] = (150, 120, 105)  # skin-ish, opaque subject
+    if hairy:  # thin dark strands crossing the boundary
+        rng = np.random.default_rng(1)
+        ys, xs = np.nonzero(mask ^ np.roll(mask, 1, axis=1))
+        for y, x in zip(ys[::3], xs[::3], strict=False):
+            length = int(rng.integers(6, 14))
+            rgb[y, max(0, x - length): x + length] = (30, 25, 20)
+    return rgb
+
+
+def _screen(color: tuple[int, int, int]) -> np.ndarray:
+    return np.full((H, W, 3), color, np.uint8)
+
+
+def _natural() -> np.ndarray:
+    rng = np.random.default_rng(0)
+    base = rng.integers(90, 140, size=(H // 8, W // 8, 3)).astype(np.uint8)
+    return np.kron(base, np.ones((8, 8, 1), np.uint8))  # blocky, neutral texture
+
+
+def test_blue_screen_shot_gets_screen_preset_and_bilinear():
+    mask = _disc(240, 180)
+    samples = [(_frame(_screen((40, 90, 160)), mask), mask)] * 2
+    features = analyze_shot(samples)
+    assert features.screen == "blue" and features.screen_coverage > 0.9
+    report = recommend(features)
+    assert report.recommendation("preset").value == "screen"
+    assert report.recommendation("matting_input_resample").value == "bilinear"
+    assert report.rules_version == RULES_VERSION
+    assert any("blue screen" in item for item in report.scene)
+
+
+def test_green_screen_is_detected():
+    mask = _disc(240, 180)
+    features = analyze_shot([(_frame(_screen((60, 170, 70)), mask), mask)])
+    assert features.screen == "green"
+
+
+def test_steady_hairy_subject_on_natural_background_gets_hair_and_bicubic():
+    mask = _disc(240, 180)
+    frame = _frame(_natural(), mask, hairy=True)
+    features = analyze_shot([(frame, mask), (frame, mask)])
+    assert features.screen == "none"
+    assert features.motion_shift == 0.0 and features.motion_iou == 1.0
+    report = recommend(features)
+    assert report.recommendation("preset").value == "hair"
+    assert report.recommendation("matting_input_resample").value == "bicubic"
+
+
+def test_fast_motion_gets_motion_preset_and_bilinear():
+    first, second = _disc(160, 180), _disc(260, 180)
+    background = _natural()
+    features = analyze_shot([
+        (_frame(background, first), first), (_frame(background, second), second),
+    ])
+    assert features.motion_iou < 0.85
+    report = recommend(features)
+    assert report.recommendation("preset").value == "motion"
+    assert report.recommendation("matting_input_resample").value == "bilinear"
+
+
+def test_inference_recommendation_only_when_known():
+    mask = _disc(240, 180)
+    features = analyze_shot([(_frame(_natural(), mask), mask)])
+    assert recommend(features).recommendation("inference") is None
+    ready = recommend(features, comfyui_fast_available=True)
+    assert ready.recommendation("inference").value == "comfyui_fast"
+
+
+def test_apply_recommendations_changes_only_edge_settings():
+    mask = _disc(240, 180)
+    report = recommend(analyze_shot([(_frame(_screen((40, 90, 160)), mask), mask)]))
+    birefnet = AlphaExtractionRecipe(mode="birefnet_onnx", matting_input_resample="bicubic")
+    applied = apply_recommendations(birefnet, report, hr_model=True)
+    assert applied.mode == "birefnet_onnx"
+    assert applied.matting_unknown_radius == 48
+    assert applied.matting_input_resample == "bilinear"
+    colour = apply_recommendations(
+        AlphaExtractionRecipe(mode="color_affinity"), report, hr_model=True
+    )
+    assert colour.matting_input_resample == "bilinear"  # untouched default
+
+
+def test_analysis_needs_a_mask():
+    with pytest.raises(ValueError):
+        analyze_shot([])
+    empty = np.zeros((H, W), bool)
+    with pytest.raises(ValueError):
+        analyze_shot([(_natural(), empty)])

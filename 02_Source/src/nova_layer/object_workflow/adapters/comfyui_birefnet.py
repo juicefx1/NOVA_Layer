@@ -271,7 +271,7 @@ class ComfyUIBiRefNetMattingBackend(BiRefNetMattingBackend):
         if self._resample == "nova":
             # Same resize as the ONNX path (BiRefNetMattingBackend._infer_crop); ComfyUI then
             # skips its own resize because the image already has the model's size.
-            crop_image = crop_image.resize((self._size, self._size), Image.Resampling.BILINEAR)
+            crop_image = crop_image.resize((self._size, self._size), self.input_filter())
         buffer = io.BytesIO()
         crop_image.save(buffer, format="PNG", compress_level=1)
         if should_cancel():

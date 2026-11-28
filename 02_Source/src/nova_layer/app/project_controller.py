@@ -160,6 +160,7 @@ from nova_layer.app.render_readiness import (
     check_render_readiness,
     validation_anchor_problem,
 )
+from nova_layer.app.shot_analysis import ShotReport, analyze_shot, recommend
 from nova_layer.app.shot_boundaries import validate_single_shot_range
 from nova_layer.app.skeleton_fusion import create_fusion_candidate
 from nova_layer.app.video_extraction_service import (
@@ -3700,6 +3701,44 @@ class ProjectController(QObject):
             return False
         self.shot_changed.emit(shot)
         return True
+
+    def shot_analysis_samples(
+        self, max_pairs: int = 3
+    ) -> list[tuple[NDArray[np.uint8], NDArray[np.bool_]]]:
+        """(frame RGB, subject mask) pairs of consecutive confirmed frames, spread over the
+        shot, for ``app.shot_analysis`` (consecutive pairs let it measure motion)."""
+        shot = self.active_shot
+        if shot is None or self._package_path is None or shot.media.source_path is None:
+            return []
+        numbers = sorted({number for number, _ in self.smart_layer_frame_sources()})
+        if not numbers:
+            return []
+        step = max(1, len(numbers) // max(1, max_pairs))
+        chosen: list[int] = []
+        for start in range(0, len(numbers), step)[:max_pairs]:
+            chosen.append(numbers[start])
+            if start + 1 < len(numbers) and numbers[start + 1] == numbers[start] + 1:
+                chosen.append(numbers[start + 1])
+        media_path = Path(shot.media.source_path)
+        samples: list[tuple[NDArray[np.uint8], NDArray[np.bool_]]] = []
+        for number in chosen:
+            reference = self.confirmed_mask_reference_for_frame(number)
+            if reference is None:
+                continue
+            frame = self._frame_decoder.get_preview_frame(
+                media_path, number, schedule_prefetch=False
+            )
+            mask = self._mask_store.load(self._package_path, reference)
+            if frame.shape[:2] == mask.shape[:2]:
+                samples.append((np.ascontiguousarray(frame[..., :3]), mask > 127))
+        return samples
+
+    def analyze_shot_for_matting(self) -> ShotReport:
+        """Measure the active shot and recommend Matte Edge Settings (nothing is applied)."""
+        samples = self.shot_analysis_samples()
+        if not samples:
+            raise ValueError("Accept or propagate a subject mask first: analysis needs one.")
+        return recommend(analyze_shot(samples))
 
     def set_matting_runtime(self, choice: MattingRuntimeChoice) -> bool:
         """Switch where BiRefNet inference runs on this computer (saved, not in the project)."""

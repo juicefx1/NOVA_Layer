@@ -70,7 +70,7 @@ same product. Do **not** fork the code per machine.
 | `02_Source/src/nova_layer/object_workflow/adapters/` | Matting: `local_matting_extraction.py` (engine), `birefnet_matting.py`, `neural_matting.py`, `trimap.py`, `foreground_estimation.py` |
 | `02_Source/src/nova_layer/app/` | Render/alpha services: `alpha_clip_service.py`, `alpha_extraction.py`, `capability_selection.py` |
 | `02_Source/src/nova_layer/adapters/capabilities/` | SAM 2 image/video adapters, motion-aware selection, torch device |
-| `02_Source/src/nova_layer/domain/models.py` | Smart Layer project schema (currently **1.7**), `AlphaExtractionRecipe` |
+| `02_Source/src/nova_layer/domain/models.py` | Smart Layer project schema (currently **1.8**), `AlphaExtractionRecipe` |
 | `02_Source/src/nova_layer/research/` | **Non-commercial research models** (MatAnyone 2, VideoMaMa, GVM, ZIM): licence gate, priors, fusion |
 | `02_Source/tools/` | `prepare_birefnet_onnx.py`, `benchmark_onnx_providers.py`, … |
 | `00_Project/01_Implementation/` | Architecture (`ARCHITECTURE.md`) and **trial records** (e.g. `20261124_BIREFNET_EDGE_TRIAL.md`) |
@@ -228,6 +228,11 @@ QT_QPA_PLATFORM=offscreen python -m pytest -m "not real_model and not real_host"
   UI: Matte Edge Settings → "Inference (this computer)" (onnx | comfyui_fast) sets the parity env in
   the app; per-computer, saved in `~/.nova_layer/settings.json` (`app/inference_runtime.py`), applied
   at startup unless NOVA_BIREFNET_RUNTIME is already set. Not in the project schema.
+- Recipe field `matting_input_resample` (bilinear default | bicubic, Schema 1.8): crop → model resize
+  for BiRefNet (ONNX and ComfyUI parity). Bicubic: lower edge MAE on 6/7 keyed clips, +2–5% flicker
+  on screens. `app/shot_analysis.py` (rules `shot_rules_v1`) measures screen/edge detail/motion and
+  recommends preset + input resize with evidence; UI "Analyze shot" in Matte Edge Settings, artist
+  applies. Thresholds set in-sample on 9 clips; keyed benchmarks: `tools/build_keyed_benchmark.py`.
   Relighting passes: MoGe-3 normals good on upper-body shots, fail on the close-up composite
   (research archive 2026-11-28_relighting_survey).
   Next: SAM 3.1 vs SAM 2.1 on the same clips; `SAM3_Detect` first-frame selection.

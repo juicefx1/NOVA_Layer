@@ -29,6 +29,7 @@ from nova_layer.app.inference_runtime import (
     MattingRuntimeChoice,
     current_matting_runtime,
 )
+from nova_layer.app.shot_analysis import ShotReport, apply_recommendations
 from nova_layer.domain.models import AlphaExtractionRecipe
 from nova_layer.research.licensing import RESEARCH_MODELS, research_models_enabled
 
@@ -41,6 +42,7 @@ class AlphaEdgeSettingsDialog(QDialog):
         *,
         hr_model: bool | None = None,
         runtime_probe: Callable[[dict[str, str]], tuple[str, str]] | None = None,
+        shot_analyzer: Callable[[], ShotReport] | None = None,
     ) -> None:
         super().__init__(parent)
         self._hr_model = hr_matting_model_installed() if hr_model is None else hr_model
@@ -111,6 +113,21 @@ class AlphaEdgeSettingsDialog(QDialog):
         )
         form.addRow("Temporal smoothing", self.temporal_smoothing)
 
+        self.input_resample = QComboBox()
+        self.input_resample.setObjectName("mattingInputResample")
+        self.input_resample.addItem("Bilinear (steadier)", "bilinear")
+        self.input_resample.addItem("Bicubic (sharper edges)", "bicubic")
+        self.input_resample.setCurrentIndex(
+            self.input_resample.findData(recipe.matting_input_resample)
+        )
+        self.input_resample.setEnabled(recipe.mode == "birefnet_onnx")
+        self.input_resample.setToolTip(
+            "BiRefNet only: how the subject crop is resized for the model. Bicubic gave lower "
+            "edge error on 6 of 7 keyed test clips (short hair -5%) but 2-5% more flicker on "
+            "blue/green-screen clips. Analyze shot recommends one."
+        )
+        form.addRow("Input resize", self.input_resample)
+
         # Non-commercial research priors: listed only when the user opted in (or the
         # recipe already uses one, so it is never silently dropped on save).
         self.research_prior: QComboBox | None = None
@@ -154,9 +171,11 @@ class AlphaEdgeSettingsDialog(QDialog):
         self.preserve_known.toggled.connect(self._mark_custom)
         self.estimate_foreground.toggled.connect(self._mark_custom)
         self.temporal_smoothing.currentIndexChanged.connect(self._mark_custom)
+        self.input_resample.currentIndexChanged.connect(self._mark_custom)
         form.insertRow(0, "Preset", self.preset)
         self._add_runtime_rows(form, runtime_probe)
         layout.addLayout(form)
+        self._add_analysis_rows(layout, shot_analyzer)
 
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel
@@ -201,6 +220,88 @@ class AlphaEdgeSettingsDialog(QDialog):
         form.addRow("Inference (this computer)", row)
         form.addRow("", self.runtime_status)
 
+    def _add_analysis_rows(
+        self, layout: QVBoxLayout, analyzer: Callable[[], ShotReport] | None
+    ) -> None:
+        """Analyze shot → recommendations with reasons; Apply fills the controls above."""
+        self._analyzer = analyzer
+        self._report: ShotReport | None = None
+        row = QHBoxLayout()
+        self.analyze_button = QPushButton("Analyze shot")
+        self.analyze_button.setObjectName("mattingAnalyzeShot")
+        self.analyze_button.setToolTip(
+            "Measure screen colour, edge detail and motion on a few frames of this shot and "
+            "recommend settings, with the test result each recommendation rests on."
+        )
+        self.analyze_button.setEnabled(analyzer is not None)
+        self.analyze_button.clicked.connect(self._analyze)
+        self.apply_recommendations_button = QPushButton("Apply recommendations")
+        self.apply_recommendations_button.setObjectName("mattingApplyRecommendations")
+        self.apply_recommendations_button.setEnabled(False)
+        self.apply_recommendations_button.clicked.connect(self._apply_report)
+        row.addWidget(self.analyze_button)
+        row.addWidget(self.apply_recommendations_button)
+        row.addStretch(1)
+        layout.addLayout(row)
+        self.analysis_text = QLabel()
+        self.analysis_text.setObjectName("mattingAnalysisText")
+        self.analysis_text.setWordWrap(True)
+        self.analysis_text.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        layout.addWidget(self.analysis_text)
+
+    def _analyze(self) -> None:
+        if self._analyzer is None:
+            return
+        try:
+            report = self._analyzer()
+        except (ValueError, RuntimeError, OSError) as exc:
+            self._report = None
+            self.apply_recommendations_button.setEnabled(False)
+            self.analysis_text.setText(f"Analysis failed: {exc}")
+            return
+        self._report = report
+        lines = []
+        if report.scene:
+            lines.append("Shot: " + "; ".join(report.scene) + ".")
+        for rec in report.recommendations:
+            label = {"preset": "Preset", "matting_input_resample": "Input resize",
+                     "inference": "Inference"}.get(rec.setting, rec.setting)
+            lines.append(f"{label}: {rec.value} - {rec.reason} [{rec.evidence}]")
+        lines.append(f"({report.rules_version}; recommendations only, nothing changed yet)")
+        self.analysis_text.setText("\n".join(lines))
+        self.apply_recommendations_button.setEnabled(True)
+
+    def _apply_report(self) -> None:
+        if self._report is None:
+            return
+        recipe = apply_recommendations(self.selected_recipe(), self._report,
+                                       hr_model=self._hr_model)
+        self._applying_preset = True
+        try:
+            self.unknown_radius.setValue(recipe.matting_unknown_radius)
+            self.refinement_strength.setValue(recipe.matting_refinement_strength)
+            self._strength_changed = True
+            self.preserve_known.setChecked(recipe.matting_preserve_known_regions)
+            self.estimate_foreground.setChecked(recipe.foreground_color == "estimated")
+            self.temporal_smoothing.setCurrentIndex(
+                self.temporal_smoothing.findData(recipe.temporal_smoothing)
+            )
+            self.input_resample.setCurrentIndex(
+                self.input_resample.findData(recipe.matting_input_resample)
+            )
+            preset = self._report.recommendation("preset")
+            if preset is not None:
+                self.preset.blockSignals(True)
+                self.preset.setCurrentIndex(self.preset.findData(preset.value))
+                self.preset.blockSignals(False)
+        finally:
+            self._applying_preset = False
+        self.analysis_text.setText(
+            self.analysis_text.text().replace(
+                "recommendations only, nothing changed yet", "applied above; Save to keep"
+            )
+        )
+
     def selected_runtime(self) -> MattingRuntimeChoice | None:
         """The changed inference choice, or None when unchanged or set by the environment."""
         if not self.runtime.isEnabled():
@@ -234,6 +335,7 @@ class AlphaEdgeSettingsDialog(QDialog):
                 "estimated" if self.estimate_foreground.isChecked() else "source"
             ),
             temporal_smoothing=str(self.temporal_smoothing.currentData()),
+            matting_input_resample=str(self.input_resample.currentData()),
         )
         if self.research_prior is not None:
             values["research_prior"] = str(self.research_prior.currentData())

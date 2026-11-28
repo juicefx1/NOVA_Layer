@@ -264,3 +264,17 @@ nova-temporal-smooth --source 원본프레임폴더 --alpha 알파폴더 --outpu
   느린 샷에서는 독립 지표로 떨림이 18% 줄었다. 딱딱한 경계는 움직이지 않는다(픽셀당 최대 약 0.11 변화).
   실제 머리카락 플레이트에서는 개선이 독립 지표로 확실히 확인되지는 않았으므로, 납품 전
   컴프에서 움직이는 경계를 반드시 확인한다.
+
+## 2026-11-29 샷 분석과 설정 추천 (Analyze shot)
+
+**Matte Edge Settings → Analyze shot**: 확정된 마스크가 있는 프레임 몇 장(연속 프레임 쌍 3개)에서
+스크린 색(피사체 주변 15–80 px 링), 경계의 미세 디테일, 움직임(마스크 중심 이동·겹침)을 재고,
+프리셋과 **Input resize**를 이유·근거(연구 기록 이름)와 함께 추천합니다. **Apply recommendations**를 누르면
+위 칸들이 채워지고, Save해야 반영됩니다. 자동으로 바뀌는 것은 없습니다.
+
+- **Input resize** (BiRefNet 전용, Schema 1.8 레시피 항목): `Bilinear (steadier)` 기본 / `Bicubic (sharper edges)`.
+  키잉 정답 7개 클립 중 6개에서 bicubic이 경계 오차가 낮았고(짧은 머리 −5%), 그린스크린에서는 깜빡임이 2–5% 늘었습니다.
+- 현재 규칙(`shot_rules_v1`): 스크린이 둘레의 38% 이상 → screen 프리셋 + bilinear; 빠른 움직임 → motion + bilinear;
+  그 외 자연 배경 → hair(디테일 많음) 또는 default + bicubic. 둘레 30–45%는 "borderline"으로 표시되니 직접 확인하세요.
+- 한계: 규칙 기준값은 9개 클립에서 정했습니다(같은 클립으로 확인, 별도 검증 세트 없음). 프리셋 추천은 기존 시험 결과를
+  따르지만, 이 9개 클립의 정답으로 직접 검증한 것은 Input resize뿐입니다.

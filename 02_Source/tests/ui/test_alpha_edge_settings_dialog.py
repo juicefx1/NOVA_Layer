@@ -247,3 +247,39 @@ def test_controller_switches_and_saves_runtime(qtbot, monkeypatch, tmp_path):
     assert controller.set_matting_runtime("onnx")
     assert "NOVA_BIREFNET_RUNTIME" not in os.environ
     assert inference_runtime.saved_matting_runtime(settings) == "onnx"
+
+
+def test_dialog_analyze_shot_recommends_and_applies(qtbot):
+    from nova_layer.app.shot_analysis import ShotFeatures, recommend
+
+    features = ShotFeatures(
+        screen="none", screen_coverage=0.01, subject_fraction=0.2, crop_to_model_scale=1.2,
+        edge_detail=3.4, motion_shift=0.008, motion_iou=0.97, frames=6,
+    )
+    dialog = AlphaEdgeSettingsDialog(
+        AlphaExtractionRecipe(mode="birefnet_onnx"), shot_analyzer=lambda: recommend(features)
+    )
+    qtbot.addWidget(dialog)
+    assert not dialog.apply_recommendations_button.isEnabled()
+    dialog.analyze_button.click()
+    assert "Input resize: bicubic" in dialog.analysis_text.text()
+    assert dialog.selected_recipe().matting_input_resample == "bilinear"  # not applied yet
+    dialog.apply_recommendations_button.click()
+    selected = dialog.selected_recipe()
+    assert selected.matting_input_resample == "bicubic"
+    assert selected.matting_unknown_radius == 48
+    assert dialog.preset.currentData() == "hair"
+    assert "Save to keep" in dialog.analysis_text.text()
+
+
+def test_dialog_analyze_shot_reports_failure(qtbot):
+    def failing():
+        raise ValueError("Accept or propagate a subject mask first")
+
+    dialog = AlphaEdgeSettingsDialog(
+        AlphaExtractionRecipe(mode="birefnet_onnx"), shot_analyzer=failing
+    )
+    qtbot.addWidget(dialog)
+    dialog.analyze_button.click()
+    assert dialog.analysis_text.text().startswith("Analysis failed")
+    assert not dialog.apply_recommendations_button.isEnabled()
