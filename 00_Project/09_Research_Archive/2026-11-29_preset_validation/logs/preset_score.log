@@ -1,0 +1,70 @@
+== short_hair (default / hair / motion)
+est/benchmarks/short_hair/preset_default  0.0322   2.46%  0.0525
+nchmarks/short_hair/comfy_hr2k_1280_16rs  0.0407   3.40%  0.0703
+st/benchmarks/short_hair/motion_smoothed  0.0407   3.39%  0.0693
+== long_hair (default / hair / motion)
+Test/benchmarks/long_hair/preset_default  0.1024   9.32%  0.2195
+enchmarks/long_hair/comfy_hr2k_1280_16rs  0.0957   5.02%  0.1685
+est/benchmarks/long_hair/motion_smoothed  0.0955   4.99%  0.1680
+== kb_102_013_man (default / hair / motion)
+benchmarks/kb_102_013_man/preset_default  0.0527   5.86%  0.0657
+/06_Test/benchmarks/kb_102_013_man/in_rs  0.0871   9.24%  0.0872
+enchmarks/kb_102_013_man/motion_smoothed  0.0871   9.22%  0.0862
+== kb_101_056_flyaway (default / hair / motion)
+hmarks/kb_101_056_flyaway/preset_default  0.0387   2.46%  0.0672
+Test/benchmarks/kb_101_056_flyaway/in_rs  0.0448   2.83%  0.0630
+marks/kb_101_056_flyaway/motion_smoothed  0.0449   2.80%  0.0622
+== kb_102_008_messy (default / hair / motion)
+nchmarks/kb_102_008_messy/preset_default  0.0621   4.10%  0.1128
+6_Test/benchmarks/kb_102_008_messy/in_rs  0.0997   4.62%  0.1066
+chmarks/kb_102_008_messy/motion_smoothed  0.0996   4.56%  0.1045
+== kb_116_028_longback (default / hair / motion)
+marks/kb_116_028_longback/preset_default  0.0854   9.65%  0.1195
+est/benchmarks/kb_116_028_longback/in_rs  0.2182  23.80%  0.1676
+arks/kb_116_028_longback/motion_smoothed  0.2181  23.76%  0.1665
+== kb_102_014_green (default / hair / motion)
+nchmarks/kb_102_014_green/preset_default  0.0839  10.21%  0.1126
+6_Test/benchmarks/kb_102_014_green/in_rs  0.1853  20.52%  0.0885
+chmarks/kb_102_014_green/motion_smoothed  0.1853  20.51%  0.0878
+== short_hair, SAM 2.1 masks (default / hair)
+marks/short_hair/default_from_sam2_masks  0.0326   2.48%  0.0536
+nchmarks/short_hair/hr2k_from_sam2_masks  0.0404   3.32%  0.0653
+== long_hair, SAM 2.1 masks (default / hair)
+hmarks/long_hair/default_from_sam2_masks  0.1386  16.36%  0.2451
+enchmarks/long_hair/hr2k_from_sam2_masks  0.1042   6.88%  0.1767
+== kb_102_013_man original screen plate (default / screen)
+/benchmarks/kb_102_013_man/plate_default  0.0318   2.49%  0.0345
+t/benchmarks/kb_102_013_man/plate_screen  0.0315   2.45%  0.0343
+== kb_101_056_flyaway original screen plate (default / screen)
+chmarks/kb_101_056_flyaway/plate_default  0.0503   4.49%  0.0720
+nchmarks/kb_101_056_flyaway/plate_screen  0.0664   6.00%  0.0665
+== kb_102_008_messy original screen plate (default / screen)
+enchmarks/kb_102_008_messy/plate_default  0.0627   4.26%  0.1067
+benchmarks/kb_102_008_messy/plate_screen  0.0906   4.25%  0.1009
+== kb_116_028_longback original screen plate (default / screen)
+hmarks/kb_116_028_longback/plate_default  0.0724   7.23%  0.0450
+chmarks/kb_116_028_longback/plate_screen  0.1378  12.86%  0.0293
+== kb_102_014_green original screen plate (default / screen)
+enchmarks/kb_102_014_green/plate_default  0.1027  13.44%  0.1189
+benchmarks/kb_102_014_green/plate_screen  0.2035  23.59%  0.0973
+== short_hair 8px (bilinear / bicubic)
+est/benchmarks/short_hair/preset_default  0.0322   2.46%  0.0525
+st/benchmarks/short_hair/default_bicubic  0.0318   2.39%  0.0521
+== long_hair 8px (bilinear / bicubic)
+Test/benchmarks/long_hair/preset_default  0.1024   9.32%  0.2195
+est/benchmarks/long_hair/default_bicubic  0.1024   9.39%  0.2194
+== kb_102_013_man 8px (bilinear / bicubic)
+benchmarks/kb_102_013_man/preset_default  0.0527   5.86%  0.0657
+enchmarks/kb_102_013_man/default_bicubic  0.0520   5.76%  0.0659
+== kb_101_056_flyaway 8px (bilinear / bicubic)
+hmarks/kb_101_056_flyaway/preset_default  0.0387   2.46%  0.0672
+marks/kb_101_056_flyaway/default_bicubic  0.0385   2.41%  0.0672
+== kb_102_008_messy 8px (bilinear / bicubic)
+nchmarks/kb_102_008_messy/preset_default  0.0621   4.10%  0.1128
+chmarks/kb_102_008_messy/default_bicubic  0.0615   4.04%  0.1123
+== kb_116_028_longback 8px (bilinear / bicubic)
+marks/kb_116_028_longback/preset_default  0.0854   9.65%  0.1195
+arks/kb_116_028_longback/default_bicubic  0.0854   9.68%  0.1191
+== kb_102_014_green 8px (bilinear / bicubic)
+nchmarks/kb_102_014_green/preset_default  0.0839  10.21%  0.1126
+chmarks/kb_102_014_green/default_bicubic  0.0837  10.18%  0.1126

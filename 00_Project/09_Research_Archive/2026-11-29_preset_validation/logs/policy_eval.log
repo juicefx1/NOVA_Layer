@@ -1,0 +1,3 @@
+all 7: v2 0.0641 | fixed default 8px 0.0653 (-2.0%) | fixed hair 48px 0.1102 (-41.9%) | best per clip 0.0640
+5 reliable truths: v2 0.0559 | fixed default 8px 0.0576 (-3.1%) | fixed hair 48px 0.0736 (-24.1%) | best per clip 0.0558
+{'short_hair': '8c', 'long_hair': '48s', 'kb_102_013_man': '8c', 'kb_101_056_flyaway': '8c', 'kb_102_008_messy': '8c', 'kb_116_028_longback': '8c', 'kb_102_014_green': '8c'}

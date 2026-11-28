@@ -28,7 +28,8 @@ def load_alpha(path: Path) -> NDArray[np.float32]:
     array = np.asarray(Image.open(path))
     if array.ndim == 3:
         array = array[..., 3] if array.shape[2] == 4 else array[..., 0]
-    return array.astype(np.float32) / 255.0
+    scale = 65535.0 if array.dtype == np.uint16 else 255.0  # 16-bit (e.g. nova-temporal-smooth)
+    return array.astype(np.float32) / scale
 
 
 def index(folder: Path) -> dict[int, Path]:

@@ -264,8 +264,11 @@ class AlphaEdgeSettingsDialog(QDialog):
         if report.scene:
             lines.append("Shot: " + "; ".join(report.scene) + ".")
         for rec in report.recommendations:
-            label = {"preset": "Preset", "matting_input_resample": "Input resize",
-                     "inference": "Inference"}.get(rec.setting, rec.setting)
+            label = {
+                "edge_region": "Edge region (px)", "temporal_smoothing": "Temporal smoothing",
+                "edge_colour": "Edge colour", "matting_input_resample": "Input resize",
+                "inference": "Inference",
+            }.get(rec.setting, rec.setting)
             lines.append(f"{label}: {rec.value} - {rec.reason} [{rec.evidence}]")
         lines.append(f"({report.rules_version}; recommendations only, nothing changed yet)")
         self.analysis_text.setText("\n".join(lines))
@@ -289,11 +292,9 @@ class AlphaEdgeSettingsDialog(QDialog):
             self.input_resample.setCurrentIndex(
                 self.input_resample.findData(recipe.matting_input_resample)
             )
-            preset = self._report.recommendation("preset")
-            if preset is not None:
-                self.preset.blockSignals(True)
-                self.preset.setCurrentIndex(self.preset.findData(preset.value))
-                self.preset.blockSignals(False)
+            self.preset.blockSignals(True)
+            self.preset.setCurrentIndex(0)  # recommendations are per setting: "Custom"
+            self.preset.blockSignals(False)
         finally:
             self._applying_preset = False
         self.analysis_text.setText(

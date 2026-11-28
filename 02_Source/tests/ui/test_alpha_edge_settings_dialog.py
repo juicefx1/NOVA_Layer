@@ -267,8 +267,8 @@ def test_dialog_analyze_shot_recommends_and_applies(qtbot):
     dialog.apply_recommendations_button.click()
     selected = dialog.selected_recipe()
     assert selected.matting_input_resample == "bicubic"
-    assert selected.matting_unknown_radius == 48
-    assert dialog.preset.currentData() == "hair"
+    assert selected.matting_unknown_radius == 8
+    assert dialog.preset.currentData() == ""  # Custom
     assert "Save to keep" in dialog.analysis_text.text()
 
 

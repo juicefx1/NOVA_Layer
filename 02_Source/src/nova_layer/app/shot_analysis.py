@@ -1,16 +1,20 @@
-"""Shot analysis and matte-setting recommendations (v1, measurement-driven rules).
+"""Shot analysis and matte-setting recommendations (measurement-driven rules).
 
 NOVA measures a few properties of the shot from sample frames and the subject mask, then
-recommends Matte Edge Settings with the reason and the measurement each rule rests on.
-Nothing is applied automatically: the artist accepts or ignores the recommendation, and an
-accepted recommendation is an ordinary recipe change (recorded with every render).
+recommends individual Matte Edge Settings (edge region, temporal smoothing, edge colour,
+input resize) with the reason and the research entry each rule rests on. Nothing is applied
+automatically: the artist accepts or ignores the recommendation, and an accepted
+recommendation is an ordinary recipe change (recorded with every render).
 
-Rules come from the research archive (00_Project/09_Research_Archive/):
-- 2026-11-26 green-screen trial: screen preset beats a chroma key on flicker and edges.
-- 2026-11-29 resampling trial + keyed benchmarks: bicubic input lowers edge MAE on 6 of 7
-  keyed clips (short hair -5%), but raises reference-free flicker 2-5% on screen clips.
+Evidence (00_Project/09_Research_Archive/):
+- 2026-11-29_preset_validation: on keyed ground truth the narrow 8 px edge region beat the
+  48 px region everywhere except long, fast-moving hair; 48 px was steadier on screen plates.
+- 2026-11-29_birefnet_resampling + keyed benchmarks: bicubic input sharpens edges but adds
+  2-5% reference-free flicker on screen clips.
+- 2026-11-26 green-screen trial: edge colour estimation removes screen colour (HR model).
 - 2026-11-28/29 ComfyUI parity: same matte as ONNX, about 4x faster on Apple GPU.
-Thresholds are first estimates from 9 clips; ``RULES_VERSION`` changes when they change.
+v1 recommended whole presets; v2 (``RULES_VERSION``) recommends settings after the preset
+check showed the presets' 48 px region is wrong for most shots. Thresholds come from 9 clips.
 """
 
 from __future__ import annotations
@@ -24,7 +28,7 @@ from numpy.typing import NDArray
 
 from nova_layer.domain.models import AlphaExtractionRecipe
 
-RULES_VERSION = "shot_rules_v1"
+RULES_VERSION = "shot_rules_v2"
 MODEL_INPUT_SIZE = 1280  # BiRefNet HR-2K default inference size
 
 # Rule thresholds (first estimates, see module docstring).
@@ -34,7 +38,13 @@ SCREEN_COVERAGE_MIN = 0.38
 SCREEN_BORDERLINE = (0.30, 0.45)
 FAST_MOTION_SHIFT = 0.04  # centroid shift per frame, as a share of the subject's size
 FAST_MOTION_IOU = 0.85  # mask overlap between consecutive samples
-FINE_DETAIL_MIN = 1.6  # edge-band high-frequency energy relative to the whole frame
+FINE_DETAIL_MIN = 1.6  # edge-band high-frequency energy relative to the whole frame (info)
+NARROW_EDGE_REGION = 8  # NOVA default edge region (px)
+WIDE_EDGE_REGION = 48  # hair/screen/motion presets
+BICUBIC_REASON = (
+    "Natural background, steady subject: a sharper input never raised edge error on 7 keyed "
+    "clips with the 8 px region (0-1.3% lower; up to 5% with 48 px)."
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -179,48 +189,61 @@ def analyze_shot(
 def recommend(
     features: ShotFeatures, *, comfyui_fast_available: bool | None = None
 ) -> ShotReport:
-    """Turn measured features into recommendations with reasons (rules ``RULES_VERSION``)."""
+    """Turn measured features into per-setting recommendations (rules ``RULES_VERSION``)."""
     fast = (
         features.motion_shift > FAST_MOTION_SHIFT or features.motion_iou < FAST_MOTION_IOU
     )
-    fine = features.edge_detail >= FINE_DETAIL_MIN
     scene: list[str] = []
     recs: list[Recommendation] = []
     low, high = SCREEN_BORDERLINE
-    borderline = low <= features.screen_coverage < high
-    if borderline:
+    if low <= features.screen_coverage < high:
         scene.append(
-            f"borderline screen detection ({features.screen_coverage:.0%}): check the preset"
+            f"borderline screen detection ({features.screen_coverage:.0%}): check yourself"
         )
     if features.screen != "none":
         scene.append(f"{features.screen} screen ({features.screen_coverage:.0%} around subject)")
-        recs.append(Recommendation(
-            "preset", "screen",
-            f"{features.screen.title()} screen fills {features.screen_coverage:.0%} of the "
-            "area around the subject.",
-            "2026-11-26 green-screen trial (20261126_GREENSCREEN_TEST_AND_HAIR_RESEARCH.md)",
-        ))
-    elif fast:
-        recs.append(Recommendation(
-            "preset", "motion",
-            "The subject moves fast between samples; temporal smoothing steadies the edge.",
-            "Matte Edge presets (20261124_BIREFNET_EDGE_TRIAL.md)",
-        ))
-    elif fine:
-        recs.append(Recommendation(
-            "preset", "hair",
-            "Fine detail along the subject's edge (hair, fur, fringe).",
-            "Matte Edge presets (20261124_BIREFNET_EDGE_TRIAL.md)",
-        ))
-    else:
-        recs.append(Recommendation(
-            "preset", "default", "Clean, simple edge: the defaults are enough.",
-            "Matte Edge presets (20261124_BIREFNET_EDGE_TRIAL.md)",
-        ))
     if fast:
         scene.append("fast motion")
-    if fine:
+    if features.edge_detail >= FINE_DETAIL_MIN:
         scene.append("fine edge detail")
+
+    # Edge region: on keyed ground truth the 48 px region lowered edge error only for long,
+    # fast-moving hair; on every other clip (and 4 of 5 screen plates) 8 px was more
+    # accurate. 48 px was steadier over time on screen plates (dtSSD 4 of 5).
+    if fast:
+        recs.append(Recommendation(
+            "edge_region", str(WIDE_EDGE_REGION),
+            "Fast motion (flying hair, blur) reaches past the mask: the wide region lowered "
+            "edge error on the fast long-hair clip (0.0957 vs 0.1024; with SAM masks 0.104 vs "
+            "0.139).",
+            "2026-11-29_preset_validation",
+        ))
+        recs.append(Recommendation(
+            "temporal_smoothing", "standard",
+            "Fast motion: smoothing along optical flow steadies the edge (dtSSD -1-2%).",
+            "2026-11-29_preset_validation",
+        ))
+    else:
+        extra = (
+            " On screen plates the 48 px region was steadier over time; choose it if the edge "
+            "flickers." if features.screen != "none" else ""
+        )
+        recs.append(Recommendation(
+            "edge_region", str(NARROW_EDGE_REGION),
+            "Steady subject: the narrow region gave lower edge error on 10 of 11 keyed "
+            "comparisons (e.g. short hair 0.0322 vs 0.0407)." + extra,
+            "2026-11-29_preset_validation",
+        ))
+        recs.append(Recommendation(
+            "temporal_smoothing", "off", "Steady subject: no smoothing needed.",
+            "2026-11-29_preset_validation",
+        ))
+    if features.screen != "none":
+        recs.append(Recommendation(
+            "edge_colour", "estimated",
+            "Removes the screen colour from semi-transparent edges (with the HR model).",
+            "2026-11-26 green-screen trial (20261126_GREENSCREEN_TEST_AND_HAIR_RESEARCH.md)",
+        ))
 
     if features.screen != "none" or fast:
         recs.append(Recommendation(
@@ -231,10 +254,8 @@ def recommend(
         ))
     else:
         recs.append(Recommendation(
-            "matting_input_resample", "bicubic",
-            "Natural background, steady subject: a sharper input lowered edge error on 6 of 7 "
-            "keyed clips (short hair -5%).",
-            "2026-11-29_keyed_benchmarks_from_assets",
+            "matting_input_resample", "bicubic", BICUBIC_REASON,
+            "2026-11-29_preset_validation",
         ))
 
     if comfyui_fast_available is not None:
@@ -248,15 +269,24 @@ def recommend(
 
 
 def apply_recommendations(
-    recipe: AlphaExtractionRecipe, report: ShotReport, *, hr_model: bool
+    recipe: AlphaExtractionRecipe, report: ShotReport, *, hr_model: bool = True
 ) -> AlphaExtractionRecipe:
-    """Recipe with the report's preset and input resample applied (mode unchanged)."""
-    from nova_layer.app.alpha_presets import apply_alpha_preset
+    """Recipe with the report's settings applied; the alpha mode is unchanged.
 
-    preset = report.recommendation("preset")
-    if preset is not None:
-        recipe = apply_alpha_preset(recipe, preset.value, hr_model=hr_model)
+    ``hr_model`` is kept for callers; edge colour is only recommended for screens, where
+    the HR model handles it (the lite model leaves screen colour to comp despill).
+    """
+    values: dict[str, object] = {}
+    region = report.recommendation("edge_region")
+    if region is not None:
+        values["matting_unknown_radius"] = int(region.value)
+    smoothing = report.recommendation("temporal_smoothing")
+    if smoothing is not None:
+        values["temporal_smoothing"] = smoothing.value
+    colour = report.recommendation("edge_colour")
+    if colour is not None and hr_model:
+        values["foreground_color"] = colour.value
     resample = report.recommendation("matting_input_resample")
     if resample is not None and recipe.mode == "birefnet_onnx":
-        recipe = recipe.model_copy(update={"matting_input_resample": resample.value})
-    return AlphaExtractionRecipe.model_validate(recipe.model_dump())
+        values["matting_input_resample"] = resample.value
+    return AlphaExtractionRecipe.model_validate({**recipe.model_dump(), **values})

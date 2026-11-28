@@ -49,8 +49,10 @@ def test_blue_screen_shot_gets_screen_preset_and_bilinear():
     features = analyze_shot(samples)
     assert features.screen == "blue" and features.screen_coverage > 0.9
     report = recommend(features)
-    assert report.recommendation("preset").value == "screen"
+    assert report.recommendation("edge_region").value == "8"
+    assert report.recommendation("edge_colour").value == "estimated"
     assert report.recommendation("matting_input_resample").value == "bilinear"
+    assert "steadier" in report.recommendation("edge_region").reason
     assert report.rules_version == RULES_VERSION
     assert any("blue screen" in item for item in report.scene)
 
@@ -61,18 +63,21 @@ def test_green_screen_is_detected():
     assert features.screen == "green"
 
 
-def test_steady_hairy_subject_on_natural_background_gets_hair_and_bicubic():
+def test_steady_subject_on_natural_background_gets_narrow_region_and_bicubic():
     mask = _disc(240, 180)
     frame = _frame(_natural(), mask, hairy=True)
     features = analyze_shot([(frame, mask), (frame, mask)])
     assert features.screen == "none"
     assert features.motion_shift == 0.0 and features.motion_iou == 1.0
     report = recommend(features)
-    assert report.recommendation("preset").value == "hair"
+    assert report.recommendation("edge_region").value == "8"
+    assert report.recommendation("temporal_smoothing").value == "off"
+    assert report.recommendation("edge_colour") is None
     assert report.recommendation("matting_input_resample").value == "bicubic"
+    assert "fine edge detail" in report.scene
 
 
-def test_fast_motion_gets_motion_preset_and_bilinear():
+def test_fast_motion_gets_wide_region_smoothing_and_bilinear():
     first, second = _disc(160, 180), _disc(260, 180)
     background = _natural()
     features = analyze_shot([
@@ -80,7 +85,8 @@ def test_fast_motion_gets_motion_preset_and_bilinear():
     ])
     assert features.motion_iou < 0.85
     report = recommend(features)
-    assert report.recommendation("preset").value == "motion"
+    assert report.recommendation("edge_region").value == "48"
+    assert report.recommendation("temporal_smoothing").value == "standard"
     assert report.recommendation("matting_input_resample").value == "bilinear"
 
 
@@ -95,11 +101,16 @@ def test_inference_recommendation_only_when_known():
 def test_apply_recommendations_changes_only_edge_settings():
     mask = _disc(240, 180)
     report = recommend(analyze_shot([(_frame(_screen((40, 90, 160)), mask), mask)]))
-    birefnet = AlphaExtractionRecipe(mode="birefnet_onnx", matting_input_resample="bicubic")
+    birefnet = AlphaExtractionRecipe(
+        mode="birefnet_onnx", matting_input_resample="bicubic", matting_unknown_radius=48
+    )
     applied = apply_recommendations(birefnet, report, hr_model=True)
     assert applied.mode == "birefnet_onnx"
-    assert applied.matting_unknown_radius == 48
+    assert applied.matting_unknown_radius == 8
+    assert applied.foreground_color == "estimated"
     assert applied.matting_input_resample == "bilinear"
+    lite = apply_recommendations(birefnet, report, hr_model=False)
+    assert lite.foreground_color == "source"
     colour = apply_recommendations(
         AlphaExtractionRecipe(mode="color_affinity"), report, hr_model=True
     )

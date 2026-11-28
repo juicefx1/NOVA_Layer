@@ -278,3 +278,13 @@ nova-temporal-smooth --source 원본프레임폴더 --alpha 알파폴더 --outpu
   그 외 자연 배경 → hair(디테일 많음) 또는 default + bicubic. 둘레 30–45%는 "borderline"으로 표시되니 직접 확인하세요.
 - 한계: 규칙 기준값은 9개 클립에서 정했습니다(같은 클립으로 확인, 별도 검증 세트 없음). 프리셋 추천은 기존 시험 결과를
   따르지만, 이 9개 클립의 정답으로 직접 검증한 것은 Input resize뿐입니다.
+
+### 규칙 v2 (2026-11-29, 프리셋 검증 후)
+정답 벤치마크로 확인해 보니 **48 px 경계 영역(hair/screen/motion 프리셋)은 빠르게 날리는 긴 머리에서만 유리**했고,
+다른 모든 샷에서는 기본 8 px가 더 정확했습니다(예: 짧은 머리 0.0322 vs 0.0407, 실제 SAM 마스크로도 같음).
+그래서 Analyze shot은 이제 프리셋이 아니라 설정별로 추천합니다.
+- 빠른 움직임: Edge region 48 px + Temporal smoothing Standard + Input resize Bilinear
+- 그 외: Edge region 8 px + 평활 Off + Bicubic (스크린이면 Bilinear, Edge colour 추정 켬)
+- 스크린 샷에서 경계가 시간적으로 흔들리면 48 px가 더 안정적이었습니다(정확도는 8 px가 높음).
+기존 프리셋은 그대로 두었습니다. "Hair" 프리셋을 쓰던 짧은 머리·정적인 샷은 8 px를 먼저 시도해 보세요.
+

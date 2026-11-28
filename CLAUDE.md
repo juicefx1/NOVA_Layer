@@ -146,7 +146,8 @@ QT_QPA_PLATFORM=offscreen python -m pytest -m "not real_model and not real_host"
   License records: `03_AI/08_BIREFNET_MATTING_LICENSE_RECORD.md`.
 - HR vs lite: HR fixes alpha under-estimation in motion blur and separates hair
   strands/gaps far better; ~5× slower (≈30 s/frame on 2 CPU cores, ~6 GB RAM).
-- Recommended settings: hair → Edge region ~48 px; with HR, Edge colour **on** (also
+- Recommended settings (revised 2026-11-29, keyed ground truth): 48 px edge region only for fast,
+  flying hair; 8 px (default) is more accurate on every other clip tested. Earlier: hair → ~48 px; with HR, Edge colour **on** (also
   for blue/green screen); with lite on screens or heavy motion blur, Edge colour off.
   These are the Matte Edge Settings presets in `app/alpha_presets.py` (keep the two in
   sync when the evidence changes).
@@ -231,8 +232,8 @@ QT_QPA_PLATFORM=offscreen python -m pytest -m "not real_model and not real_host"
 - Recipe field `matting_input_resample` (bilinear default | bicubic, Schema 1.8): crop → model resize
   for BiRefNet (ONNX and ComfyUI parity). Bicubic: lower edge MAE on 6/7 keyed clips, +2–5% flicker
   on screens. `app/shot_analysis.py` (rules `shot_rules_v1`) measures screen/edge detail/motion and
-  recommends preset + input resize with evidence; UI "Analyze shot" in Matte Edge Settings, artist
-  applies. Thresholds set in-sample on 9 clips; keyed benchmarks: `tools/build_keyed_benchmark.py`.
+  recommends edge region / smoothing / edge colour / input resize per setting (`shot_rules_v2`)
+  with evidence; UI "Analyze shot" in Matte Edge Settings, artist applies. Thresholds set in-sample on 9 clips; keyed benchmarks: `tools/build_keyed_benchmark.py`.
   Relighting passes: MoGe-3 normals good on upper-body shots, fail on the close-up composite
   (research archive 2026-11-28_relighting_survey).
   Next: SAM 3.1 vs SAM 2.1 on the same clips; `SAM3_Detect` first-frame selection.
