@@ -35,3 +35,12 @@ long_hair 0.059 (SAM 마스크 기준 별도 계산 0.067), 그 외 실제 클�
 - Motion 프리셋: 48 → 8 px (+ 평활 standard 유지). 새 프리셋 `flying_hair`: 48 px + 평활 standard (+ HR이면 edge colour).
 - Screen 48 px, Hair 8 px 유지. 기존 레시피는 바뀌지 않음. 벤치마크 도구 `--preset`에 flying_hair 추가.
 
+
+## Addendum: real-motion candidate rejected (yukjo RGBA)
+
+- Candidate: `04_Assets/yukjo_composite/LIE_112_046_0020_foreground_RGBA_ProRes4444.mov`
+  (1280x720, yuva444p12le, 209 frames).
+- Contact sheet check: the alpha comes from an AI-generated composite, not a key or roto. The subject
+  is a car (rigid) with a person behind the glass; blurred passers-by in front are also in the alpha.
+- Decision: not usable as ground truth (no hair, no non-rigid silhouette, alpha not trustworthy).
+  A real positive case for "deformation" still needs a final matte from a past show (roto or key).
