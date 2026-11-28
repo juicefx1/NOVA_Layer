@@ -3100,9 +3100,15 @@ class WorkspaceWindow(QMainWindow):
         dialog = AlphaEdgeSettingsDialog(self.controller.alpha_extraction_recipe, self)
         if not dialog.exec():
             return
+        runtime = dialog.selected_runtime()
+        if runtime is not None and not self.controller.set_matting_runtime(runtime):
+            return
         if self.controller.set_alpha_extraction_recipe(dialog.selected_recipe()):
+            available, message = self.controller.background_removal_provider_available()
+            self.alpha_extraction_mode.setToolTip(message)
             self.statusBar().showMessage(
                 "Matte edge settings saved. Preview the frame before processing the clip."
+                if available else message
             )
 
     def _request_background_removal_preview(self) -> None:

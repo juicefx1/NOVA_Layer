@@ -108,6 +108,13 @@ ComfyUI 코어는 1024 고정입니다. 1024에서는 짧은 머리가 약 20% �
 프레임당 약 4초(기본 18–19초). 노드가 없는데 1280을 요청하면 NOVA는 다른 크기로 바꾸지 않고 오류를 냅니다.
 크기를 지정하지 않으면 1024(코어 노드만 사용).
 
+### 앱에서 켜기 (2026-11-29)
+**Matte Edge Settings → Inference (this computer)** 에서 `ComfyUI fast (same result, needs ComfyUI running)`를
+고르고 **Check**로 준비 상태를 확인한 뒤 Save. 이 선택은 프로젝트가 아니라 이 컴퓨터에 저장되며
+(`~/.nova_layer/settings.json`), 아래 parity 프로필 환경변수를 앱 안에서 설정합니다. NOVA를 켜기 전에
+`NOVA_BIREFNET_RUNTIME` 등을 직접 지정했다면 그 값이 우선하고, 이 항목은 잠깁니다.
+ComfyUI가 꺼져 있으면 미리보기·렌더가 ONNX로 몰래 바뀌지 않고 오류를 냅니다.
+
 ### 기본값과 같은 결과가 필요할 때: parity 프로필 (권장)
 ComfyUI는 이미지 크기 변환을 NOVA와 다르게(bicubic) 해서 그린스크린에서 깜빡임이 5–8% 늘어납니다.
 아래 설정이면 NOVA가 크기 변환을 직접 하고 마스크를 16비트로 받아, 기본 ONNX와 사실상 같은 결과를 냅니다.

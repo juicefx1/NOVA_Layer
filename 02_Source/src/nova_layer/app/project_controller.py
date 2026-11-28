@@ -102,6 +102,12 @@ from nova_layer.app.false_color import (
 from nova_layer.app.frame_cache_stats import FrameCacheStats
 from nova_layer.app.frame_decode_service import FrameDecodeService
 from nova_layer.app.histogram_analysis import FrameHistogram, get_frame_histogram_for_decoder
+from nova_layer.app.inference_runtime import (
+    MATTING_RUNTIME_CHOICES,
+    MattingRuntimeChoice,
+    apply_matting_runtime,
+    save_matting_runtime,
+)
 from nova_layer.app.job_service import (
     DEFAULT_SHUTDOWN_TIMEOUT_MS,
     JobResult,
@@ -3693,6 +3699,21 @@ class ProjectController(QObject):
             self.error_occurred.emit(str(exc))
             return False
         self.shot_changed.emit(shot)
+        return True
+
+    def set_matting_runtime(self, choice: MattingRuntimeChoice) -> bool:
+        """Switch where BiRefNet inference runs on this computer (saved, not in the project)."""
+        if choice not in MATTING_RUNTIME_CHOICES:
+            raise ValueError(f"unknown matting runtime {choice!r}")
+        if self._jobs.is_running:
+            self.error_occurred.emit("Wait for processing to finish before changing inference.")
+            return False
+        apply_matting_runtime(choice)
+        try:
+            save_matting_runtime(choice)
+        except OSError as exc:
+            self.error_occurred.emit(f"Inference setting applied but not saved: {exc}")
+        self._release_alpha_engine()  # the next preview/render builds a backend for it
         return True
 
     def set_alpha_extraction_recipe(self, recipe: AlphaExtractionRecipe) -> bool:

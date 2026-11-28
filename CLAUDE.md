@@ -225,6 +225,9 @@ QT_QPA_PLATFORM=offscreen python -m pytest -m "not real_model and not real_host"
   on the Mac 4.8–5.5 s/f vs ONNX 19.4–19.8 (same output as the relay measurement).
   Side finding: bicubic/logit upsampling lowers short-hair MAE 7% but raises flicker — test as an
   ONNX-path option later.
+  UI: Matte Edge Settings → "Inference (this computer)" (onnx | comfyui_fast) sets the parity env in
+  the app; per-computer, saved in `~/.nova_layer/settings.json` (`app/inference_runtime.py`), applied
+  at startup unless NOVA_BIREFNET_RUNTIME is already set. Not in the project schema.
   Relighting passes: MoGe-3 normals good on upper-body shots, fail on the close-up composite
   (research archive 2026-11-28_relighting_survey).
   Next: SAM 3.1 vs SAM 2.1 on the same clips; `SAM3_Detect` first-frame selection.

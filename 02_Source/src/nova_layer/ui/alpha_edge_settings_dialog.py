@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import os
+from collections.abc import Callable
+
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -10,13 +13,22 @@ from PySide6.QtWidgets import (
     QDialogButtonBox,
     QDoubleSpinBox,
     QFormLayout,
+    QHBoxLayout,
     QLabel,
+    QPushButton,
     QSpinBox,
     QVBoxLayout,
     QWidget,
 )
 
 from nova_layer.app.alpha_presets import PRESETS, apply_alpha_preset, hr_matting_model_installed
+from nova_layer.app.inference_runtime import (
+    COMFYUI_FAST_ENV,
+    LABELS,
+    MATTING_RUNTIME_CHOICES,
+    MattingRuntimeChoice,
+    current_matting_runtime,
+)
 from nova_layer.domain.models import AlphaExtractionRecipe
 from nova_layer.research.licensing import RESEARCH_MODELS, research_models_enabled
 
@@ -28,6 +40,7 @@ class AlphaEdgeSettingsDialog(QDialog):
         parent: QWidget | None = None,
         *,
         hr_model: bool | None = None,
+        runtime_probe: Callable[[dict[str, str]], tuple[str, str]] | None = None,
     ) -> None:
         super().__init__(parent)
         self._hr_model = hr_matting_model_installed() if hr_model is None else hr_model
@@ -142,6 +155,7 @@ class AlphaEdgeSettingsDialog(QDialog):
         self.estimate_foreground.toggled.connect(self._mark_custom)
         self.temporal_smoothing.currentIndexChanged.connect(self._mark_custom)
         form.insertRow(0, "Preset", self.preset)
+        self._add_runtime_rows(form, runtime_probe)
         layout.addLayout(form)
 
         buttons = QDialogButtonBox(
@@ -150,6 +164,61 @@ class AlphaEdgeSettingsDialog(QDialog):
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
+
+    def _add_runtime_rows(
+        self, form: QFormLayout, probe: Callable[[dict[str, str]], tuple[str, str]] | None
+    ) -> None:
+        """Per-computer inference choice for BiRefNet (saved outside the project)."""
+        self._probe = probe or _probe_comfyui
+        current = current_matting_runtime()
+        self._initial_runtime = current
+        self.runtime = QComboBox()
+        self.runtime.setObjectName("mattingRuntime")
+        for choice in MATTING_RUNTIME_CHOICES:
+            self.runtime.addItem(LABELS[choice], choice)
+        self.runtime.setToolTip(
+            "Where BiRefNet runs on this computer. ComfyUI fast uses a running ComfyUI "
+            "(Apple GPU) with NOVA's helper nodes and gives the same matte as This computer, "
+            "about 4x faster. Saved for this computer, not in the project; renders record it."
+        )
+        self.runtime_status = QLabel()
+        self.runtime_status.setObjectName("mattingRuntimeStatus")
+        self.runtime_status.setWordWrap(True)
+        self.runtime_check = QPushButton("Check")
+        self.runtime_check.setObjectName("mattingRuntimeCheck")
+        self.runtime_check.clicked.connect(self._check_runtime)
+        if current == "comfyui_custom":
+            self.runtime.setEnabled(False)
+            self.runtime_status.setText(
+                "Set by NOVA_COMFYUI_* environment variables; unset them to choose here."
+            )
+        else:
+            self.runtime.setCurrentIndex(self.runtime.findData(current))
+        self.runtime.currentIndexChanged.connect(lambda _i: self.runtime_status.clear())
+        row = QHBoxLayout()
+        row.addWidget(self.runtime, 1)
+        row.addWidget(self.runtime_check)
+        form.addRow("Inference (this computer)", row)
+        form.addRow("", self.runtime_status)
+
+    def selected_runtime(self) -> MattingRuntimeChoice | None:
+        """The changed inference choice, or None when unchanged or set by the environment."""
+        if not self.runtime.isEnabled():
+            return None
+        choice = str(self.runtime.currentData())
+        if choice == self._initial_runtime or choice not in MATTING_RUNTIME_CHOICES:
+            return None
+        return "comfyui_fast" if choice == "comfyui_fast" else "onnx"
+
+    def _check_runtime(self) -> None:
+        if str(self.runtime.currentData()) != "comfyui_fast":
+            self.runtime_status.setText("Runs inside NOVA; nothing to check.")
+            return
+        environ = dict(os.environ)
+        environ.update(COMFYUI_FAST_ENV)
+        status, message = self._probe(environ)
+        prefix = "Ready: " if status == "available" else "Not ready: "
+        self.runtime_status.setText(prefix + message)
 
     def selected_recipe(self) -> AlphaExtractionRecipe:
         values = self._original.model_dump()
@@ -196,3 +265,9 @@ class AlphaEdgeSettingsDialog(QDialog):
 
     def _mark_strength_changed(self, _value: float) -> None:
         self._strength_changed = True
+
+
+def _probe_comfyui(environ: dict[str, str]) -> tuple[str, str]:
+    from nova_layer.object_workflow.adapters.comfyui_birefnet import probe_comfyui_birefnet
+
+    return probe_comfyui_birefnet(environ=environ)

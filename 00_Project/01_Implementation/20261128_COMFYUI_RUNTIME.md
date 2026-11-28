@@ -167,3 +167,9 @@ ComfyUI는 입력을 ImageNet 정규화하지 않음 → `tools/convert_birefnet
   bilinear로 되돌리면: 깜빡임 0.0167/0.0134(ONNX 0.0166/0.0133), 머리카락 0.0407/0.0957(0.0406/0.0953).
 - 옵션 `NOVA_COMFYUI_MASK_BITS=16`, `NOVA_COMFYUI_BIREFNET_RESAMPLE=nova`. 메타데이터 `resample`, `alpha_bit_depth`.
 - 종단 확인(실제 NOVA 백엔드): 중계와 픽셀 차이 ≤1 코드값, 깜빡임 0.0167/0.0134, 4.8/5.5 s/frame (ONNX 19.4/19.8).
+
+### 앱 스위치 (2026-11-29)
+- Matte Edge Settings에 "Inference (this computer)": This computer (ONNX) / ComfyUI fast(parity 프로필) + Check(서버·노드·모델 확인).
+- 컴퓨터별 설정(`~/.nova_layer/settings.json`, `app/inference_runtime.py`), 시작 시 적용; 환경변수가 이미 있으면 우선하고 UI는 잠김.
+- 프로젝트 스키마 변경 없음(결과가 같으므로 레시피가 아님). 렌더 진단에 실제 런타임 기록.
+- 테스트: `tests/test_inference_runtime.py`(4), 대화상자·컨트롤러 3개.

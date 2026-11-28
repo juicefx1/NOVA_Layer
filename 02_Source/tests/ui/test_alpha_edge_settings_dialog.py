@@ -195,3 +195,55 @@ def test_existing_research_prior_is_kept_without_opt_in(qtbot, monkeypatch) -> N
     dialog = AlphaEdgeSettingsDialog(recipe, hr_model=True)
     qtbot.addWidget(dialog)
     assert dialog.selected_recipe().research_prior == "zim"
+
+
+def test_dialog_inference_choice_and_check(qtbot, monkeypatch):
+    for key in ("NOVA_BIREFNET_RUNTIME", "NOVA_COMFYUI_BIREFNET_SIZE",
+                "NOVA_COMFYUI_MASK_BITS", "NOVA_COMFYUI_BIREFNET_RESAMPLE"):
+        monkeypatch.delenv(key, raising=False)
+    seen: list[dict[str, str]] = []
+
+    def probe(environ):
+        seen.append(environ)
+        return "available", "BiRefNet via ComfyUI ready (m on mps)"
+
+    dialog = AlphaEdgeSettingsDialog(
+        AlphaExtractionRecipe(mode="birefnet_onnx"), runtime_probe=probe
+    )
+    qtbot.addWidget(dialog)
+    assert dialog.runtime.currentData() == "onnx"
+    assert dialog.selected_runtime() is None  # unchanged
+    dialog.runtime.setCurrentIndex(dialog.runtime.findData("comfyui_fast"))
+    dialog.runtime_check.click()
+    assert seen and seen[0]["NOVA_COMFYUI_BIREFNET_RESAMPLE"] == "nova"
+    assert dialog.runtime_status.text().startswith("Ready: ")
+    assert dialog.selected_runtime() == "comfyui_fast"
+
+
+def test_dialog_inference_locked_when_set_by_environment(qtbot, monkeypatch):
+    monkeypatch.setenv("NOVA_BIREFNET_RUNTIME", "comfyui")
+    monkeypatch.setenv("NOVA_COMFYUI_BIREFNET_SIZE", "1024")
+    dialog = AlphaEdgeSettingsDialog(AlphaExtractionRecipe(mode="birefnet_onnx"))
+    qtbot.addWidget(dialog)
+    assert not dialog.runtime.isEnabled()
+    assert dialog.selected_runtime() is None
+    assert "environment" in dialog.runtime_status.text()
+
+
+def test_controller_switches_and_saves_runtime(qtbot, monkeypatch, tmp_path):
+    import os
+
+    from nova_layer.app import inference_runtime
+    from nova_layer.app.project_controller import ProjectController
+
+    for key in inference_runtime.COMFYUI_FAST_ENV:
+        monkeypatch.delenv(key, raising=False)
+    settings = tmp_path / "settings.json"
+    monkeypatch.setattr(inference_runtime, "settings_path", lambda: settings)
+    controller = ProjectController()
+    assert controller.set_matting_runtime("comfyui_fast")
+    assert os.environ["NOVA_BIREFNET_RUNTIME"] == "comfyui"
+    assert inference_runtime.saved_matting_runtime(settings) == "comfyui_fast"
+    assert controller.set_matting_runtime("onnx")
+    assert "NOVA_BIREFNET_RUNTIME" not in os.environ
+    assert inference_runtime.saved_matting_runtime(settings) == "onnx"
