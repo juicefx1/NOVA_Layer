@@ -11,7 +11,7 @@ def test_presets_keep_mode_and_set_edge_settings() -> None:
     base = AlphaExtractionRecipe(mode="birefnet_onnx", matting_refinement_strength=0.4)
     hair = apply_alpha_preset(base, "hair", hr_model=False)
     assert hair.mode == "birefnet_onnx"
-    assert hair.matting_unknown_radius == 48
+    assert hair.matting_unknown_radius == 8  # narrow since the 2026-11-29 preset validation
     assert hair.matting_refinement_strength == 1.0
     assert hair.foreground_color == "estimated"
     assert hair.temporal_smoothing == "off"
@@ -21,8 +21,11 @@ def test_presets_keep_mode_and_set_edge_settings() -> None:
 def test_screen_and_motion_edge_colour_depend_on_model(hr_model: bool, expected: str) -> None:
     base = AlphaExtractionRecipe(mode="birefnet_onnx")
     assert apply_alpha_preset(base, "screen", hr_model=hr_model).foreground_color == expected
+    screen = apply_alpha_preset(base, "screen", hr_model=hr_model)
+    assert screen.matting_unknown_radius == 48
     motion = apply_alpha_preset(base, "motion", hr_model=hr_model)
     assert motion.foreground_color == expected
+    assert motion.matting_unknown_radius == 48
     assert motion.temporal_smoothing == "standard"
 
 

@@ -113,7 +113,7 @@ ViTMatte처럼 입력 크기가 고정된 모델은 이전에 프레임 전체�
 
 | 프리셋 | Edge region | Edge colour | Temporal smoothing |
 |---|---|---|---|
-| Hair / natural background | 48px | 켬 | Off |
+| Hair / natural background | 8px (2026-11-29 변경, 이전 48px) | 켬 | Off |
 | Blue / green screen | 48px | HR 모델이면 켬, lite면 끔 | Off |
 | Fast motion / motion blur | 48px | HR 모델이면 켬, lite면 끔 | Standard |
 | Defaults | 8px | 끔 | Off |
@@ -202,7 +202,8 @@ cp 03_AI/models/birefnet/birefnet_hr_matting_1024.onnx ~/.nova_layer/models/matt
 - 렌더 기록 알고리즘: `birefnet_crop_matting_v3`, 모델 지문이 함께 저장된다.
 - 경계 영역 밖을 바로 0으로 자르지 않고, 같은 폭(Edge region 값)만큼 거리에 따라 서서히
   0으로 줄인다. 밴드보다 길게 뻗은 머리카락이 직선으로 잘리지 않는다.
-- **머리카락 샷 권장 설정:** Edge region 48px 안팎.
+- **머리카락 샷 권장 설정 (2026-11-29 개정):** 정적인 머리카락은 Edge region 8px(Hair 프리셋),
+  빠르게 날리는 긴 머리는 48px(Fast motion 프리셋). 정답 벤치마크에서 48px는 날리는 긴 머리에서만 유리했다.
   - 자연 배경(하늘·실내 등): Edge colour(가장자리 색 제거)를 켜면 경계 halo가 줄어든다.
   - **블루/그린스크린:** HR 모델이면 Edge colour를 **켠다**. HR은 알파가 정확해서 반투명
     머리카락의 스크린 색이 거의 0으로 빠진다(푸른 기운: 켬 +1~4, 끔 +13~17, 단순
@@ -286,5 +287,6 @@ nova-temporal-smooth --source 원본프레임폴더 --alpha 알파폴더 --outpu
 - 빠른 움직임: Edge region 48 px + Temporal smoothing Standard + Input resize Bilinear
 - 그 외: Edge region 8 px + 평활 Off + Bicubic (스크린이면 Bilinear, Edge colour 추정 켬)
 - 스크린 샷에서 경계가 시간적으로 흔들리면 48 px가 더 안정적이었습니다(정확도는 8 px가 높음).
-기존 프리셋은 그대로 두었습니다. "Hair" 프리셋을 쓰던 짧은 머리·정적인 샷은 8 px를 먼저 시도해 보세요.
+이 결과에 따라 **Hair 프리셋을 8 px로 바꿨습니다**(Screen·Fast motion은 48 px 유지). 이전 프로젝트의 레시피 값은
+그대로이며, 프리셋을 다시 고를 때만 새 값이 들어갑니다.
 
