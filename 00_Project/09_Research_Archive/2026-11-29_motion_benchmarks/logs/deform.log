@@ -1,0 +1,17 @@
+short_hair            masks       deformation 0.0059  max 0.0181
+short_hair            sam2_masks  deformation 0.0055  max 0.0098
+long_hair             masks       deformation 0.0749  max 0.1657
+long_hair             sam2_masks  deformation 0.0672  max 0.1754
+kb_102_013_man        masks       deformation 0.0029  max 0.0040
+kb_101_056_flyaway    masks       deformation 0.0055  max 0.0072
+kb_102_008_messy      masks       deformation 0.0106  max 0.0203
+kb_116_028_longback   masks       deformation 0.0017  max 0.0019
+kb_102_014_green      masks       deformation 0.0073  max 0.0121
+mb_flyaway_v0         masks       deformation 0.0078  max 0.0128
+mb_flyaway_v8         masks       deformation 0.0074  max 0.0125
+mb_flyaway_v24        masks       deformation 0.0080  max 0.0205
+mb_flyaway_v48        masks       deformation 0.0171  max 0.0521
+mb_man_v0             masks       deformation 0.0051  max 0.0062
+mb_man_v8             masks       deformation 0.0050  max 0.0060
+mb_man_v24            masks       deformation 0.0042  max 0.0054
+mb_man_v48            masks       deformation 0.0036  max 0.0047

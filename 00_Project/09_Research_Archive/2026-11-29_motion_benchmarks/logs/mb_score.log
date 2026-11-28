@@ -1,0 +1,40 @@
+== mb_flyaway_v0 (8 / 8+smooth / 48 / 48+smooth)
+/benchmarks/mb_flyaway_v0/preset_default  0.0825   9.41%  0.1333
+arks/mb_flyaway_v0/preset_default_smooth  0.0825   9.39%  0.1324
+benchmarks/mb_flyaway_v0/preset_motion48  0.1317  14.06%  0.1401
+rks/mb_flyaway_v0/preset_motion48_smooth  0.1316  14.03%  0.1389
+== mb_flyaway_v8 (8 / 8+smooth / 48 / 48+smooth)
+/benchmarks/mb_flyaway_v8/preset_default  0.0895  10.44%  0.2546
+arks/mb_flyaway_v8/preset_default_smooth  0.0895  10.43%  0.2542
+benchmarks/mb_flyaway_v8/preset_motion48  0.1563  17.35%  0.2350
+rks/mb_flyaway_v8/preset_motion48_smooth  0.1562  17.34%  0.2345
+== mb_flyaway_v24 (8 / 8+smooth / 48 / 48+smooth)
+benchmarks/mb_flyaway_v24/preset_default  0.0997  11.81%  0.2836
+rks/mb_flyaway_v24/preset_default_smooth  0.0997  11.80%  0.2835
+enchmarks/mb_flyaway_v24/preset_motion48  0.1912  20.75%  0.3580
+ks/mb_flyaway_v24/preset_motion48_smooth  0.1911  20.73%  0.3577
+== mb_flyaway_v48 (8 / 8+smooth / 48 / 48+smooth)
+benchmarks/mb_flyaway_v48/preset_default  0.1008  11.81%  0.2280
+rks/mb_flyaway_v48/preset_default_smooth  0.1007  11.81%  0.2279
+enchmarks/mb_flyaway_v48/preset_motion48  0.1972  21.96%  0.4018
+ks/mb_flyaway_v48/preset_motion48_smooth  0.1969  21.94%  0.4016
+== mb_man_v0 (8 / 8+smooth / 48 / 48+smooth)
+Test/benchmarks/mb_man_v0/preset_default  0.0606   6.95%  0.0746
+nchmarks/mb_man_v0/preset_default_smooth  0.0606   6.93%  0.0743
+est/benchmarks/mb_man_v0/preset_motion48  0.1222  12.23%  0.0811
+chmarks/mb_man_v0/preset_motion48_smooth  0.1221  12.21%  0.0807
+== mb_man_v8 (8 / 8+smooth / 48 / 48+smooth)
+Test/benchmarks/mb_man_v8/preset_default  0.0625   7.24%  0.1687
+nchmarks/mb_man_v8/preset_default_smooth  0.0624   7.22%  0.1684
+est/benchmarks/mb_man_v8/preset_motion48  0.1255  12.79%  0.1368
+chmarks/mb_man_v8/preset_motion48_smooth  0.1255  12.76%  0.1366
+== mb_man_v24 (8 / 8+smooth / 48 / 48+smooth)
+est/benchmarks/mb_man_v24/preset_default  0.0689   8.26%  0.2330
+chmarks/mb_man_v24/preset_default_smooth  0.0688   8.26%  0.2328
+st/benchmarks/mb_man_v24/preset_motion48  0.1368  14.41%  0.2244
+hmarks/mb_man_v24/preset_motion48_smooth  0.1367  14.40%  0.2243
+== mb_man_v48 (8 / 8+smooth / 48 / 48+smooth)
+est/benchmarks/mb_man_v48/preset_default  0.0784   8.65%  0.2204
+chmarks/mb_man_v48/preset_default_smooth  0.0782   8.64%  0.2202
+st/benchmarks/mb_man_v48/preset_motion48  0.1568  15.94%  0.3017
+hmarks/mb_man_v48/preset_motion48_smooth  0.1565  15.91%  0.3015

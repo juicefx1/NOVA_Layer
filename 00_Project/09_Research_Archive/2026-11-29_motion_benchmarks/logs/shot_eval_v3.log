@@ -1,0 +1,22 @@
+short_hair                   deform=0.009 screen=none  cov=0.01 detail=3.37 scale=1.19 shift=0.002 iou=0.990 -> 8px off        bicubic
+long_hair                    deform=0.059 screen=none  cov=0.02 detail=1.60 scale=1.12 shift=0.018 iou=0.936 -> 48px standard  bilinear
+kb_102_013_man (comp)        deform=0.003 screen=none  cov=0.34 detail=1.66 scale=1.15 shift=0.001 iou=0.996 -> 8px off        bicubic
+kb_102_013_man (plate)       deform=0.003 screen=blue  cov=0.85 detail=1.21 scale=1.15 shift=0.001 iou=0.996 -> 8px off        bilinear
+kb_101_056_flyaway (comp)    deform=0.005 screen=none  cov=0.00 detail=2.24 scale=1.02 shift=0.002 iou=0.993 -> 8px off        bicubic
+kb_101_056_flyaway (plate)   deform=0.005 screen=blue  cov=0.75 detail=1.32 scale=1.02 shift=0.002 iou=0.993 -> 8px off        bilinear
+kb_102_008_messy (comp)      deform=0.010 screen=none  cov=0.20 detail=1.73 scale=1.18 shift=0.003 iou=0.991 -> 8px off        bicubic
+kb_102_008_messy (plate)     deform=0.010 screen=blue  cov=0.40 detail=0.75 scale=1.18 shift=0.003 iou=0.991 -> 8px off        bilinear
+kb_116_028_longback (comp)   deform=0.002 screen=none  cov=0.06 detail=1.03 scale=1.17 shift=0.000 iou=0.998 -> 8px off        bicubic
+kb_116_028_longback (plate)  deform=0.002 screen=blue  cov=0.50 detail=0.73 scale=1.17 shift=0.000 iou=0.998 -> 8px off        bilinear
+kb_102_014_green (comp)      deform=0.006 screen=none  cov=0.33 detail=2.38 scale=1.15 shift=0.001 iou=0.995 -> 8px off        bicubic
+kb_102_014_green (plate)     deform=0.006 screen=green cov=0.61 detail=1.04 scale=1.15 shift=0.001 iou=0.995 -> 8px off        bilinear
+fighter (green)              deform=0.084 screen=green cov=1.00 detail=6.84 scale=2.17 shift=0.021 iou=0.875 -> 48px standard  bilinear
+presenter (green)            deform=0.012 screen=green cov=1.00 detail=5.42 scale=1.19 shift=0.003 iou=0.987 -> 8px off        bilinear
+mb_flyaway_v0                deform=0.011 shift=0.002 -> 8px off bicubic
+mb_flyaway_v8                deform=0.011 shift=0.012 -> 8px off bicubic
+mb_flyaway_v24               deform=0.015 shift=0.030 -> 8px off bicubic
+mb_flyaway_v48               deform=0.026 shift=0.058 -> 8px standard bilinear
+mb_man_v0                    deform=0.027 shift=0.001 -> 8px off bicubic
+mb_man_v8                    deform=0.025 shift=0.013 -> 8px off bicubic
+mb_man_v24                   deform=0.021 shift=0.036 -> 8px off bicubic
+mb_man_v48                   deform=0.014 shift=0.070 -> 8px standard bilinear

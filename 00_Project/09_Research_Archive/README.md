@@ -38,3 +38,4 @@ decision, reproduction) plus raw logs and small artefacts.
 | 2026-11-29 | [04_Assets로 정답 벤치마크 5개 추가](2026-11-29_keyed_benchmarks_from_assets/ENTRY.md) | 키+재합성 도구; bicubic 입력이 7개 중 6개에서 MAE 소폭 개선; spill 영역은 정답 신뢰 낮음 |
 | 2026-11-29 | [샷 분석 + 설정 추천 v1](2026-11-29_shot_analysis_v1/ENTRY.md) | 레시피 Input resize(Schema 1.8) + Analyze shot; 입력 리사이즈 추천이 9개 클립 측정과 일치(in-sample) |
 | 2026-11-29 | [프리셋 검증 → shot_rules_v2](2026-11-29_preset_validation/ENTRY.md) | 48 px 영역은 빠른 긴 머리에만 유리; v2 규칙이 클립별 최선과 거의 같음(0.0559 vs 0.0558), hair 프리셋 대비 −24% (in-sample) |
+| 2026-11-29 | [빠른 움직임 합성 정답 → shot_rules_v3](2026-11-29_motion_benchmarks/ENTRY.md) | 강체 이동+블러는 모든 속도에서 8 px가 약 절반 오차; 넓은 경계는 모양 변화(날리는 머리)에만 — 15개 정답 테스트 모두 맞춤(in-sample) |

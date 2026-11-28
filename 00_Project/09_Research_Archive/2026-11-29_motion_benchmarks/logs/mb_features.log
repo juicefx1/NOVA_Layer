@@ -1,0 +1,8 @@
+mb_flyaway_v0    shift=0.0028 iou=0.985 -> 8px
+mb_flyaway_v8    shift=0.0241 iou=0.925 -> 8px
+mb_flyaway_v24   shift=0.0667 iou=0.832 -> 48px
+mb_flyaway_v48   shift=0.1268 iou=0.719 -> 48px
+mb_man_v0        shift=0.0022 iou=0.971 -> 8px
+mb_man_v8        shift=0.0275 iou=0.908 -> 8px
+mb_man_v24       shift=0.0782 iou=0.801 -> 48px
+mb_man_v48       shift=0.1541 iou=0.671 -> 48px

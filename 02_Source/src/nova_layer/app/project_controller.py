@@ -3704,9 +3704,9 @@ class ProjectController(QObject):
 
     def shot_analysis_samples(
         self, max_pairs: int = 3
-    ) -> list[tuple[NDArray[np.uint8], NDArray[np.bool_]]]:
-        """(frame RGB, subject mask) pairs of consecutive confirmed frames, spread over the
-        shot, for ``app.shot_analysis`` (consecutive pairs let it measure motion)."""
+    ) -> list[tuple[int, NDArray[np.uint8], NDArray[np.bool_]]]:
+        """(frame number, RGB, subject mask) for pairs of consecutive confirmed frames spread
+        over the shot, for ``app.shot_analysis`` (pairs let it measure motion and shape)."""
         shot = self.active_shot
         if shot is None or self._package_path is None or shot.media.source_path is None:
             return []
@@ -3720,7 +3720,7 @@ class ProjectController(QObject):
             if start + 1 < len(numbers) and numbers[start + 1] == numbers[start] + 1:
                 chosen.append(numbers[start + 1])
         media_path = Path(shot.media.source_path)
-        samples: list[tuple[NDArray[np.uint8], NDArray[np.bool_]]] = []
+        samples: list[tuple[int, NDArray[np.uint8], NDArray[np.bool_]]] = []
         for number in chosen:
             reference = self.confirmed_mask_reference_for_frame(number)
             if reference is None:
@@ -3730,7 +3730,7 @@ class ProjectController(QObject):
             )
             mask = self._mask_store.load(self._package_path, reference)
             if frame.shape[:2] == mask.shape[:2]:
-                samples.append((np.ascontiguousarray(frame[..., :3]), mask > 127))
+                samples.append((number, np.ascontiguousarray(frame[..., :3]), mask > 127))
         return samples
 
     def analyze_shot_for_matting(self) -> ShotReport:
@@ -3738,7 +3738,10 @@ class ProjectController(QObject):
         samples = self.shot_analysis_samples()
         if not samples:
             raise ValueError("Accept or propagate a subject mask first: analysis needs one.")
-        return recommend(analyze_shot(samples))
+        return recommend(analyze_shot(
+            [(rgb, mask) for _, rgb, mask in samples],
+            frame_numbers=[number for number, _, _ in samples],
+        ))
 
     def set_matting_runtime(self, choice: MattingRuntimeChoice) -> bool:
         """Switch where BiRefNet inference runs on this computer (saved, not in the project)."""

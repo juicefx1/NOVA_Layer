@@ -77,17 +77,35 @@ def test_steady_subject_on_natural_background_gets_narrow_region_and_bicubic():
     assert "fine edge detail" in report.scene
 
 
-def test_fast_motion_gets_wide_region_smoothing_and_bilinear():
+def test_fast_rigid_motion_keeps_narrow_region_with_smoothing():
     first, second = _disc(160, 180), _disc(260, 180)
     background = _natural()
     features = analyze_shot([
         (_frame(background, first), first), (_frame(background, second), second),
     ])
     assert features.motion_iou < 0.85
+    assert features.deformation < 0.01  # same shape, only moved
+    report = recommend(features)
+    assert report.recommendation("edge_region").value == "8"
+    assert "rigid motion" in report.recommendation("edge_region").reason
+    assert report.recommendation("temporal_smoothing").value == "standard"
+    assert report.recommendation("matting_input_resample").value == "bilinear"
+
+
+def test_shape_change_gets_wide_region():
+    yy, xx = np.mgrid[0:H, 0:W]
+    round_mask = _disc(240, 180)
+    stretched = ((xx - 240) / 120.0) ** 2 + ((yy - 180) / 60.0) ** 2 <= 1.0
+    background = _natural()
+    features = analyze_shot([
+        (_frame(background, round_mask), round_mask),
+        (_frame(background, stretched), stretched),
+    ])
+    assert features.deformation > 0.035
     report = recommend(features)
     assert report.recommendation("edge_region").value == "48"
     assert report.recommendation("temporal_smoothing").value == "standard"
-    assert report.recommendation("matting_input_resample").value == "bilinear"
+    assert any("shape changes" in item for item in report.scene)
 
 
 def test_inference_recommendation_only_when_known():
@@ -123,3 +141,15 @@ def test_analysis_needs_a_mask():
     empty = np.zeros((H, W), bool)
     with pytest.raises(ValueError):
         analyze_shot([(_natural(), empty)])
+
+
+def test_motion_is_measured_only_between_consecutive_frames():
+    first, later = _disc(160, 180), _disc(260, 180)
+    background = _natural()
+    samples = [(_frame(background, first), first), (_frame(background, later), later)]
+    gap = analyze_shot(samples, frame_numbers=[10, 20])
+    assert gap.motion_shift == 0.0 and gap.deformation == 0.0 and gap.motion_iou == 1.0
+    neighbours = analyze_shot(samples, frame_numbers=[10, 11])
+    assert neighbours.motion_iou < 0.85
+    with pytest.raises(ValueError):
+        analyze_shot(samples, frame_numbers=[10])

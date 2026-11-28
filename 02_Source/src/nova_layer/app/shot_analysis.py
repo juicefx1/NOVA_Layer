@@ -13,8 +13,10 @@ Evidence (00_Project/09_Research_Archive/):
   2-5% reference-free flicker on screen clips.
 - 2026-11-26 green-screen trial: edge colour estimation removes screen colour (HR model).
 - 2026-11-28/29 ComfyUI parity: same matte as ONNX, about 4x faster on Apple GPU.
-v1 recommended whole presets; v2 (``RULES_VERSION``) recommends settings after the preset
-check showed the presets' 48 px region is wrong for most shots. Thresholds come from 9 clips.
+v1 recommended whole presets; v2 recommends settings after the preset check showed the
+presets' 48 px region is wrong for most shots; v3 (``RULES_VERSION``) ties the wide region to
+shape change instead of movement, after synthetic fast-motion benchmarks
+(2026-11-29_motion_benchmarks). Thresholds come from 9 real and 8 synthetic clips.
 """
 
 from __future__ import annotations
@@ -28,7 +30,7 @@ from numpy.typing import NDArray
 
 from nova_layer.domain.models import AlphaExtractionRecipe
 
-RULES_VERSION = "shot_rules_v2"
+RULES_VERSION = "shot_rules_v3"
 MODEL_INPUT_SIZE = 1280  # BiRefNet HR-2K default inference size
 
 # Rule thresholds (first estimates, see module docstring).
@@ -38,6 +40,10 @@ SCREEN_COVERAGE_MIN = 0.38
 SCREEN_BORDERLINE = (0.30, 0.45)
 FAST_MOTION_SHIFT = 0.04  # centroid shift per frame, as a share of the subject's size
 FAST_MOTION_IOU = 0.85  # mask overlap between consecutive samples
+# Shape change between consecutive masks after aligning their centres (1 - IoU). Measured:
+# flying long hair 0.067-0.075; every other clip, including rigid motion at 48 px/frame,
+# <= 0.017. Only shape change (not movement) made the wide edge region pay off.
+DEFORMATION_MIN = 0.035
 FINE_DETAIL_MIN = 1.6  # edge-band high-frequency energy relative to the whole frame (info)
 NARROW_EDGE_REGION = 8  # NOVA default edge region (px)
 WIDE_EDGE_REGION = 48  # hair/screen/motion presets
@@ -57,6 +63,7 @@ class ShotFeatures:
     motion_shift: float  # mean centroid shift per frame / subject size (0 for one frame)
     motion_iou: float  # mean IoU of consecutive masks (1 for one frame)
     frames: int
+    deformation: float = 0.0  # mean 1 - IoU of consecutive masks after centring (0 for one)
 
 
 @dataclass(frozen=True, slots=True)
@@ -136,18 +143,31 @@ def _crop_scale(mask: NDArray[np.bool_]) -> float:
 
 def analyze_shot(
     samples: Sequence[tuple[NDArray[np.uint8], NDArray[np.bool_]]],
+    frame_numbers: Sequence[int] | None = None,
 ) -> ShotFeatures:
-    """Measure a shot from (RGB frame, subject mask) samples in frame order."""
+    """Measure a shot from (RGB frame, subject mask) samples in frame order.
+
+    Motion and shape change are measured only between samples whose ``frame_numbers``
+    differ by one (consecutive frames); without numbers every neighbour pair counts.
+    """
     if not samples:
         raise ValueError("analyze_shot needs at least one sample")
+    if frame_numbers is not None and len(frame_numbers) != len(samples):
+        raise ValueError("frame_numbers must match samples")
     screens: list[tuple[str, float]] = []
     details: list[float] = []
     scales: list[float] = []
     fractions: list[float] = []
     shifts: list[float] = []
     ious: list[float] = []
+    deformations: list[float] = []
     previous: NDArray[np.bool_] | None = None
-    for rgb, mask in samples:
+    previous_number: int | None = None
+    for index, (rgb, mask) in enumerate(samples):
+        number = None if frame_numbers is None else int(frame_numbers[index])
+        consecutive = number is None or (
+            previous_number is not None and number == previous_number + 1
+        )
         if rgb.shape[:2] != mask.shape:
             raise ValueError("frame and mask sizes differ")
         mask = mask.astype(bool)
@@ -157,7 +177,7 @@ def analyze_shot(
         details.append(_edge_detail(rgb, mask))
         scales.append(_crop_scale(mask))
         fractions.append(float(mask.mean()))
-        if previous is not None:
+        if previous is not None and consecutive:
             union = int((mask | previous).sum())
             ious.append(float((mask & previous).sum() / union) if union else 1.0)
             ys, xs = np.nonzero(mask)
@@ -165,7 +185,13 @@ def analyze_shot(
             size = float(np.sqrt(mask.sum()))
             shift = float(np.hypot(ys.mean() - pys.mean(), xs.mean() - pxs.mean()))
             shifts.append(shift / max(size, 1.0))
+            dy = int(round(ys.mean() - pys.mean()))
+            dx = int(round(xs.mean() - pxs.mean()))
+            centred = np.roll(np.roll(previous, dy, axis=0), dx, axis=1)
+            union = int((mask | centred).sum())
+            deformations.append(1.0 - float((mask & centred).sum() / union) if union else 0.0)
         previous = mask
+        previous_number = number
     if not screens:
         raise ValueError("every sample mask is empty")
     coverage = {kind: [c for k, c in screens if k == kind] for kind in ("blue", "green")}
@@ -183,6 +209,7 @@ def analyze_shot(
         motion_shift=round(float(np.mean(shifts)), 4) if shifts else 0.0,
         motion_iou=round(float(np.mean(ious)), 4) if ious else 1.0,
         frames=len(screens),
+        deformation=round(float(np.mean(deformations)), 4) if deformations else 0.0,
     )
 
 
@@ -207,33 +234,41 @@ def recommend(
     if features.edge_detail >= FINE_DETAIL_MIN:
         scene.append("fine edge detail")
 
-    # Edge region: on keyed ground truth the 48 px region lowered edge error only for long,
-    # fast-moving hair; on every other clip (and 4 of 5 screen plates) 8 px was more
-    # accurate. 48 px was steadier over time on screen plates (dtSSD 4 of 5).
-    if fast:
+    # Edge region: on keyed ground truth the 48 px region lowered edge error only for long
+    # hair flying outside the mask (shape change). Rigid motion with blur at up to 48 px/frame
+    # and every steady clip were more accurate with 8 px (about half the error at speed).
+    deforming = features.deformation >= DEFORMATION_MIN
+    if deforming:
+        scene.append(f"shape changes between frames ({features.deformation:.0%})")
         recs.append(Recommendation(
             "edge_region", str(WIDE_EDGE_REGION),
-            "Fast motion (flying hair, blur) reaches past the mask: the wide region lowered "
-            "edge error on the fast long-hair clip (0.0957 vs 0.1024; with SAM masks 0.104 vs "
-            "0.139).",
-            "2026-11-29_preset_validation",
-        ))
-        recs.append(Recommendation(
-            "temporal_smoothing", "standard",
-            "Fast motion: smoothing along optical flow steadies the edge (dtSSD -1-2%).",
-            "2026-11-29_preset_validation",
+            "The silhouette changes shape between frames (flying hair or cloth reaching past "
+            "the mask): the wide region lowered edge error there (0.0957 vs 0.1024; with SAM "
+            "masks 0.104 vs 0.139).",
+            "2026-11-29_motion_benchmarks",
         ))
     else:
         extra = (
             " On screen plates the 48 px region was steadier over time; choose it if the edge "
             "flickers." if features.screen != "none" else ""
         )
+        motion_note = (
+            " Fast rigid motion with blur also matted better with 8 px (about half the error "
+            "at 24-48 px/frame)." if fast else ""
+        )
         recs.append(Recommendation(
             "edge_region", str(NARROW_EDGE_REGION),
-            "Steady subject: the narrow region gave lower edge error on 10 of 11 keyed "
-            "comparisons (e.g. short hair 0.0322 vs 0.0407)." + extra,
-            "2026-11-29_preset_validation",
+            "The silhouette keeps its shape: the narrow region gave lower edge error on every "
+            "such keyed test (e.g. short hair 0.0322 vs 0.0407)." + motion_note + extra,
+            "2026-11-29_motion_benchmarks",
         ))
+    if fast or deforming:
+        recs.append(Recommendation(
+            "temporal_smoothing", "standard",
+            "Moving subject: smoothing along optical flow is cheap and never hurt (dtSSD -0-2%).",
+            "2026-11-29_motion_benchmarks",
+        ))
+    else:
         recs.append(Recommendation(
             "temporal_smoothing", "off", "Steady subject: no smoothing needed.",
             "2026-11-29_preset_validation",
@@ -245,10 +280,10 @@ def recommend(
             "2026-11-26 green-screen trial (20261126_GREENSCREEN_TEST_AND_HAIR_RESEARCH.md)",
         ))
 
-    if features.screen != "none" or fast:
+    if features.screen != "none" or fast or deforming:
         recs.append(Recommendation(
             "matting_input_resample", "bilinear",
-            "Screen or fast motion: the sharper bicubic input added 2-5% flicker on screen "
+            "Screen or moving subject: the sharper bicubic input added 2-5% flicker on screen "
             "clips.",
             "2026-11-29_birefnet_resampling",
         ))

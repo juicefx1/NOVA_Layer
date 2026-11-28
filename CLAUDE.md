@@ -233,7 +233,9 @@ QT_QPA_PLATFORM=offscreen python -m pytest -m "not real_model and not real_host"
 - Recipe field `matting_input_resample` (bilinear default | bicubic, Schema 1.8): crop → model resize
   for BiRefNet (ONNX and ComfyUI parity). Bicubic: lower edge MAE on 6/7 keyed clips, +2–5% flicker
   on screens. `app/shot_analysis.py` (rules `shot_rules_v1`) measures screen/edge detail/motion and
-  recommends edge region / smoothing / edge colour / input resize per setting (`shot_rules_v2`)
+  recommends edge region / smoothing / edge colour / input resize per setting (`shot_rules_v3`:
+  48 px only on shape change between consecutive masks ≥ 0.035, not on movement; synthetic
+  motion benchmarks `tools/build_motion_benchmark.py` showed 8 px wins at all speeds)
   with evidence; UI "Analyze shot" in Matte Edge Settings, artist applies. Thresholds set in-sample on 9 clips; keyed benchmarks: `tools/build_keyed_benchmark.py`.
   Relighting passes: MoGe-3 normals good on upper-body shots, fail on the close-up composite
   (research archive 2026-11-28_relighting_survey).

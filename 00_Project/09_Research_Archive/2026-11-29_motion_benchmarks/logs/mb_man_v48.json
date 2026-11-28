@@ -1,0 +1,79 @@
+{
+  "source_plate": "LIE_102_013_0020_main1_v001_veloz_publish_plate_v001.mov",
+  "first": 60,
+  "count": 12,
+  "screen": "blue",
+  "box": [
+    800,
+    40,
+    1920,
+    1035
+  ],
+  "background": "LIE_102_040_0830_main1_v001_veloz_publish_plate_v001.mov",
+  "speed_px_per_frame": 48.0,
+  "shutter": 0.5,
+  "samples": 16,
+  "method": "keyed subject moved horizontally, blur = mean over shutter sub-samples",
+  "frames": [
+    {
+      "frame": 60,
+      "x_offset": -564.0,
+      "soft_pixels": 60485
+    },
+    {
+      "frame": 61,
+      "x_offset": -516.0,
+      "soft_pixels": 60481
+    },
+    {
+      "frame": 62,
+      "x_offset": -468.0,
+      "soft_pixels": 60726
+    },
+    {
+      "frame": 63,
+      "x_offset": -420.0,
+      "soft_pixels": 60612
+    },
+    {
+      "frame": 64,
+      "x_offset": -372.0,
+      "soft_pixels": 60528
+    },
+    {
+      "frame": 65,
+      "x_offset": -324.0,
+      "soft_pixels": 60604
+    },
+    {
+      "frame": 66,
+      "x_offset": -276.0,
+      "soft_pixels": 60604
+    },
+    {
+      "frame": 67,
+      "x_offset": -228.0,
+      "soft_pixels": 60578
+    },
+    {
+      "frame": 68,
+      "x_offset": -180.0,
+      "soft_pixels": 60732
+    },
+    {
+      "frame": 69,
+      "x_offset": -132.0,
+      "soft_pixels": 60757
+    },
+    {
+      "frame": 70,
+      "x_offset": -84.0,
+      "soft_pixels": 60746
+    },
+    {
+      "frame": 71,
+      "x_offset": -36.0,
+      "soft_pixels": 60998
+    }
+  ]
+}
