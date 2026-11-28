@@ -1,0 +1,15 @@
+== kb_102_013_man
+/06_Test/benchmarks/kb_102_013_man/in_rs  0.0876   9.29%  0.0875
+/06_Test/benchmarks/kb_102_013_man/in_bc  0.0866   9.14%  0.0868
+== kb_101_056_flyaway
+Test/benchmarks/kb_101_056_flyaway/in_rs  0.0454   2.93%  0.0633
+Test/benchmarks/kb_101_056_flyaway/in_bc  0.0450   2.87%  0.0633
+== kb_102_008_messy
+6_Test/benchmarks/kb_102_008_messy/in_rs  0.0998   4.70%  0.1068
+6_Test/benchmarks/kb_102_008_messy/in_bc  0.0990   4.62%  0.1065
+== kb_116_028_longback
+est/benchmarks/kb_116_028_longback/in_rs  0.2194  23.93%  0.1678
+est/benchmarks/kb_116_028_longback/in_bc  0.2141  23.13%  0.1764
+== kb_102_014_green
+6_Test/benchmarks/kb_102_014_green/in_rs  0.1849  20.48%  0.0885
+6_Test/benchmarks/kb_102_014_green/in_bc  0.1847  20.44%  0.0884

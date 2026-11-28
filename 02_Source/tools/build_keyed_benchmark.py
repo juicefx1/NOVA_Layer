@@ -1,0 +1,257 @@
+"""Build a keyed ground-truth matting benchmark from a blue/green-screen plate.
+
+The plate is keyed (colour difference against a local clean plate) and recomposited over a
+busy non-screen plate with ``comp = I + (1 - a) * (BG - C)``: the foreground pixels are the
+plate's own, and the key alpha ``a`` is exact ground truth for the composite by construction.
+NOVA then mattes the composite and is scored against ``a``.
+
+Only edges that are backed by screen are valid: pixels whose background is a set piece (door,
+other actor) or burned-in slate text cannot be swapped, so ``valid/`` marks where scoring is
+meaningful. Other keyed objects near the subject are excluded from ``valid/`` too, because
+the subject mask (``masks/``, like a SAM mask) does not contain them.
+
+Output folder: frames/ (composite), keyer/ (ground-truth alpha), masks/ (subject mask),
+valid/ (scoring validity), benchmark.json (source, parameters, scene tags).
+Plates are internal production material: outputs stay in 06_Test (git-ignored).
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import subprocess
+import tempfile
+from pathlib import Path
+
+import cv2
+import numpy as np
+from numpy.typing import NDArray
+from PIL import Image
+
+FloatImage = NDArray[np.float32]
+POCKET_MIN_AREA = 1500
+
+
+def extract_frames(movie: Path, first: int, count: int, folder: Path) -> list[Path]:
+    """Decode ``count`` frames starting at 0-based index ``first`` to 8-bit RGB PNGs."""
+    folder.mkdir(parents=True, exist_ok=True)
+    subprocess.run(
+        [
+            "ffmpeg", "-v", "error", "-y", "-i", str(movie),
+            "-vf", f"select=between(n\\,{first}\\,{first + count - 1})",
+            "-vsync", "0", "-pix_fmt", "rgb24", "-start_number", str(first),
+            str(folder / "f_%05d.png"),
+        ],
+        check=True,
+    )
+    paths = [folder / f"f_{n:05d}.png" for n in range(first, first + count)]
+    missing = [p.name for p in paths if not p.exists()]
+    if missing:
+        raise SystemExit(f"ffmpeg did not produce {missing[:3]}…")
+    return paths
+
+
+def load_rgb(path: Path) -> FloatImage:
+    return np.asarray(Image.open(path).convert("RGB"), dtype=np.float32) / 255.0
+
+
+def screen_signal(image: FloatImage, screen: str) -> FloatImage:
+    """How screen-like each pixel is (0 or less for foreground colours)."""
+    r, g, b = image[..., 0], image[..., 1], image[..., 2]
+    if screen == "blue":
+        return b - r  # robust for teal-ish blue screens (G is high there too)
+    return g - np.maximum(r, b)
+
+
+def blur_mean(image: FloatImage, weight: FloatImage, sigma: float) -> tuple[FloatImage, FloatImage]:
+    w = cv2.GaussianBlur(weight, (0, 0), sigma)
+    channels = [
+        cv2.GaussianBlur(image[..., c] * weight, (0, 0), sigma) for c in range(image.shape[2])
+    ]
+    return np.stack(channels, -1) / np.maximum(w, 1e-4)[..., None], w
+
+
+def key_frame(
+    image: FloatImage,
+    screen: str,
+    box: tuple[int, int, int, int],
+    rows: tuple[int, int],
+    previous_mask: NDArray[np.bool_] | None,
+) -> dict[str, NDArray]:
+    height, width = image.shape[:2]
+    # Film grain on flat (log) plates is large next to the screen/foreground contrast, so the
+    # key is pulled from a lightly denoised signal and clipped at measured noise levels.
+    signal = cv2.GaussianBlur(screen_signal(image, screen), (0, 0), 1.0)
+    usable = np.zeros((height, width), bool)
+    usable[rows[0]:rows[1]] = True
+
+    # Pass 1: global screen level from clearly screen-coloured pixels.
+    strong = usable & (signal > np.percentile(signal[usable], 75))
+    level = float(np.median(signal[strong])) if strong.any() else 0.1
+    background = usable & (signal > 0.6 * level)
+    clean, weight = blur_mean(image, background.astype(np.float32), 30.0)
+
+    def raw(clean_plate: FloatImage) -> FloatImage:
+        clean_signal = np.maximum(screen_signal(clean_plate, screen), 0.02)
+        return (1.0 - np.clip(signal / clean_signal, 0.0, 1.0)).astype(np.float32)
+
+    def clip(values: FloatImage, low: float, high: float) -> FloatImage:
+        return np.clip((values - low) / max(high - low, 1e-3), 0.0, 1.0).astype(np.float32)
+
+    alpha = clip(raw(clean), 0.15, 0.85)
+    # Pass 2: local clean plate from pure background, including gaps between strands.
+    pure = usable & (alpha < 0.02)
+    local, local_weight = blur_mean(image, pure.astype(np.float32), 12.0)
+    clean = np.where((local_weight > 0.05)[..., None], local, clean)
+    alpha_raw = raw(clean)
+    # Clip points from the measured noise: 3 sigma of the raw key on pure background
+    # (should be 0) and on solid foreground (should be 1).
+    background_noise = float(np.std(alpha_raw[pure])) if pure.any() else 0.02
+    solid_fg = usable & (alpha_raw > 0.9)
+    solid_fg = cv2.erode(solid_fg.astype(np.uint8), np.ones((9, 9), np.uint8)) > 0
+    foreground_noise = float(np.std(alpha_raw[solid_fg])) if solid_fg.any() else 0.02
+    low = min(0.25, 3.0 * background_noise)
+    high = max(0.75, 1.0 - 3.0 * foreground_noise)
+    alpha = clip(alpha_raw, low, high)
+
+    # Screen-backed: screen pixels nearby and the local clean plate is screen-coloured.
+    clean_signal = screen_signal(clean, screen)
+    screen_backed = usable & (weight > 0.05) & (clean_signal > 0.35 * level)
+
+    # Subject: the opaque component inside the box (overlapping last frame's mask if any).
+    x0, y0, x1, y1 = box
+    inside = np.zeros((height, width), bool)
+    inside[y0:y1, x0:x1] = True
+    solid = ((alpha > 0.5) | ~screen_backed) & inside & usable
+    solid = cv2.morphologyEx(solid.astype(np.uint8), cv2.MORPH_OPEN, np.ones((5, 5), np.uint8))
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(solid, connectivity=8)
+    if count <= 1:
+        raise SystemExit("no opaque subject inside the box")
+    if previous_mask is not None:
+        overlap = np.bincount(labels[previous_mask], minlength=count)
+        overlap[0] = 0
+        subject_label = int(np.argmax(overlap)) if overlap.max() > 0 else 0
+    else:
+        subject_label = 0
+    if subject_label == 0:
+        subject_label = 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
+    subject = labels == subject_label
+    # Fill holes (screen pockets inside the subject stay part of its mask, like SAM masks).
+    flood = subject.astype(np.uint8).copy()
+    cv2.floodFill(flood, np.zeros((height + 2, width + 2), np.uint8), (0, 0), 2)
+    subject = (flood != 2)
+    subject = cv2.morphologyEx(
+        subject.astype(np.uint8), cv2.MORPH_CLOSE,
+        cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (15, 15)),
+    ).astype(bool)
+
+    # Solid core: deep inside the subject everything is opaque (grain or bluish cloth would
+    # otherwise leave small holes) except real screen pockets: transparent regions larger
+    # than ``POCKET_MIN_AREA`` px (e.g. the gap between an arm and the body).
+    core = cv2.erode(subject.astype(np.uint8), np.ones((3, 3), np.uint8), iterations=10) > 0
+    holes = (core & (alpha < 0.3)).astype(np.uint8)
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(holes, connectivity=8)
+    pockets = np.isin(labels, [i for i in range(1, count)
+                               if stats[i, cv2.CC_STAT_AREA] >= POCKET_MIN_AREA])
+    pockets = cv2.dilate(pockets.astype(np.uint8), np.ones((3, 3), np.uint8), iterations=3) > 0
+    alpha = np.where(core & ~pockets, 1.0, alpha).astype(np.float32)
+
+    # Other keyed objects: opaque blobs (not grain) outside the subject's neighbourhood.
+    near = cv2.dilate(subject.astype(np.uint8), np.ones((3, 3), np.uint8), iterations=60) > 0
+    blobs = cv2.morphologyEx(
+        ((alpha > 0.5) & usable).astype(np.uint8), cv2.MORPH_OPEN, np.ones((7, 7), np.uint8)
+    ) > 0
+    others = blobs & ~near
+    others = cv2.dilate(others.astype(np.uint8), np.ones((3, 3), np.uint8), iterations=12) > 0
+    valid = screen_backed & ~others
+    truth = np.where(near, alpha, 0.0).astype(np.float32)
+    return {
+        "alpha": truth, "key": alpha, "clean": clean, "mask": subject, "valid": valid,
+        "screen_backed": screen_backed, "level": np.float32(level),
+        "noise": np.array([background_noise, foreground_noise, low, high], np.float32),
+    }
+
+
+def load_background(source: Path, index: int, size: tuple[int, int]) -> FloatImage:
+    image = load_rgb(source)
+    return cv2.resize(image, size, interpolation=cv2.INTER_CUBIC)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--plate", type=Path, required=True)
+    parser.add_argument("--first", type=int, required=True, help="0-based first frame")
+    parser.add_argument("--count", type=int, default=24)
+    parser.add_argument("--screen", choices=("blue", "green"), required=True)
+    parser.add_argument("--box", required=True, help="subject region x0,y0,x1,y1 (pixels)")
+    parser.add_argument("--background", type=Path, required=True, help="non-screen plate")
+    parser.add_argument("--background-first", type=int, default=0)
+    parser.add_argument("--rows", default="40:1035", help="usable rows (slate text excluded)")
+    parser.add_argument("--tags", default="", help="comma-separated scene tags")
+    parser.add_argument("--out", type=Path, required=True)
+    args = parser.parse_args()
+
+    box = tuple(int(v) for v in args.box.split(","))
+    rows = tuple(int(v) for v in args.rows.split(":"))
+    for sub in ("frames", "keyer", "masks", "valid", "plate"):
+        (args.out / sub).mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory() as tmp:
+        plate = extract_frames(args.plate, args.first, args.count, Path(tmp) / "plate")
+        backs = extract_frames(
+            args.background, args.background_first, args.count, Path(tmp) / "bg"
+        )
+        previous: NDArray[np.bool_] | None = None
+        stats = []
+        for offset, (plate_path, back_path) in enumerate(zip(plate, backs, strict=True)):
+            number = args.first + offset
+            image = load_rgb(plate_path)
+            height, width = image.shape[:2]
+            result = key_frame(image, args.screen, box, rows, previous)  # type: ignore[arg-type]
+            previous = result["mask"]
+            alpha, clean, valid = result["alpha"], result["clean"], result["valid"]
+            key = result["key"]  # every keyed object, so other actors stay in the composite
+            back = load_background(back_path, offset, (width, height))
+            swap = result["screen_backed"][..., None]
+            comp = np.where(swap, image + (1.0 - key[..., None]) * (back - clean), image)
+            comp[: rows[0]] = back[: rows[0]]
+            comp[rows[1]:] = back[rows[1]:]
+
+            def save(array: NDArray, folder: str, name: str) -> None:
+                Image.fromarray(array).save(args.out / folder / name, compress_level=1)
+
+            save(np.round(np.clip(comp, 0, 1) * 255).astype(np.uint8), "frames",
+                 f"frame_{number:04d}.png")
+            save(np.round(image * 255).astype(np.uint8), "plate", f"frame_{number:04d}.png")
+            save(np.round(alpha * 255).astype(np.uint8), "keyer", f"frame_{number:06d}.png")
+            save((result["mask"] * 255).astype(np.uint8), "masks", f"mask_{number:04d}.png")
+            save((valid * 255).astype(np.uint8), "valid", f"valid_{number:04d}.png")
+            edge = cv2.dilate(result["mask"].astype(np.uint8), np.ones((3, 3), np.uint8),
+                              iterations=24).astype(bool) & ~cv2.erode(
+                result["mask"].astype(np.uint8), np.ones((3, 3), np.uint8),
+                iterations=24).astype(bool)
+            soft = (alpha > 0.05) & (alpha < 0.95)
+            stats.append({
+                "frame": number,
+                "screen_level": round(float(result["level"]), 4),
+                "key_noise_bg_fg_low_high": [round(float(v), 4) for v in result["noise"]],
+                "edge_valid_fraction": round(float(valid[edge].mean()), 3),
+                "edge_soft_fraction": round(float(soft[edge].mean()), 3),
+            })
+    meta = {
+        "plate": args.plate.name, "first": args.first, "count": args.count,
+        "screen": args.screen, "box": box, "rows": rows,
+        "background": args.background.name, "background_first": args.background_first,
+        "tags": [t for t in args.tags.split(",") if t],
+        "method": "colour-difference key (local clean plate) + comp = I + (1-a)(BG - C)",
+        "frames": stats,
+    }
+    (args.out / "benchmark.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
+    valid_mean = np.mean([s["edge_valid_fraction"] for s in stats])
+    soft_mean = np.mean([s["edge_soft_fraction"] for s in stats])
+    print(f"{args.out.name}: {len(stats)} frames, edge valid {valid_mean:.0%}, "
+          f"soft {soft_mean:.0%}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

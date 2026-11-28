@@ -35,3 +35,4 @@ decision, reproduction) plus raw logs and small artefacts.
 | 2026-11-28 | [BiRefNet 매팅 가중치를 ComfyUI(MPS)에서](2026-11-28_birefnet_matting_in_comfyui/ENTRY.md) | 정규화 접기 변환으로 ONNX와 ≤2% 동등; HR-2K@1024는 긴 머리 기본값과 동등(0.0964 vs 0.0953), 2.7 s/frame(6.7배). 추가: 보조 노드로 1280 + 8-bit 버림 보정 → short 0.0379 / long 0.0950(기본 0.0406/0.0953), 4.1 s/frame |
 | 2026-11-28 | [그린스크린: ComfyUI HR-2K 1280 vs 기본 ONNX](2026-11-28_greenscreen_comfyui/ENTRY.md) | 매트 사실상 동일(경계 차이 0.002), 4–5배 빠름, 깜빡임 +5–8% → 원인은 리샘플링(8-bit 아님); NOVA 리샘플링+16-bit로 ONNX 재현(깜빡임 0.0167/0.0134 vs 0.0166/0.0133) |
 | 2026-11-29 | [BiRefNet 입·출력 리샘플링](2026-11-29_birefnet_resampling/ENTRY.md) | 짧은 머리 이득은 입력 bicubic에서(MAE −5%), 출력 확대는 무관; 그린스크린 깜빡임 +2–5% → 장면별 선택 후보 |
+| 2026-11-29 | [04_Assets로 정답 벤치마크 5개 추가](2026-11-29_keyed_benchmarks_from_assets/ENTRY.md) | 키+재합성 도구; bicubic 입력이 7개 중 6개에서 MAE 소폭 개선; spill 영역은 정답 신뢰 낮음 |

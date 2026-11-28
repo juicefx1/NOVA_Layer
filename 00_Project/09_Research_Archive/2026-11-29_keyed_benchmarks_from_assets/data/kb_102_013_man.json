@@ -1,0 +1,317 @@
+{
+  "plate": "LIE_102_013_0020_main1_v001_veloz_publish_plate_v001.mov",
+  "first": 60,
+  "count": 24,
+  "screen": "blue",
+  "box": [
+    800,
+    40,
+    1920,
+    1035
+  ],
+  "rows": [
+    40,
+    1035
+  ],
+  "background": "LIE_116_039_0120_main1_v001_veloz_publish_plate_v001.mov",
+  "background_first": 20,
+  "tags": [
+    "man",
+    "short_hair",
+    "suit",
+    "closeup",
+    "bluescreen",
+    "static"
+  ],
+  "method": "colour-difference key (local clean plate) + comp = I + (1-a)(BG - C)",
+  "frames": [
+    {
+      "frame": 60,
+      "screen_level": 0.2323,
+      "key_noise_bg_fg_low_high": [
+        0.0464,
+        0.0098,
+        0.1391,
+        0.9705
+      ],
+      "edge_valid_fraction": 0.772,
+      "edge_soft_fraction": 0.177
+    },
+    {
+      "frame": 61,
+      "screen_level": 0.2324,
+      "key_noise_bg_fg_low_high": [
+        0.0461,
+        0.01,
+        0.1382,
+        0.97
+      ],
+      "edge_valid_fraction": 0.772,
+      "edge_soft_fraction": 0.173
+    },
+    {
+      "frame": 62,
+      "screen_level": 0.232,
+      "key_noise_bg_fg_low_high": [
+        0.0465,
+        0.0096,
+        0.1394,
+        0.9711
+      ],
+      "edge_valid_fraction": 0.772,
+      "edge_soft_fraction": 0.178
+    },
+    {
+      "frame": 63,
+      "screen_level": 0.2323,
+      "key_noise_bg_fg_low_high": [
+        0.047,
+        0.0098,
+        0.1411,
+        0.9706
+      ],
+      "edge_valid_fraction": 0.772,
+      "edge_soft_fraction": 0.179
+    },
+    {
+      "frame": 64,
+      "screen_level": 0.2321,
+      "key_noise_bg_fg_low_high": [
+        0.0461,
+        0.0099,
+        0.1383,
+        0.9704
+      ],
+      "edge_valid_fraction": 0.772,
+      "edge_soft_fraction": 0.18
+    },
+    {
+      "frame": 65,
+      "screen_level": 0.2324,
+      "key_noise_bg_fg_low_high": [
+        0.0464,
+        0.0098,
+        0.1391,
+        0.9707
+      ],
+      "edge_valid_fraction": 0.772,
+      "edge_soft_fraction": 0.177
+    },
+    {
+      "frame": 66,
+      "screen_level": 0.2322,
+      "key_noise_bg_fg_low_high": [
+        0.0454,
+        0.0102,
+        0.1361,
+        0.9695
+      ],
+      "edge_valid_fraction": 0.772,
+      "edge_soft_fraction": 0.171
+    },
+    {
+      "frame": 67,
+      "screen_level": 0.2322,
+      "key_noise_bg_fg_low_high": [
+        0.0459,
+        0.0101,
+        0.1377,
+        0.9698
+      ],
+      "edge_valid_fraction": 0.772,
+      "edge_soft_fraction": 0.174
+    },
+    {
+      "frame": 68,
+      "screen_level": 0.2321,
+      "key_noise_bg_fg_low_high": [
+        0.0463,
+        0.0097,
+        0.1388,
+        0.9708
+      ],
+      "edge_valid_fraction": 0.772,
+      "edge_soft_fraction": 0.175
+    },
+    {
+      "frame": 69,
+      "screen_level": 0.2317,
+      "key_noise_bg_fg_low_high": [
+        0.0463,
+        0.0099,
+        0.139,
+        0.9704
+      ],
+      "edge_valid_fraction": 0.772,
+      "edge_soft_fraction": 0.178
+    },
+    {
+      "frame": 70,
+      "screen_level": 0.2321,
+      "key_noise_bg_fg_low_high": [
+        0.0461,
+        0.0099,
+        0.1382,
+        0.9702
+      ],
+      "edge_valid_fraction": 0.772,
+      "edge_soft_fraction": 0.178
+    },
+    {
+      "frame": 71,
+      "screen_level": 0.2317,
+      "key_noise_bg_fg_low_high": [
+        0.0464,
+        0.0097,
+        0.1393,
+        0.9709
+      ],
+      "edge_valid_fraction": 0.772,
+      "edge_soft_fraction": 0.176
+    },
+    {
+      "frame": 72,
+      "screen_level": 0.2317,
+      "key_noise_bg_fg_low_high": [
+        0.0471,
+        0.0102,
+        0.1412,
+        0.9695
+      ],
+      "edge_valid_fraction": 0.772,
+      "edge_soft_fraction": 0.177
+    },
+    {
+      "frame": 73,
+      "screen_level": 0.2315,
+      "key_noise_bg_fg_low_high": [
+        0.0463,
+        0.01,
+        0.1389,
+        0.9699
+      ],
+      "edge_valid_fraction": 0.772,
+      "edge_soft_fraction": 0.173
+    },
+    {
+      "frame": 74,
+      "screen_level": 0.2316,
+      "key_noise_bg_fg_low_high": [
+        0.0468,
+        0.01,
+        0.1405,
+        0.97
+      ],
+      "edge_valid_fraction": 0.772,
+      "edge_soft_fraction": 0.178
+    },
+    {
+      "frame": 75,
+      "screen_level": 0.2316,
+      "key_noise_bg_fg_low_high": [
+        0.0466,
+        0.0097,
+        0.1397,
+        0.9708
+      ],
+      "edge_valid_fraction": 0.772,
+      "edge_soft_fraction": 0.176
+    },
+    {
+      "frame": 76,
+      "screen_level": 0.2314,
+      "key_noise_bg_fg_low_high": [
+        0.0466,
+        0.0104,
+        0.1398,
+        0.9687
+      ],
+      "edge_valid_fraction": 0.772,
+      "edge_soft_fraction": 0.174
+    },
+    {
+      "frame": 77,
+      "screen_level": 0.2317,
+      "key_noise_bg_fg_low_high": [
+        0.0472,
+        0.01,
+        0.1416,
+        0.97
+      ],
+      "edge_valid_fraction": 0.772,
+      "edge_soft_fraction": 0.181
+    },
+    {
+      "frame": 78,
+      "screen_level": 0.2313,
+      "key_noise_bg_fg_low_high": [
+        0.0469,
+        0.0101,
+        0.1408,
+        0.9697
+      ],
+      "edge_valid_fraction": 0.772,
+      "edge_soft_fraction": 0.174
+    },
+    {
+      "frame": 79,
+      "screen_level": 0.2313,
+      "key_noise_bg_fg_low_high": [
+        0.0469,
+        0.0102,
+        0.1408,
+        0.9695
+      ],
+      "edge_valid_fraction": 0.772,
+      "edge_soft_fraction": 0.174
+    },
+    {
+      "frame": 80,
+      "screen_level": 0.2311,
+      "key_noise_bg_fg_low_high": [
+        0.0472,
+        0.0098,
+        0.1415,
+        0.9705
+      ],
+      "edge_valid_fraction": 0.772,
+      "edge_soft_fraction": 0.176
+    },
+    {
+      "frame": 81,
+      "screen_level": 0.231,
+      "key_noise_bg_fg_low_high": [
+        0.0471,
+        0.0095,
+        0.1414,
+        0.9714
+      ],
+      "edge_valid_fraction": 0.772,
+      "edge_soft_fraction": 0.174
+    },
+    {
+      "frame": 82,
+      "screen_level": 0.231,
+      "key_noise_bg_fg_low_high": [
+        0.0476,
+        0.01,
+        0.1429,
+        0.9701
+      ],
+      "edge_valid_fraction": 0.772,
+      "edge_soft_fraction": 0.179
+    },
+    {
+      "frame": 83,
+      "screen_level": 0.2304,
+      "key_noise_bg_fg_low_high": [
+        0.0477,
+        0.0101,
+        0.143,
+        0.9697
+      ],
+      "edge_valid_fraction": 0.772,
+      "edge_soft_fraction": 0.177
+    }
+  ]
+}

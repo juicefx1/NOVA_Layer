@@ -221,6 +221,7 @@ def track(args: argparse.Namespace) -> int:
 
 def score(args: argparse.Namespace) -> int:
     truth, masks = index(args.truth), index(args.masks)
+    valid = index(args.valid) if args.valid else {}
     print(f"{'source':40s}{'MAE':>8s}{'gross':>8s}{'dtSSD':>8s}")
     for folder in args.detail:
         detail = index(folder)
@@ -235,6 +236,8 @@ def score(args: argparse.Namespace) -> int:
                 top, bottom = (int(v) for v in args.rows.split(":"))
                 band[:top] = False
                 band[bottom:] = False
+            if valid:  # tools/build_keyed_benchmark.py: only screen-backed edges are scored
+                band &= load_alpha(valid[number]) > 0.5
             d = load_alpha(detail[number])
             error = np.abs(d - g)[band]
             mae.append(float(error.mean()))
@@ -275,6 +278,7 @@ def main() -> int:
     s.add_argument("--detail", type=Path, action="append", required=True)
     s.add_argument("--range", required=True)
     s.add_argument("--rows", default="", help="score only rows start:end")
+    s.add_argument("--valid", type=Path, help="folder of validity masks (score where white)")
     args = parser.parse_args()
     return {"probe": probe, "render": render, "track": track, "score": score}[args.command](args)
 
