@@ -31,6 +31,11 @@ Owner: Juwon Lee (Dexter VFX). **Reply to the user in Korean.**
   allowed; ask before deleting anything else.
 - Non-commercial research models are allowed only as opt-in research (§6).
 - Commit as `Juwon Lee <juicefx1@gmail.com>`; push only when asked.
+- **Back up before any restart** (owner's rule, 2026-11-29): before restarting ComfyUI or rebooting the
+  Mac, copy valuable intermediate data out of places that a restart clears. ComfyUI empties its
+  `temp/` folder on start (crops, masks, renders kept there by benchmark runs). Copy what is still
+  needed to `06_Test/comfy_temp_backup/<YYYYMMDD_HHMM>/` (git-ignored, like all of `06_Test`), say
+  what was copied, then restart. Results already replayed into `06_Test/benchmarks` need no copy.
 
 ## 2. One codebase, platform profiles
 
