@@ -1,0 +1,77 @@
+# 2026-11-29 — Fine flyaway hair: what recovers it, and a per-shot learned matte
+
+## Question (owner)
+What is the best way to add fine flyaway hair? Can a stack of transforms of the plate (colour
+spaces, channels, line/orientation filters, the AI passes, depth...) be made to recognise only the
+fine hair?
+
+## Fine-hair metric (`scripts/fine_hair_score.py`)
+Zone 2–48 px outside the benchmark subject mask (rows 45:1030, valid mask): recall = recovered
+strand alpha mass / truth mass, false = added alpha mass / truth mass, plus MAE and strand F1.
+
+## 1. Existing options (ideal masks, `logs/connected_fringe_*.log` first rows)
+| | short recall / false | long recall / false |
+|---|---|---|
+| 8 px (HR-2K) | 0.51 / 0.11 | 0.36 / 0.09 |
+| 48 px (HR-2K) | 0.52 / 0.52 | **0.82** / 0.45 |
+| HR 1024 | 0.58 / 0.70 | 0.75 / 0.41 |
+| general BiRefNet | 0.48 / 0.26 | 0.43 / 0.43 |
+| MatAnyone 2 (research) | 0.45 / 0.02 | 0.11 / 0.01 |
+The wide region is what reaches strands; its cost is false alpha. In short_hair 87% of that false
+mass is opaque (alpha > 0.6): neighbouring heads in the crowd plate.
+
+## 2. Connected-fringe veto (`scripts/connected_fringe.py`) — small effect
+Keep outside alpha only if connected (alpha > tau) to the mask. long_hair tau 0.2: false 0.45 →
+0.26 but recall 0.82 → 0.66, MAE 0.1146 → 0.1091. short_hair: no change (the false blobs touch
+the head). Not pursued.
+
+## 3. Learned matte from a feature stack (`scripts/fh_features.py`, `fh_learn.py`, `fh_score.py`)
+22 per-pixel features in the edge zone (8 px inside to 48 px outside the run's own mask): the two
+passes (8/48 px) and derived maps, signed distance, Lab, local std, high-pass, Hessian line
+responses at sigma 1 and 2, structure-tensor coherence, gradient, local background/foreground
+colour estimates and a projected colour alpha. Gradient-boosted trees (scikit-learn HGB).
+Runs: the 7 model-mask / SAM 2.1 runs of the core+fringe study. Edge MAE = ±24 px band.
+Training uses only valid truth (rows 45:1030 and the valid mask; the keyed truth also contains set
+pieces and slate text — a first run without this filter was badly wrong) and samples chosen from
+the inputs only (a first run that sampled by truth > 0.02 biased the alpha upward).
+
+**a) Across shots (leave one shot out; long_hair+windhair are one shot) — fails.**
+Direct alpha 0.1125 mean, pass selector 0.0991, vs 8 px 0.0958 / rule v5 0.0903
+(`logs/cross_shot_*.log`). With four shots there is nothing to learn the 48 px cases from once
+LIE_101_012 is held out.
+
+**b) Within a shot (truth on the first frames, predict later frames) — large gain.**
+| run | 8 px | 48 px | rule v5 | oracle (needs truth) | learned, 1/3 frames | learned, **1 frame** |
+|---|---|---|---|---|---|---|
+| long | 0.1627 | **0.1223** | 0.1223 | 0.0988 | | 0.1326 |
+| windhair (model) | 0.1645 | **0.1446** | 0.1446 | 0.1171 | | 0.1507 |
+| short | 0.0383 | 0.0357 | 0.0383 | 0.0318 | | **0.0223** |
+| man | 0.0693 | 0.0969 | 0.0693 | 0.0657 | | **0.0440** |
+| flyaway | 0.0385 | 0.0429 | 0.0385 | 0.0323 | | **0.0294** |
+| windhair SAM Tiny | 0.1024 | 0.1039 | 0.1039 | 0.0760 | | 0.1023 |
+| windhair SAM Small | 0.1026 | 0.1035 | 0.1035 | 0.0754 | | **0.0909** |
+| mean | 0.0969 | 0.0928 | 0.0886 | 0.0710 | 0.0715* | **0.0817** |
+(1-frame column: trained on the run's first frame only, scored on the last half of the run.
+*1/3-frames column scored on the other 2/3 frames, `logs/within_shot_third.log`: 0.0715 vs 8 px
+0.0973 / v5 0.0883.) Fine-hair zone, 1 frame: recall 0.66 / false 1.51 vs 8 px 0.42 / 1.99 and
+48 px 0.56 / 4.53 — more strands and less false alpha than either pass.
+- Beats the per-pixel oracle on short, man, flyaway (it can produce alpha neither pass has).
+- Loses to 48 px on fast flying hair (long, windhair model masks): the hair one frame shows is not
+  the hair half a second later.
+- Ablation (1 frame, `logs/within_shot_one_frame_ablation.log`): passes only 0.0967 (no gain);
+  without colour context 0.0807 (not needed); without texture 0.0841; image features only (no AI
+  passes) 0.0841. The image features carry the gain; texture adds some; the AI passes add a little.
+
+## Caveats
+- The truth is a colour key composited over another plate with the matting equation; any
+  per-shot learner of colour is helped by that exact model. Backgrounds here are mostly static.
+- A per-shot model needs one good matte frame. In production that is the artist's corrected frame
+  (key or paint on a keyframe, as with Nuke CopyCat) — a workflow change, not a free default.
+- Seven runs from five shots; no temporal-stability check of the learned mattes yet.
+
+## Decision / next
+Not shipped. The most promising route found so far for fine hair: **per-shot learning from one
+corrected frame** (CopyCat-style), with the AI passes and image features as input. Next: flicker
+check; stricter tests (training frame far from test frames, moving backgrounds); temporal and
+depth features for fast flying hair; a small CNN vs trees; what a "corrected frame" costs the
+artist in the NOVA UI.
