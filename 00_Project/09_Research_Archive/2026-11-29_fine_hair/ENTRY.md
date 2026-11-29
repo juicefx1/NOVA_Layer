@@ -75,3 +75,30 @@ corrected frame** (CopyCat-style), with the AI passes and image features as inpu
 check; stricter tests (training frame far from test frames, moving backgrounds); temporal and
 depth features for fast flying hair; a small CNN vs trees; what a "corrected frame" costs the
 artist in the NOVA UI.
+
+## Addendum (same day): flicker, transfer, and how far one frame reaches
+**Flicker** (Farneback, last-half frames, `logs/flicker_one_frame.log`, warp error):
+| run | 8 px | 48 px | learned 1 frame |
+|---|---|---|---|
+| long | 0.2566 | **0.0850** | 0.1479 |
+| windhair (model) | 0.1831 | **0.1044** | 0.1084 |
+| short | 0.0828 | 0.0579 | **0.0492** |
+| man | 0.1430 | 0.1502 | **0.0884** |
+| flyaway | 0.0287 | 0.0317 | **0.0266** |
+| windhair SAM Tiny | 0.1422 | **0.0977** | 0.1056 |
+| windhair SAM Small | 0.1394 | 0.1004 | **0.0993** |
+Steadier than 8 px on all seven; versus 48 px it follows the accuracy pattern (better where it is
+more accurate). The learned matte does not add flicker.
+
+**Transfer to another segment of the same shot fails** (`logs/transfer_across_segments.log`):
+one long_hair frame (181) predicting windhair 120–131 (~50 frames away, other hair pose):
+0.2138 vs 8 px 0.1432 / 48 px 0.1323; windhair 120 → long_hair: 0.1448 vs 48 px 0.1062.
+
+**Error vs distance from the training frame** (windhair, trained on f121 only,
+`logs/error_vs_gap_windhair.log`, edge MAE per frame):
+- SAM 2.1 Small masks: learned is best at 20 of 22 gaps up to 17 frames (gaps 1–3: 0.055–0.072 vs
+  8 px 0.073–0.088 and 48 px 0.102–0.116), and loses at gaps 18–21 to 48 px.
+- SAM 2.1 Tiny masks: clearly best only for gaps 1–5 (0.056–0.119 vs 0.078–0.133), about equal after.
+→ One corrected frame carries about 5–15 frames on this fast-hair shot: a keyframe workflow
+(a corrected frame every ~10 frames, the model re-learned or blended between keys), not one frame
+per shot.

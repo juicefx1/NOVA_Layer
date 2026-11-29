@@ -25,6 +25,8 @@ for r, (clip, a, b, mdir, d8, d48) in RUNS.items():
     L = {s: index(B / clip / f"fh_{s}_{r}") for s in subsets}
     acc = {m: np.zeros(6) for m in methods}  # edge abs, edge n, outer min, outer over, outer truth, outer abs
     ks = [k for k in range(a, b + 1) if all(k in L[s] for s in subsets)]
+    if not ks:
+        continue
     for k in ks:
         t, a8, a48 = load_alpha(T[k]), load_alpha(A8[k]), load_alpha(A48[k])
         bm = (load_alpha(M[k]) > 0.5).astype(np.uint8)
@@ -49,6 +51,6 @@ for r, (clip, a, b, mdir, d8, d48) in RUNS.items():
     for m in methods:
         x = acc[m]
         row += f"{x[0]/x[1]:9.4f} {x[2]/x[4]:5.2f}/{x[3]/x[4]:5.2f} "
-        tot[m] += np.array([x[0] / x[1], x[2] / x[4], x[3] / x[4], 0, 0, 0]) / len(RUNS)
+        tot[m] += np.array([x[0] / x[1], x[2] / x[4], x[3] / x[4], 1, 0, 0])
     print(row)
-print(f"{'mean':10}" + "".join(f"{tot[m][0]:9.4f} {tot[m][1]:5.2f}/{tot[m][2]:5.2f} " for m in methods))
+print(f"{'mean':10}" + "".join(f"{tot[m][0]/tot[m][3]:9.4f} {tot[m][1]/tot[m][3]:5.2f}/{tot[m][2]/tot[m][3]:5.2f} " for m in methods))
