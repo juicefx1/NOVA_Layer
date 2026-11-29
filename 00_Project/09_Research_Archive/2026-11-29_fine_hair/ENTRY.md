@@ -125,3 +125,19 @@ Keys every 10 (windhair 23 frames): pooled 0.0796 / 0.0795 (Tiny/Small) vs 8 px 
   pasted in flicker more (every 10: 0.1437, worst 0.308 at the frame after a key; every 5: 0.1720)
   than 48 px (0.0977). The key frame and its predicted neighbour differ in character. Needed:
   predict the key frames too (use the model's output, not the pasted key) or ease between them.
+
+## Addendum 3: automatic sample-frame labels (no artist) — first two candidates fail
+Owner: an artist keying sample frames is uncertain and slow; find a way to label them automatically.
+- **Closed-form matting teacher** (`scripts/teacher_matting.py`, pymatting MIT; trimap from the two
+  passes: both > 0.97 = fg, both < 0.02 and > 4 px outside the mask = bg): on the key frames edge
+  MAE 0.1065 vs 8 px 0.0963 / 48 px 0.0968 (`logs/teacher_closed_form_keyframes.log`). The local
+  colour-line model fails over the busy crowd background. ~1–4 s/frame. Rejected as a teacher.
+- **Self-training on agreement** (`scripts/fh_selftrain.py`): labels only where the passes agree
+  (|a8 − a48| ≤ 0.05), sample frames every 5, model predicts all frames. All features 0.0958
+  (= 8 px), image features only 0.1015 (`logs/self_training_k5.log`). The labels omit exactly the
+  pixels that matter, so nothing is learned about them.
+→ The gain of the keyframe workflow comes from real information about the disputed pixels. An
+automatic teacher must add information the two passes do not have: higher-resolution or
+multi-scale/flip inference on the sample frames, zoomed hair tiles, other models (research models
+only as opt-in), or evidence from neighbouring frames. Next: a teacher bank on the Mac, scored on
+the key frames first.
