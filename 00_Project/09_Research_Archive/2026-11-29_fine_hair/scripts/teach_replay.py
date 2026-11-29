@@ -1,6 +1,7 @@
-"""Replay teacher inference (ComfyUI masks for the key-frame crops) through NOVA's flying_hair (48 px)
-pipeline: variants s1280, s2048 (as is), s1280f / s2048f (flip-averaged: mean of the mask and the
-un-mirrored mask of the mirrored crop). Writes <clip>/fh_teach_<var>_<run>/frame_<k>.png."""
+"""Replay teacher masks (ComfyUI, key-frame crops) through NOVA's flying_hair (48 px) pipeline.
+VAR: s1280 / s2048 (as inferred), s1280f / s2048f (flip-averaged with the un-mirrored mask of the
+mirrored crop), or any folder under teach_out (e.g. tile_all, tile_band).
+Writes <clip>/fh_teach_<VAR>_<run>/frame_<k>.png."""
 import json, os, subprocess, sys
 from pathlib import Path
 import numpy as np
@@ -12,17 +13,18 @@ RUNS = {"long": ("long_hair", "masks_model", [181, 186, 191]), "wind_m": ("kb_10
         "wind_s2t": ("kb_101_012_windhair", "sam2t_masks", [121, 126, 131, 136, 141]),
         "wind_s2s": ("kb_101_012_windhair", "sam2s_masks", [121, 126, 131, 136, 141])}
 var = sys.argv[1]
-size, flipavg = var[1:5], (var.endswith('f') and var != 'z2')
+flipavg = var.startswith('s') and var.endswith('f')
+folder = f's{var[1:5]}' if var.startswith('s') and var[1:5].isdigit() else var
 for r, (bench, masks, ks) in RUNS.items():
     for k in ks:
-        src = T/'z2'/r/f'k{k}.png' if var == 'z2' else T/f's{size}'/r/f'k{k}.png'
+        src = T/folder/r/f'k{k}.png'
         if not src.exists() or (flipavg and not (T/folder/r/f'k{k}_flip.png').exists()):
             continue
         use = src
         if flipavg:
             a = np.asarray(Image.open(src)).astype(np.float64)
             b = np.asarray(ImageOps.mirror(Image.open(T/folder/r/f'k{k}_flip.png'))).astype(np.float64)
-            use = Path('/tmp')/f'favg_{size}_{r}_{k}.png'
+            use = Path('/tmp')/f'favg_{folder}_{r}_{k}.png'
             Image.fromarray(np.round((a + b) / 2).astype(np.uint16)).save(use)
         json.dump({f'{bench}_{k:04d}': str(use)}, open('/tmp/teach_map.json', 'w'))
         env = dict(os.environ, NOVA_BENCH_MASKS=masks, NOVA_BENCH_PRESET='flying_hair')

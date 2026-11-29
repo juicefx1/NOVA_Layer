@@ -199,3 +199,22 @@ side least like hair), hair colour from opaque hair nearby (sigma 15), alpha by 
 MAE 0.20–0.25 vs 48 px 0.11–0.19, and alpha biased low (e.g. long 0.29 vs truth 0.35). Strand
 colour varies (highlights, shade) and one pixel's colour cannot fix alpha, hair colour and background
 at once. Rejected.
+
+## Addendum 7: zoomed tiles and AI-upscaled tiles as teachers — both fail
+Each key-frame crop cut into 2×2 overlapping tiles (~56% of each side) and inferred at 1280 (about
+1.6–2× zoom), stitched with linear feathering (`scripts/tile_stitch.py`); `_band` keeps the tiles
+only in the soft band near the subject. Plain zoom = ComfyUI's own resize; AI upscale = Real-ESRGAN
+x2plus (`RealESRGAN_x2plus.pth`, sha256 49fafd45…; repo BSD-3-Clause, the weights' licence is not
+stated) before matting, mask brought back to tile size (area). CPU: ~22 s per plain tile, ~23–55 s
+per upscaled tile. Key frames (`logs/teacher_zoomed_tiles.log`, `logs/teacher_ai_upscale_tiles.log`):
+| teacher | edge MAE | fine hair recall / false |
+|---|---|---|
+| 8 px / 48 px (1280, whole crop) | 0.0963 / 0.0968 | 0.43 / 1.47 · 0.57 / 5.12 |
+| zoomed tiles (all / band) | 0.1045 / 0.1045 | 0.49 / 4.72 |
+| AI-upscaled tiles (all / band) | 0.1254 / 0.1226 | 0.51 / 5.07 |
+| HR-2K 2048, whole crop (addendum 4) | 0.0953 vs 0.0975 | — |
+- Tiles lose the whole-subject context: fewer strands (recall 0.57 → 0.49), worse everywhere except
+  a hair's breadth on short hair (0.0426 vs 0.0441).
+- The AI upscaler is worse still (+30% vs 48 px; short hair false alpha 0.54 → 1.28): the
+  sharpened, partly invented detail is matted as hair. Rejected for matting.
+- Only whole-crop higher resolution (2048) helped, and only on short hair.
