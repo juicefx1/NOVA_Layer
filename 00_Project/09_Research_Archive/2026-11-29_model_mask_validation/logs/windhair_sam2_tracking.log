@@ -1,0 +1,9 @@
+== SAM 2.1 tiny
+frame 142: confidence 0.985  IoU 0.9457
+frame 143: confidence 0.970  IoU 0.9594
+{"tracker": "sam2", "checkpoint": "sam2.1_hiera_tiny", "device": "mps", "frames": 24, "seconds_total": 35.842, "seconds_per_frame": 1.558, "mean_iou_vs_truth": 0.95721, "min_iou_vs_truth": 0.94353}
+== SAM 2.1 small
+frame 142: confidence 0.984  IoU 0.9527
+frame 143: confidence 0.972  IoU 0.9625
+{"tracker": "sam2", "checkpoint": "sam2.1_hiera_small", "device": "mps", "frames": 24, "seconds_total": 19.406, "seconds_per_frame": 0.844, "mean_iou_vs_truth": 0.95996, "min_iou_vs_truth": 0.93852}
+DONE

@@ -43,3 +43,20 @@ otherwise 8 px. Reasons in the app cite this entry.
 - Caveats: one model as the mask source (not SAM), 12 frames per clip, long_hair and windhair are the
   same shot, short-hair evidence is mixed (48 px won short_hair by 4% here; with SAM 2.1 masks 8 px had
   won it 0.0326 vs 0.0404). SAM 2.1 masks on windhair (`run_windhair_sam2_masks.command`) remain a check.
+
+## Check with real SAM 2.1 masks on windhair (same day, Mac)
+Tracking (`scripts/run_windhair_sam2_masks.command`, MPS, master = frame 120): IoU vs truth Tiny 0.957
+(1.56 s/frame), Small 0.960 (0.84 s/frame). Frames 121–143 (master excluded), NOVA parity path:
+
+| masks | 8 px MAE / gross / dtSSD | 48 px MAE / gross / dtSSD |
+|---|---|---|
+| ideal (key) | **0.0836** / 7.9% / 0.186 | 0.1142 / 10.4% / 0.184 |
+| model (BiRefNet general), f120–131 | 0.1414 / 16.0% / 0.235 | **0.1306 / 12.7% / 0.189** |
+| SAM 2.1 Tiny | **0.1106** / 12.3% / 0.228 | 0.1122 / **9.9% / 0.185** |
+| SAM 2.1 Small | **0.1073** / 11.6% / 0.227 | 0.1126 / **9.9% / 0.183** |
+
+With real tracker masks windhair sits between the two: 48 px is 1.4–4.7% worse in mean edge error
+but has fewer gross errors (−2 points) and ~20% less flicker. v5 recommends 48 px here; the cost in
+MAE is small and it buys steadiness. Keep v5; the Analyze-shot reason should mention the trade-off.
+SAM 2.1 Small tracked better and faster than Tiny on this clip (0.960 vs 0.957, 0.84 vs 1.56 s/frame;
+8 px MAE 0.1073 vs 0.1106).

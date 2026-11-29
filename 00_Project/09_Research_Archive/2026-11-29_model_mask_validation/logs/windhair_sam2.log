@@ -1,0 +1,4 @@
+st/benchmarks/kb_101_012_windhair/s2t_d8  0.1106  12.33%  0.2278
+t/benchmarks/kb_101_012_windhair/s2t_f48  0.1122   9.93%  0.1849
+st/benchmarks/kb_101_012_windhair/s2s_d8  0.1073  11.55%  0.2271
+t/benchmarks/kb_101_012_windhair/s2s_f48  0.1126   9.86%  0.1829

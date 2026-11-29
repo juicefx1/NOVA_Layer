@@ -252,7 +252,8 @@ def recommend(
             "edge_region", str(WIDE_EDGE_REGION),
             "The silhouette changes shape between frames (flying hair or cloth reaching past the "
             "mask): with tracker-like masks the wide region lowered edge error on such clips "
-            "(long hair 0.101 vs 0.132, wind-blown hair 0.131 vs 0.141).",
+            "(long hair 0.101 vs 0.132); with SAM 2.1 masks on wind-blown hair it was about as "
+            "accurate (0.112 vs 0.107-0.111) with fewer gross errors and ~20% less flicker.",
             "2026-11-29_model_mask_validation",
         ))
     else:
