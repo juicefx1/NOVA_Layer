@@ -1,0 +1,8 @@
+fighter key: mean |change| in band 0.1193
+fighter min: mean |change| in band 0.0880
+fighter soft: mean |change| in band 0.0596
+fighter pocket px/frame: mean 0, frames with pockets 0/30
+presenter key: mean |change| in band 0.0655
+presenter min: mean |change| in band 0.0174
+presenter soft: mean |change| in band 0.0327
+presenter pocket px/frame: mean 0, frames with pockets 0/30
