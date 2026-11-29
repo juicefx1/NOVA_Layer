@@ -1,0 +1,9 @@
+clip / masks                                8px       48px     select sel_smooth     colour
+long_hair / masks_model                  0.1405     0.1062     0.1190     0.1200     0.1939
+kb_101_012_windhair / masks_model        0.1432     0.1323     0.1370     0.1363     0.1743
+short_hair / masks_model                 0.0532     0.0509     0.0504     0.0505     0.0787
+kb_102_013_man / masks_model             0.0742     0.1064     0.1065     0.1065     0.1218
+kb_101_056_flyaway / masks_model         0.0392     0.0453     0.0375     0.0382     0.0537
+kb_101_012_windhair / sam2t_masks        0.1117     0.1132     0.1148     0.1135     0.1455
+kb_101_012_windhair / sam2s_masks        0.1087     0.1135     0.1149     0.1136     0.1455
+mean                                     0.0958     0.0954     0.0972     0.0970     0.1305
