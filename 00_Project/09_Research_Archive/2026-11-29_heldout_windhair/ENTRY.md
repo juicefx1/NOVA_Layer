@@ -87,3 +87,10 @@ alpha there). Mean per zone pixel:
   SAM 3.1 in ComfyUI could not provide them: since ComfyUI was restarted with `--gpu-only`
   (11-28, for MoGe) it returns a tiled mask on frame 2 and empty masks after, on long_hair too
   (it tracked fine on 11-28). Probable cause: MPS fp16 under `--gpu-only`; unconfirmed.
+
+## Confirmed (same day): `--gpu-only` breaks SAM 3.1 in ComfyUI on Apple MPS
+After the owner removed `--gpu-only` from the instance's startup arguments and restarted, the same
+graph (`SAM3_VideoTrack` from a first-frame mask, 7 frames of long_hair 180–186) tracked normally:
+IoU vs truth 0.975, 0.972, 0.973, 0.974, 0.973, 0.971, 0.967. With `--gpu-only` it returned a tiled
+mask on frame 2 and empty masks after. Trade-off on the Mac: SAM 3.1 needs the option off; fast MPS
+BiRefNet and MoGe-3 need it on (05_Documents/User/COMFYUI_INTEGRATION.md).
