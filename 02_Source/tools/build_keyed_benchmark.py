@@ -172,6 +172,35 @@ def key_frame(
     }
 
 
+def opening_rim(
+    image: FloatImage, screen: str, rows: tuple[int, int], band: int
+) -> NDArray[np.bool_]:
+    """Band around the outline of the screen opening (e.g. a car window seen from inside).
+
+    When the screen is only visible through an opening in the set, the opening's frame keys as
+    foreground too, but its edge belongs to the set, not to the subject. Edges inside the convex
+    hull of the visible screen stay scored; the hull outline (+- ``band`` px) does not.
+    """
+    signal = cv2.GaussianBlur(screen_signal(image, screen), (0, 0), 1.0)
+    usable = np.zeros(signal.shape, bool)
+    usable[rows[0]:rows[1]] = True
+    level = float(np.median(signal[usable & (signal > np.percentile(signal[usable], 75))]))
+    patches = cv2.morphologyEx(
+        (usable & (signal > 0.6 * level)).astype(np.uint8), cv2.MORPH_OPEN,
+        np.ones((9, 9), np.uint8),
+    )
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(patches)
+    big = np.isin(labels, [i for i in range(1, count) if stats[i, cv2.CC_STAT_AREA] > 5000])
+    points = cv2.findNonZero(big.astype(np.uint8))
+    if points is None:
+        return np.zeros(signal.shape, bool)
+    hull = np.zeros(signal.shape, np.uint8)
+    cv2.fillPoly(hull, [cv2.convexHull(points)], 1)
+    outline = cv2.morphologyEx(hull, cv2.MORPH_GRADIENT, np.ones((3, 3), np.uint8))
+    disk = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * band + 1, 2 * band + 1))
+    return cv2.dilate(outline, disk) > 0
+
+
 def load_background(source: Path, index: int, size: tuple[int, int]) -> FloatImage:
     image = load_rgb(source)
     return cv2.resize(image, size, interpolation=cv2.INTER_CUBIC)
@@ -188,6 +217,10 @@ def main() -> int:
     parser.add_argument("--background-first", type=int, default=0)
     parser.add_argument("--rows", default="40:1035", help="usable rows (slate text excluded)")
     parser.add_argument("--tags", default="", help="comma-separated scene tags")
+    parser.add_argument(
+        "--opening-rim", type=int, default=0, metavar="PX",
+        help="screen seen through an opening (car window): exclude its outline +- PX from valid",
+    )
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
 
@@ -209,6 +242,8 @@ def main() -> int:
             result = key_frame(image, args.screen, box, rows, previous)  # type: ignore[arg-type]
             previous = result["mask"]
             alpha, clean, valid = result["alpha"], result["clean"], result["valid"]
+            if args.opening_rim:
+                valid = valid & ~opening_rim(image, args.screen, rows, args.opening_rim)
             key = result["key"]  # every keyed object, so other actors stay in the composite
             back = load_background(back_path, offset, (width, height))
             swap = result["screen_backed"][..., None]
@@ -242,6 +277,7 @@ def main() -> int:
         "screen": args.screen, "box": box, "rows": rows,
         "background": args.background.name, "background_first": args.background_first,
         "tags": [t for t in args.tags.split(",") if t],
+        "opening_rim": args.opening_rim,
         "method": "colour-difference key (local clean plate) + comp = I + (1-a)(BG - C)",
         "frames": stats,
     }
