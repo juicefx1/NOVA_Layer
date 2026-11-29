@@ -141,3 +141,31 @@ automatic teacher must add information the two passes do not have: higher-resolu
 multi-scale/flip inference on the sample frames, zoomed hair tiles, other models (research models
 only as opt-in), or evidence from neighbouring frames. Next: a teacher bank on the Mac, scored on
 the key frames first.
+
+## Addendum 4: teacher bank on the Mac, and how little labelling is enough
+Key frames as in addendum 2 (25 frames). ComfyUI HR-2K normfold, flying_hair (48 px) crops,
+replayed through NOVA (`scripts/teach_replay.py`; the 1280 replay reproduced model_f48 exactly).
+CPU inference (ComfyUI without --gpu-only): 1280 ~20 s, 2048 ~175 s per crop.
+| automatic teacher (key frames) | edge MAE | vs |
+|---|---|---|
+| closed-form matting (addendum 3) | 0.1065 | 8 px 0.0963 / 48 px 0.0968 |
+| temporal median of 48 px, ±2 frames (DIS) | 0.1014 | 48 px 0.0968 |
+| temporal median of 8 px, ±2 frames | 0.0970 | 8 px 0.0963 |
+| flip-averaged 1280 (48 px) | 0.0984 | 48 px 0.0968 |
+| 2048 (48 px), one key per run | 0.0953 | 48 px 0.0975 on the same frames |
+2048 helps short hair a lot (0.0492 vs 0.0674 at 1280; long 0.0835 vs 0.0886) and hurts man,
+flyaway, windhair (model masks). No automatic teacher is close to a real corrected frame.
+
+Simulated minimal labelling (keys every 5, labelled pixels per key frame, pooled model,
+`logs/sparse_labels_*.log`):
+| labels per key frame | edge MAE |
+|---|---|
+| none: rule v5 / 8 px | 0.0896 / 0.0955 |
+| "hair / not hair" marks (binary 0/1), 200 / 2000 | 0.0931 / 0.0861 |
+| marks + the AI's own soft value on hair, 200 / 2000 | 0.0859 / 0.0833 |
+| exact alpha at 200 / 2000 pixels | 0.0751 / 0.0673 |
+| full corrected frame | 0.0635 |
+→ What the passes get wrong is mostly **how transparent** the hair is, not **where** it is: saying
+where hair is (classification) buys 4–7%, giving the true transparency at only 200 pixels buys 16%.
+Next: automatic density (opacity) estimates for strands — resolution (2048 helped short hair),
+physical strand-width/coverage models, or opt-in research models — rather than better detection.
