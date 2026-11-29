@@ -272,3 +272,14 @@ per-shot learner must become a model trained beforehand on many shots.
 Conclusion so far: the features carry the information (per-shot learning works), but with eight
 shots — two of them doubtful — a general model does not transfer. Clean, varied data (the owner's
 original screen plates) is the bottleneck.
+
+**Correction (same night, after a visual review, `06_Test/reports/new_shots_truth_review.jpg`):**
+the "static shots favour 48 px" finding above is mostly an artefact of the v2 tracker-like masks.
+On back and messy, a person in the background plate stands right next to the subject (white hood;
+dark jacket), inside the 40 px window, so the mask swallows it; the 8 px pass trusts the mask and
+makes it opaque, the 48 px pass lets the model reject it. The truth is clean on back; longback is a
+genuinely hard soft-focus edge where both passes are wrong along the whole band. So these runs say
+"when the mask is wrong, 48 px is safer", not "rule v5 fails on static hair". The jittery shape
+change on tracker-like masks probably has the same cause (background people entering and leaving
+the mask). Real SAM 2.1 masks are needed to judge both: `Claude outputs/run_sam2_shape_check.command`
+(SAM 2.1 Small on nine clips; shape change on ideal / tracker-like / SAM masks).
