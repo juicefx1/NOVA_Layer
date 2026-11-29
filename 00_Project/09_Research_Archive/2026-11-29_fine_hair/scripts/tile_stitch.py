@@ -13,13 +13,15 @@ from PIL import Image
 C = Path.home()/'mnt/juicefx/ComfyUI/temp'
 SRC = sys.argv[1] if len(sys.argv) > 1 else 's1280'      # folder of the tile masks
 PREFIX = sys.argv[2] if len(sys.argv) > 2 else 'tile'    # -> <prefix>_all, <prefix>_band
-meta = json.load(open(C/'nova_bench/teach/tiles.json'))
+CROPS = sys.argv[3] if len(sys.argv) > 3 else 'teach'    # crop folder under nova_bench (teach = 48 px, teach8 = 8 px)
+FULL = sys.argv[4] if len(sys.argv) > 4 else 's1280'     # whole-crop masks under teach_out
+meta = json.load(open(C/'nova_bench'/CROPS/'tiles.json'))
 done = 0
 for key, m in meta.items():
     r, stem = key.split('/')
     W, H = m['size']
     tiles = [C/'teach_out'/SRC/r/f'{stem}_t{i}.png' for i in range(4)]
-    full_p = C/'teach_out/s1280'/r/f'{stem}.png'
+    full_p = C/'teach_out'/FULL/r/f'{stem}.png'
     if not all(p.exists() for p in tiles) or not full_p.exists():
         continue
     acc, wsum = np.zeros((H, W)), np.zeros((H, W))

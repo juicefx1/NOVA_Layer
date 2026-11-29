@@ -218,3 +218,30 @@ per upscaled tile. Key frames (`logs/teacher_zoomed_tiles.log`, `logs/teacher_ai
 - The AI upscaler is worse still (+30% vs 48 px; short hair false alpha 0.54 → 1.28): the
   sharpened, partly invented detail is matted as hair. Rejected for matting.
 - Only whole-crop higher resolution (2048) helped, and only on short hair.
+
+## Addendum 8: tile follow-up — visual check, head-centred zoom, 8 px tiles
+Owner asked whether the tile test was fully validated. It ran end to end, but with one setting.
+- **Visual check** (`06_Test/reports/fine_hair_tiles_review.jpg`, `..._seams.jpg`): the tiles do
+  resolve finer strand texture (long hair, flyaway) but make strands too opaque or shift them; the
+  keyed truth itself is speckled with grain in hair, which penalises sharper detail somewhat. No
+  visible feather seams; one faint band at a tile border (long) and one block near the glasses arm
+  (short) where a tile disagreed.
+- **Head-centred zoom** (one tile, 60% of each side, centred on the head's soft band, 48 px crop,
+  `scripts/head_stitch.py`): 0.1001 vs 2×2 tiles 0.1045 and 48 px 0.0968; strand recall back to
+  0.58. Better than 48 px on short (0.0423 vs 0.0441) and man (0.1006 vs 0.1033), worse on wind
+  hair (`logs/teacher_head_zoom.log`). Keeping the whole head in view matters.
+- **2×2 tiles on the 8 px crops**: 0.1015 vs 8 px 0.0963 (the 8 px whole-crop replay reproduced
+  model_d8 exactly); better on short (0.0474 vs 0.0514) and man (0.0627 vs 0.0655), worse on
+  flyaway and wind hair (`logs/teacher_tiles_8px.log`).
+- Consistent but weak pattern across 2048, tiles and head zoom: looking closer helps short,
+  static hair and hurts long flying hair. Not strong or consistent enough (flyaway, static, gets
+  worse) for a rule yet.
+- Fixed a replay bug found here: variant names like `s1280_8` were mapped to the `s1280` folder.
+
+## New keyed benchmark from 04_Assets (data for a general, automatic refiner)
+Owner's goal is full automation (no artist frame), so the per-shot learner has to become a general
+model trained on many shots. `LIE_107_012_0030` (back view, bob hair woman + man, blue, camera pan)
+→ `kb_107_012_back`, frames 12–35, edge valid 78%: hair edges clean; a grey band along the man's
+suit outline is likely spill (truth error); tracking markers are keyed as objects outside the band.
+`LIE_101_004_0020` (crowd under blue sky) → `kb_101_004_crowd`, valid 86% but **unusable**: blue haze
+punches holes through the crowd. Review image `06_Test/reports/new_benchmarks_review.jpg`.

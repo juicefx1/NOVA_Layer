@@ -13,8 +13,9 @@ RUNS = {"long": ("long_hair", "masks_model", [181, 186, 191]), "wind_m": ("kb_10
         "wind_s2t": ("kb_101_012_windhair", "sam2t_masks", [121, 126, 131, 136, 141]),
         "wind_s2s": ("kb_101_012_windhair", "sam2s_masks", [121, 126, 131, 136, 141])}
 var = sys.argv[1]
-flipavg = var.startswith('s') and var.endswith('f')
-folder = f's{var[1:5]}' if var.startswith('s') and var[1:5].isdigit() else var
+import re
+flipavg = bool(re.fullmatch(r's\d{4}f', var))
+folder = var[:5] if re.fullmatch(r's\d{4}f?', var) else var
 for r, (bench, masks, ks) in RUNS.items():
     for k in ks:
         src = T/folder/r/f'k{k}.png'
@@ -27,7 +28,7 @@ for r, (bench, masks, ks) in RUNS.items():
             use = Path('/tmp')/f'favg_{folder}_{r}_{k}.png'
             Image.fromarray(np.round((a + b) / 2).astype(np.uint16)).save(use)
         json.dump({f'{bench}_{k:04d}': str(use)}, open('/tmp/teach_map.json', 'w'))
-        env = dict(os.environ, NOVA_BENCH_MASKS=masks, NOVA_BENCH_PRESET='flying_hair')
+        env = dict(os.environ, NOVA_BENCH_MASKS=masks, NOVA_BENCH_PRESET=os.environ.get('TEACH_PRESET', 'flying_hair'))
         subprocess.run([sys.executable, 'comfy_bridge.py', 'replay', bench, f'{k}-{k}', '/tmp/teach_map.json', f'fh_teach_{var}_{r}'],
                        env=env, check=True, capture_output=True, cwd=Path.home()/'bench')
     print(var, r, 'done', flush=True)
