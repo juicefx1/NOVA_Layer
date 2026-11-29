@@ -169,3 +169,24 @@ Simulated minimal labelling (keys every 5, labelled pixels per key frame, pooled
 where hair is (classification) buys 4–7%, giving the true transparency at only 200 pixels buys 16%.
 Next: automatic density (opacity) estimates for strands — resolution (2048 helped short hair),
 physical strand-width/coverage models, or opt-in research models — rather than better detection.
+
+## Addendum 5: keyframes without popping (`scripts/fh_nopop.py`)
+Owner: slow is fine, it must not pop. Keys every 5 frames, one pooled model, three ways to build the
+full sequence:
+- `paste`: key frames pasted in, model in between (addendum 2)
+- `pall`: the model predicts every frame, keys included (nothing pasted)
+- `ease`: `pall` + each key's correction (key − prediction) carried to the neighbouring frames with
+  chained DIS flow and faded linearly to zero at the next key; equals the key at the key
+| | 8 px | 48 px | paste | pall | **ease** |
+|---|---|---|---|---|---|
+| flicker, mean of 7 runs (all frames) | 0.1487 | 0.0989 | 0.1671 | 0.0935 | **0.0872** |
+| edge MAE, non-key frames | 0.0955 | 0.0948 | 0.0635 | 0.0636 | **0.0548** |
+| edge MAE, all frames | 0.0958 | 0.0954 | 0.0482 | 0.0618 | **0.0415** |
+| fine hair recall / false, non-key | 0.43 / 2.38 | 0.57 / 5.33 | 0.72 / 1.60 | 0.72 / 1.61 | **0.78 / 1.49** |
+(`logs/nopop_*.log`; rule v5 non-key 0.0896.)
+- `ease` removes the popping (flicker 12% below 48 px, the steadiest pass) and is the most
+  accurate: −14% vs `pall`, −39% vs rule v5 on frames that were not corrected.
+- Worst pair flicker drops from 0.29–0.40 (paste) to 0.12–0.22 (ease).
+- Exception: flyaway — ease 0.0526 vs pall 0.0249 flicker while more accurate (0.0182 vs 0.0203);
+  the chained flow is less reliable on its thin strands. `pall` is the safe fallback.
+- Cost: one DIS flow per frame pair per key direction (here ~2 s/frame on 4 CPU cores).
