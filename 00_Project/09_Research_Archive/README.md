@@ -42,3 +42,4 @@ decision, reproduction) plus raw logs and small artefacts.
 | 2026-11-29 | [키 정답 유효성 보정](2026-11-29_keyed_benchmark_validity/ENTRY.md) | 차창 테두리 채점 제외(green 오차 0.084→0.057, 순위 불변); longback "spill" 진단 철회(실제는 배경 유사물체 누출) |
 | 2026-11-29 | [첫 held-out 검증: 바람 머리 → 규칙 v4](2026-11-29_heldout_windhair/ENTRY.md) | 사전 등록 예측(v3: 48 px) 실패 — 8 px 0.0836 vs 48 px 0.1142; **정정: 같은 샷의 다른 구간 + 이상적 마스크 편향 → v4는 잠정** |
 | 2026-11-29 | [셔터 비율 측정 1차](2026-11-29_shutter_estimation/ENTRY.md) | 블러 폭이 속도에 비례(합성: 셔터 0.50/0.43 vs 실제 0.5); 한 샷 안에서는 경계 고유 부드러움 때문에 아직 추정 불가 |
+| 2026-11-29 | [물리 모션 블러 알파](2026-11-29_physical_motion_blur_alpha/ENTRY.md) | 셔터×이동으로 경계 알파 계산: 48 px/f에서 깜빡임 −11~14%, 정확도 −2%; 실제 파이터 클립 강한 변화 −10%; 제품 반영 보류 |
