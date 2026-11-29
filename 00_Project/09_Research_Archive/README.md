@@ -40,3 +40,4 @@ decision, reproduction) plus raw logs and small artefacts.
 | 2026-11-29 | [프리셋 검증 → shot_rules_v2](2026-11-29_preset_validation/ENTRY.md) | 48 px 영역은 빠른 긴 머리에만 유리; v2 규칙이 클립별 최선과 거의 같음(0.0559 vs 0.0558), hair 프리셋 대비 −24% (in-sample) |
 | 2026-11-29 | [빠른 움직임 합성 정답 → shot_rules_v3](2026-11-29_motion_benchmarks/ENTRY.md) | 강체 이동+블러는 모든 속도에서 8 px가 약 절반 오차; 넓은 경계는 모양 변화(날리는 머리)에만 — 15개 정답 테스트 모두 맞춤(in-sample) |
 | 2026-11-29 | [키 정답 유효성 보정](2026-11-29_keyed_benchmark_validity/ENTRY.md) | 차창 테두리 채점 제외(green 오차 0.084→0.057, 순위 불변); longback "spill" 진단 철회(실제는 배경 유사물체 누출) |
+| 2026-11-29 | [첫 held-out 검증: 바람 머리 → 규칙 v4](2026-11-29_heldout_windhair/ENTRY.md) | 사전 등록 예측(v3: 48 px) 실패 — 8 px 0.0836 vs 48 px 0.1142; Analyze shot은 항상 8 px 추천 |

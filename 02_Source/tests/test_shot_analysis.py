@@ -92,7 +92,8 @@ def test_fast_rigid_motion_keeps_narrow_region_with_smoothing():
     assert report.recommendation("matting_input_resample").value == "bilinear"
 
 
-def test_shape_change_gets_wide_region():
+def test_shape_change_keeps_narrow_region_and_smooths():
+    # shot_rules_v4: shape change alone did not predict the wide region (held-out clip).
     yy, xx = np.mgrid[0:H, 0:W]
     round_mask = _disc(240, 180)
     stretched = ((xx - 240) / 120.0) ** 2 + ((yy - 180) / 60.0) ** 2 <= 1.0
@@ -103,7 +104,9 @@ def test_shape_change_gets_wide_region():
     ])
     assert features.deformation > 0.035
     report = recommend(features)
-    assert report.recommendation("edge_region").value == "48"
+    region = report.recommendation("edge_region")
+    assert region.value == "8"
+    assert "Flying hair preset" in region.reason
     assert report.recommendation("temporal_smoothing").value == "standard"
     assert any("shape changes" in item for item in report.scene)
 

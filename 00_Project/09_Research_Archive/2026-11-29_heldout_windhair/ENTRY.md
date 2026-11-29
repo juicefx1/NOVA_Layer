@@ -1,0 +1,47 @@
+# 2026-11-29 — First held-out test of the shot rules: wind-blown long hair (rule v3 fails → v4)
+
+## Question
+shot_rules_v3 recommends the 48 px edge region when the silhouette changes shape between
+consecutive frames (deformation >= 0.035). It was fitted in-sample, with a single positive
+case (long_hair, 0.059). Does it hold on a clip that was never used to set it?
+
+## Data (held out)
+- Plate `LIE_101_012_0070` (blue screen, never used before): woman, long hair blown by wind.
+- Benchmark `kb_101_012_windhair`, frames 120–143, `tools/build_keyed_benchmark.py --screen blue
+  --box 400,40,1750,1035`, background `LIE_116_039_0120` (crowd) from frame 40. Edge valid 72%,
+  soft 27%. The see-through gap between neck and hair is real screen (checked at full size);
+  tracking markers fall outside the valid region.
+
+## Pre-registered prediction (written before any matte was rendered; `logs/heldout_prediction.log`)
+`shot_rules_v3`: deformation 0.040 (composite and plate) → edge region **48 px**, smoothing
+standard, bilinear (plate: + edge colour).
+
+## Method
+NOVA ComfyUI parity path (HR-2K normfold at 1280, 16-bit masks, NOVA bilinear resampling),
+presets `default` (8 px) and `flying_hair` (48 px), each also with `nova-temporal-smooth`
+(standard). Scored against the key alpha on valid edges, rows 45:1030.
+
+## Result (`logs/heldout_score.log`; edge MAE / gross / dtSSD)
+| output | MAE | gross | dtSSD |
+|---|---|---|---|
+| 8 px | **0.0836** | **7.90%** | 0.1855 |
+| 48 px (Flying hair) | 0.1142 | 10.39% | 0.1837 |
+| 8 px + smoothing | **0.0835** | 7.89% | 0.1852 |
+| 48 px + smoothing | 0.1139 | 10.36% | 0.1831 |
+
+**Prediction wrong**: 8 px is 27% more accurate; 48 px is only 1% steadier. Frames
+(`wh_err135`): both miss the flying strands outside the mask; 48 px adds a soft haze (alpha too
+high) over the dark crowd next to the hair.
+
+## Decision: shot_rules_v4
+- Analyze shot recommends 8 px on every shot. Shape change still triggers smoothing (standard)
+  and a hint to try the Flying hair preset if strands are cut off.
+- Evidence for 48 px is now 1 clip for (long_hair, −7%) and 1 against (windhair, +37% error);
+  over all 16 keyed tests 8 px is better on 15.
+- Flying hair preset kept as a manual option.
+
+## Meaning (thesis)
+- The value of a held-out test: a rule that fit 15/15 in-sample cases failed its first unseen
+  case. The variable "shape change" was real but did not decide the outcome.
+- Open question: what made long_hair different (mask tightness vs hair spread, hair density,
+  background contrast)? Needs more positive cases (final mattes from past shows).

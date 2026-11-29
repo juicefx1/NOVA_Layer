@@ -1,0 +1,3 @@
+held-out prediction 2026-11-29T00:27:55 shot_rules_v3
+frames  deform=0.040 screen=none cov=0.27 detail=1.19 shift=0.007 iou=0.963 -> edge_region=48, temporal_smoothing=standard, matting_input_resample=bilinear
+plate   deform=0.040 screen=blue cov=0.79 detail=0.85 shift=0.007 iou=0.963 -> edge_region=48, temporal_smoothing=standard, edge_colour=estimated, matting_input_resample=bilinear

@@ -302,3 +302,9 @@ nova-temporal-smooth --source 원본프레임폴더 --alpha 알파폴더 --outpu
 - **Flying hair / changing silhouette** (신규): 48 px + 시간 평활 Standard. 머리카락·천이 마스크 밖으로 날려 모양이 바뀌는 샷용.
 - Hair 8 px, Screen 48 px, Defaults 8 px는 그대로. Analyze shot의 "모양 변화" 판정이 Flying hair에 해당하는 설정을 추천합니다.
 
+### 규칙 v4 (2026-11-29, 처음 보는 클립으로 검증 후)
+규칙을 만들 때 쓰지 않은 바람에 날리는 긴 머리 클립(LIE_101_012)으로 검증했습니다. v3는 모양 변화 4.0%로 48 px를
+추천했지만 실제로는 **8 px가 27% 더 정확**했습니다(0.0836 vs 0.1142). 48 px가 이긴 클립은 지금까지 1개뿐이므로
+Analyze shot은 이제 **항상 8 px를 추천**하고, 모양 변화가 크면 시간 평활 Standard와 함께 "가닥이 잘리면 Flying hair
+프리셋을 시도하라"는 안내만 합니다. Flying hair 프리셋은 수동 선택용으로 남겨 둡니다.
+

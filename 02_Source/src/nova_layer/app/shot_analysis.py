@@ -16,7 +16,10 @@ Evidence (00_Project/09_Research_Archive/):
 v1 recommended whole presets; v2 recommends settings after the preset check showed the
 presets' 48 px region is wrong for most shots; v3 (``RULES_VERSION``) ties the wide region to
 shape change instead of movement, after synthetic fast-motion benchmarks
-(2026-11-29_motion_benchmarks). Thresholds come from 9 real and 8 synthetic clips.
+(2026-11-29_motion_benchmarks). v4 (``RULES_VERSION``) always recommends 8 px: the first
+held-out clip (wind-blown long hair, shape change 0.040 >= threshold) was 27% worse with 48 px
+(0.114 vs 0.084), so shape change alone does not predict when the wide region helps
+(2026-11-29_heldout_windhair). The Flying hair preset stays available as a manual choice.
 """
 
 from __future__ import annotations
@@ -30,7 +33,7 @@ from numpy.typing import NDArray
 
 from nova_layer.domain.models import AlphaExtractionRecipe
 
-RULES_VERSION = "shot_rules_v3"
+RULES_VERSION = "shot_rules_v4"
 MODEL_INPUT_SIZE = 1280  # BiRefNet HR-2K default inference size
 
 # Rule thresholds (first estimates, see module docstring).
@@ -42,7 +45,7 @@ FAST_MOTION_SHIFT = 0.04  # centroid shift per frame, as a share of the subject'
 FAST_MOTION_IOU = 0.85  # mask overlap between consecutive samples
 # Shape change between consecutive masks after aligning their centres (1 - IoU). Measured:
 # flying long hair 0.067-0.075; every other clip, including rigid motion at 48 px/frame,
-# <= 0.017. Only shape change (not movement) made the wide edge region pay off.
+# <= 0.017. v4: still measured (smoothing, report), no longer switches the edge region.
 DEFORMATION_MIN = 0.035
 FINE_DETAIL_MIN = 1.6  # edge-band high-frequency energy relative to the whole frame (info)
 NARROW_EDGE_REGION = 8  # NOVA default edge region (px)
@@ -234,34 +237,36 @@ def recommend(
     if features.edge_detail >= FINE_DETAIL_MIN:
         scene.append("fine edge detail")
 
-    # Edge region: on keyed ground truth the 48 px region lowered edge error only for long
-    # hair flying outside the mask (shape change). Rigid motion with blur at up to 48 px/frame
-    # and every steady clip were more accurate with 8 px (about half the error at speed).
+    # Edge region: 8 px on every shot. On keyed ground truth the 48 px region won only on one
+    # clip of flying long hair (0.0957 vs 0.1024) and lost on the held-out wind-blown hair clip
+    # (0.1142 vs 0.0836) with the same shape-change signal; every other clip, including rigid
+    # motion with blur up to 48 px/frame, was more accurate with 8 px.
     deforming = features.deformation >= DEFORMATION_MIN
     if deforming:
         scene.append(f"shape changes between frames ({features.deformation:.0%})")
-        recs.append(Recommendation(
-            "edge_region", str(WIDE_EDGE_REGION),
-            "The silhouette changes shape between frames (flying hair or cloth reaching past "
-            "the mask): the wide region lowered edge error there (0.0957 vs 0.1024; with SAM "
-            "masks 0.104 vs 0.139).",
-            "2026-11-29_motion_benchmarks",
-        ))
-    else:
-        extra = (
-            " On screen plates the 48 px region was steadier over time; choose it if the edge "
-            "flickers." if features.screen != "none" else ""
-        )
-        motion_note = (
+    notes = []
+    if fast:
+        notes.append(
             " Fast rigid motion with blur also matted better with 8 px (about half the error "
-            "at 24-48 px/frame)." if fast else ""
+            "at 24-48 px/frame)."
         )
-        recs.append(Recommendation(
-            "edge_region", str(NARROW_EDGE_REGION),
-            "The silhouette keeps its shape: the narrow region gave lower edge error on every "
-            "such keyed test (e.g. short hair 0.0322 vs 0.0407)." + motion_note + extra,
-            "2026-11-29_motion_benchmarks",
-        ))
+    if deforming:
+        notes.append(
+            " The silhouette changes shape (flying hair or cloth): 48 px helped on one such "
+            "clip and hurt on another (held-out, 27% worse); try the Flying hair preset only "
+            "if strands are cut off."
+        )
+    if features.screen != "none":
+        notes.append(
+            " On screen plates the 48 px region was steadier over time; choose it if the edge "
+            "flickers."
+        )
+    recs.append(Recommendation(
+        "edge_region", str(NARROW_EDGE_REGION),
+        "The narrow region gave lower edge error on 15 of 16 keyed tests (e.g. short hair "
+        "0.0322 vs 0.0407)." + "".join(notes),
+        "2026-11-29_heldout_windhair",
+    ))
     if fast or deforming:
         recs.append(Recommendation(
             "temporal_smoothing", "standard",

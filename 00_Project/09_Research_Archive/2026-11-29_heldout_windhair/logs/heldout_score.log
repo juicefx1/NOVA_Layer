@@ -1,0 +1,5 @@
+source                                       MAE   gross   dtSSD
+nchmarks/kb_101_012_windhair/default_raw  0.0836   7.90%  0.1855
+enchmarks/kb_101_012_windhair/flying_raw  0.1142  10.39%  0.1837
+rks/kb_101_012_windhair/default_smoothed  0.0835   7.89%  0.1852
+arks/kb_101_012_windhair/flying_smoothed  0.1139  10.36%  0.1831
