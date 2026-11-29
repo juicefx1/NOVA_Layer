@@ -1,0 +1,88 @@
+{
+  "speed_mps": 40.28,
+  "path_m": 13.76,
+  "flight_s": 0.342,
+  "flight_frames": 8.2,
+  "move_per_frame_m": 1.68,
+  "blur_length_m": 0.84,
+  "expected_peak_opacity": 0.087,
+  "focal_px": 2637.6,
+  "grain_std": 0.0018,
+  "frames": [
+    {
+      "frame": 100,
+      "peak_alpha": 0.0,
+      "streak_px": 0
+    },
+    {
+      "frame": 101,
+      "peak_alpha": 0.0,
+      "streak_px": 0
+    },
+    {
+      "frame": 102,
+      "peak_alpha": 0.0,
+      "streak_px": 0
+    },
+    {
+      "frame": 103,
+      "peak_alpha": 0.279,
+      "streak_px": 28.8
+    },
+    {
+      "frame": 104,
+      "peak_alpha": 0.265,
+      "streak_px": 52.2
+    },
+    {
+      "frame": 105,
+      "peak_alpha": 0.244,
+      "streak_px": 60.2
+    },
+    {
+      "frame": 106,
+      "peak_alpha": 0.223,
+      "streak_px": 70.6
+    },
+    {
+      "frame": 107,
+      "peak_alpha": 0.203,
+      "streak_px": 85.1
+    },
+    {
+      "frame": 108,
+      "peak_alpha": 0.182,
+      "streak_px": 104.6
+    },
+    {
+      "frame": 109,
+      "peak_alpha": 0.161,
+      "streak_px": 131.5
+    },
+    {
+      "frame": 110,
+      "peak_alpha": 0.141,
+      "streak_px": 171.5
+    },
+    {
+      "frame": 111,
+      "peak_alpha": 0.12,
+      "streak_px": 205.9
+    },
+    {
+      "frame": 112,
+      "peak_alpha": 0.0,
+      "streak_px": 0
+    },
+    {
+      "frame": 113,
+      "peak_alpha": 0.0,
+      "streak_px": 0
+    },
+    {
+      "frame": 114,
+      "peak_alpha": 0.0,
+      "streak_px": 0
+    }
+  ]
+}
