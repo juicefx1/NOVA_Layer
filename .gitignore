@@ -35,6 +35,7 @@ dist/
 # Generated test reports
 06_Test/reports/
 06_Test/benchmarks/
+06_Test/comfy_temp_backup/
 
 # Local virtual environments (repository root)
 .venv*/
