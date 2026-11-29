@@ -1,0 +1,8 @@
+mb_flyaway_v0 {"paired_shutter": 1.645, "n_across": 58, "n_along": 91, "points": 3457, "motion_median": 0.91, "width_median": 10.5, "fit_shutter": 2.859, "fit_w0": 8.52, "ratio_shutter_upper": 3.952}
+mb_flyaway_v8 {"paired_shutter": 1.139, "n_across": 2176, "n_along": 272, "points": 3495, "motion_median": 8.16, "width_median": 13.5, "fit_shutter": 1.562, "fit_w0": 5.0, "ratio_shutter_upper": 2.265}
+mb_flyaway_v24 {"paired_shutter": 0.801, "n_across": 1845, "n_along": 235, "points": 3150, "motion_median": 22.47, "width_median": 19.5, "fit_shutter": 1.221, "fit_w0": 2.41, "ratio_shutter_upper": 1.332}
+mb_flyaway_v48 {"paired_shutter": 0.793, "n_across": 1871, "n_along": 294, "points": 3213, "motion_median": 43.66, "width_median": 27.5, "fit_shutter": 1.101, "fit_w0": -1.7, "ratio_shutter_upper": 1.077}
+mb_man_v0 {"paired_shutter": NaN, "n_across": 2, "n_along": 158, "points": 3657, "motion_median": 0.5, "width_median": 8.0, "fit_shutter": 0.59, "fit_w0": 7.94, "ratio_shutter_upper": NaN}
+mb_man_v8 {"paired_shutter": -0.383, "n_across": 1912, "n_along": 295, "points": 3862, "motion_median": 7.09, "width_median": 10.5, "fit_shutter": -0.966, "fit_w0": 15.46, "ratio_shutter_upper": 1.722}
+mb_man_v24 {"paired_shutter": 0.0, "n_across": 1871, "n_along": 247, "points": 3709, "motion_median": 20.81, "width_median": 15.0, "fit_shutter": -0.08, "fit_w0": 15.32, "ratio_shutter_upper": 1.256}
+mb_man_v48 {"paired_shutter": 0.197, "n_across": 1706, "n_along": 274, "points": 3542, "motion_median": 38.56, "width_median": 21.0, "fit_shutter": 0.189, "fit_w0": 15.23, "ratio_shutter_upper": 0.944}

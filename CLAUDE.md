@@ -236,7 +236,9 @@ QT_QPA_PLATFORM=offscreen python -m pytest -m "not real_model and not real_host"
   recommends edge region / smoothing / edge colour / input resize per setting (`shot_rules_v4`:
   always 8 px; v3's "48 px on shape change ≥ 0.035" failed its first held-out clip, wind-blown
   hair LIE_101_012: 8 px 0.084 vs 48 px 0.114; shape change now only adds smoothing and a hint
-  to try the Flying hair preset; synthetic motion benchmarks showed 8 px wins at all speeds)
+  to try the Flying hair preset; synthetic motion benchmarks showed 8 px wins at all speeds;
+  PROVISIONAL: keyed benchmarks use ideal key masks, which favour 8 px; with real SAM masks
+  long_hair favoured 48 px; re-test windhair with SAM 2.1 masks before trusting v4)
   with evidence; UI "Analyze shot" in Matte Edge Settings, artist applies. Thresholds set in-sample on 9 clips; keyed benchmarks: `tools/build_keyed_benchmark.py`.
   Relighting passes: MoGe-3 normals good on upper-body shots, fail on the close-up composite
   (research archive 2026-11-28_relighting_survey).

@@ -70,3 +70,20 @@ alpha there). Mean per zone pixel:
   runtime cannot see. The texture of the extra alpha does not separate the cases either (smooth
   share 0.72–0.95 on all clips). Implication: improve mask coverage of hair (tracker, e.g.
   SAM 3.1 gained on long_hair) rather than widen the matting band.
+
+## Correction (same day): not a held-out shot, and the masks were ideal
+- `long_hair` (11-26) and `kb_101_012_windhair` come from the **same shot** (LIE_101_012,
+  frames 180–203 vs 120–143), with different backgrounds and keyers. The test above is held out
+  in frames and construction, **not** in shot. "First held-out test" overstated it.
+- The mask differs: long_hair uses MatAnyone 2 alpha > 0.5 (a model's mask, tight on the hair);
+  windhair and every kb_* benchmark use the key's own alpha > 0.5 with holes filled, i.e. an
+  **ideal** mask. 8 px trusts the mask edge, so ideal masks favour 8 px. With real SAM 2.1 masks
+  on long_hair, 48 px won clearly (0.104 vs 0.139).
+- Oracle check (`scripts/cover_masks.py`, mask ∪ key alpha > 0.1, holes filled, 8 px): long_hair
+  0.2035, windhair 0.1485, both far worse; hole filling makes the gaps between strands solid.
+  A wider mask is not a fix by itself.
+- **shot_rules_v4 is provisional.** The deciding test is windhair with real tracker masks
+  (SAM 2.1 Tiny/Small: `Claude outputs/run_windhair_sam2_masks.command`, runs on the Mac).
+  SAM 3.1 in ComfyUI could not provide them: since ComfyUI was restarted with `--gpu-only`
+  (11-28, for MoGe) it returns a tiled mask on frame 2 and empty masks after, on long_hair too
+  (it tracked fine on 11-28). Probable cause: MPS fp16 under `--gpu-only`; unconfirmed.
