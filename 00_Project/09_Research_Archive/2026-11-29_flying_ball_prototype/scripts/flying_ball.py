@@ -41,6 +41,8 @@ def main():
     ap.add_argument("--speed", type=float, default=145.0, help="km/h"); ap.add_argument("--rpm", type=float, default=2200)
     ap.add_argument("--diameter", type=float, default=0.073); ap.add_argument("--samples", type=int, default=32)
     ap.add_argument("--lead", type=int, default=3, help="plate frames before the ball enters")
+    ap.add_argument("--key", type=float, default=0.25, help="share of directional light (0 = pure overcast)")
+    ap.add_argument("--passes", action="store_true", help="also write sharp RGBA + forward motion + depth EXR")
     a = ap.parse_args()
     a.out.mkdir(parents=True, exist_ok=True); (a.out / "rgba").mkdir(exist_ok=True); (a.out / "comp").mkdir(exist_ok=True)
     # plate frames
@@ -65,7 +67,12 @@ def main():
     grain = float(np.percentile(tiles, 20))
     light = np.array([-0.4, -0.7, -0.6]); light /= np.linalg.norm(light)
     base = np.array([0.86, 0.84, 0.80]); stitch = np.array([0.65, 0.12, 0.10])
-    ambient = float(np.median(pl)) * 0.9  # overcast fill from the plate's mid level
+    # Environment: sky = mean colour of the brightest 2% of the plate (overcast sky/white walls),
+    # ground bounce = plate median. A sphere under an overcast dome: upward-facing normals see
+    # the sky, downward ones the ground; `key` adds a soft directional term for shape.
+    lum = pl.mean(-1); sky = pl[lum >= np.percentile(lum, 98)].mean(0); ground = np.median(pl.reshape(-1, 3), 0)
+    sky_rgb = np.clip(sky / max(base.mean(), 1e-3) * 0.92, 0, 1.2)  # white ball reads slightly below sky
+    key = a.key
     nframes = int(math.ceil(T * a.fps)) + 2 * a.lead
     rng = np.random.default_rng(0); stats = []
     for i in range(min(nframes, len(plates))):
@@ -76,13 +83,11 @@ def main():
             P = P0 + v0 * t + 0.5 * g * t * t; return np.array([f * P[0] / P[2], f * P[1] / P[2]])
         ta, tb = tf - a.shutter / a.fps / 2, tf + a.shutter / a.fps / 2
         n_s = max(a.samples, int(np.ceil(np.linalg.norm(scr(tb) - scr(ta)) / 0.5)))
-        for s in range(n_s):
-            t = tf + a.shutter / a.fps * ((s + 0.5) / n_s - 0.5)
-            if t < 0 or t > T: continue
+        def draw(t, acc_rgb, acc_a, zbuf=None):
             P = P0 + v0 * t + 0.5 * g * t * t
             u, w_ = f * P[0] / P[2] + cx0, f * P[1] / P[2] + cy0; r = f * R / P[2]
             x0, x1 = int(max(0, u - r - 2)), int(min(W, u + r + 3)); y0, y1 = int(max(0, w_ - r - 2)), int(min(H, w_ + r + 3))
-            if x1 <= x0 or y1 <= y0: continue
+            if x1 <= x0 or y1 <= y0: return
             yy, xx = np.mgrid[y0:y1, x0:x1].astype(np.float32)
             dx, dy = (xx + 0.5 - u) / r, (yy + 0.5 - w_) / r; d2 = dx*dx + dy*dy
             cov = np.clip((1 - np.sqrt(d2)) * r + 0.5, 0, 1)  # anti-aliased disc coverage
@@ -90,15 +95,38 @@ def main():
             Rm = rot(spin_axis, omega * t); nb = n @ Rm  # body-frame normal (spinning texture)
             m = seam(nb[..., 0], nb[..., 1], nb[..., 2])[..., None]
             alb = base * (1 - m) + stitch * m
-            shade = ambient + (1 - ambient) * np.clip(-(n @ light), 0, 1)[..., None] * 0.8
+            up = np.clip(-n[..., 1], -1, 1)[..., None]  # +1 facing up (image y is down)
+            env = sky_rgb * (0.5 + 0.5 * up) + ground * (0.5 - 0.5 * up) * 0.6
+            shade = env * (1 - key) + sky_rgb * key * np.clip(-(n @ light), 0, 1)[..., None] * 1.6
             col = np.clip(alb * shade, 0, 1)
             acc_rgb[y0:y1, x0:x1] += col * cov[..., None]; acc_a[y0:y1, x0:x1] += cov
+            if zbuf is not None:
+                zbuf[y0:y1, x0:x1] = np.where(cov > 0, P[2] - R * np.sqrt(np.clip(1 - d2, 0, 1)), zbuf[y0:y1, x0:x1])
+        for s in range(n_s):
+            t = tf + a.shutter / a.fps * ((s + 0.5) / n_s - 0.5)
+            if 0 <= t <= T: draw(t, acc_rgb, acc_a)
         alpha = acc_a / n_s; prem = acc_rgb / n_s
         rgb = np.where(alpha[..., None] > 1e-4, prem / np.maximum(alpha[..., None], 1e-4), 0)  # straight colour
         if alpha.max() > 0:
             rgb = np.clip(rgb + rng.normal(0, grain, rgb.shape).astype(np.float32) * (alpha[..., None] > 0), 0, 1)
         import cv2  # 16-bit RGBA PNG (straight alpha)
         cv2.imwrite(str(a.out / "rgba" / f"ball_{a.first+i:04d}.png"), np.round(np.dstack([rgb[..., ::-1], alpha]) * 65535).astype(np.uint16))
+        if a.passes:
+            import OpenEXR
+            sr = np.zeros((H, W, 3), np.float32); sa = np.zeros((H, W), np.float32); z = np.full((H, W), 1e6, np.float32)
+            if 0 <= tf <= T: draw(tf, sr, sa, z)
+            srgb = np.where(sa[..., None] > 1e-4, sr / np.maximum(sa[..., None], 1e-4), 0)
+            # forward motion in px/frame at frame time (Nuke convention: +v is up)
+            dt = 1e-3; m = (scr(min(tf + dt, T)) - scr(max(tf - dt, 0))) / (min(tf + dt, T) - max(tf - dt, 0)) / a.fps if 0 <= tf <= T else np.zeros(2)
+            fu = np.where(sa > 0, m[0], 0).astype(np.float32); fv = np.where(sa > 0, -m[1], 0).astype(np.float32)
+            flip = lambda x: np.ascontiguousarray(x[::-1])  # EXR rows top-down; Nuke reads y up but keeps image orientation
+            ch = {"R": srgb[..., 0] * sa, "G": srgb[..., 1] * sa, "B": srgb[..., 2] * sa, "A": sa,
+                  "forward.u": fu, "forward.v": fv, "depth.Z": np.where(sa > 0, z, 0).astype(np.float32)}
+            ch = {k: np.ascontiguousarray(v.astype(np.float32)) for k, v in ch.items()}
+            (a.out / "passes").mkdir(exist_ok=True)
+            OpenEXR.File({"compression": OpenEXR.ZIP_COMPRESSION, "type": OpenEXR.scanlineimage}, ch).write(
+                str(a.out / "passes" / f"ball_sharp_{a.first+i:04d}.exr"))
+            np.savez_compressed(a.out / "passes" / f"sharp_{a.first+i:04d}.npz", a=sa, u=fu, v=-fv)
         bg = np.asarray(Image.open(plates[i]).convert("RGB"), np.float32) / 255
         comp = rgb * alpha[..., None] + bg * (1 - alpha[..., None])
         Image.fromarray(np.round(comp * 255).astype(np.uint8)).save(a.out / "comp" / f"comp_{a.first+i:04d}.png")
@@ -108,7 +136,7 @@ def main():
     meta = {"speed_mps": round(v, 2), "path_m": round(L, 2), "flight_s": round(T, 3), "flight_frames": round(T * a.fps, 1),
             "move_per_frame_m": round(v / a.fps, 3), "blur_length_m": round(v / a.fps * a.shutter, 3),
             "expected_peak_opacity": round(min(1, a.diameter / (v / a.fps * a.shutter)), 3),
-            "focal_px": round(f, 1), "grain_std": round(grain, 4), "frames": stats}
+            "focal_px": round(f, 1), "grain_std": round(grain, 4), "sky_rgb": [round(float(x), 3) for x in sky_rgb], "frames": stats}
     (a.out / "element.json").write_text(json.dumps(meta, indent=2)); print(json.dumps({k: v for k, v in meta.items() if k != "frames"}))
     print([ (s["frame"], s["peak_alpha"], s["streak_px"]) for s in stats ])
 main()

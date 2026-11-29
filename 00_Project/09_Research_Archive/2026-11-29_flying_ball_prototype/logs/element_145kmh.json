@@ -8,6 +8,11 @@
   "expected_peak_opacity": 0.087,
   "focal_px": 2637.6,
   "grain_std": 0.0018,
+  "sky_rgb": [
+    0.84,
+    0.841,
+    0.843
+  ],
   "frames": [
     {
       "frame": 100,

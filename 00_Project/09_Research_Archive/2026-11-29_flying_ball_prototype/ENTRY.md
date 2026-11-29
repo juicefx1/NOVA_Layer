@@ -34,3 +34,25 @@ than generate it; a reference is a check, not an input.
 - No shadow, no depth of field, no occlusion by foreground (needs a NOVA Layer matte).
 - Validation against a real reference clip (size, streak length, opacity) when one is available.
 - Belongs in NOVA Comp as a part (like the muzzle flash); prototype kept here for the record.
+
+## Update (same day): environment lighting + Nuke passes
+- **Lighting**: sky = mean colour of the brightest 2% of the plate (here RGB 0.84), ground bounce =
+  plate median; normals facing up see the sky, facing down the ground; `--key` (0.25) adds a soft
+  directional term. The ball now reads light grey. It is still darker than the sky behind it,
+  which is physically right: a white sphere at the horizon sees half sky, half ground.
+- **Passes** (`--passes`): one multi-layer EXR per frame, `passes/ball_sharp_####.exr`, holding
+  the sharp ball at frame time (premultiplied RGBA), `forward.u/forward.v` (px/frame, +v up) and
+  `depth.Z` (m). Nuke: Read → VectorBlur (uv = forward, shutter ≈ 0.5, centred) → Merge over.
+  The artist can change the shutter in comp.
+- **Check, vector route vs integrated render** (alpha inside the streak, 145 km/h):
+
+| frame | speed px/f | peak integrated / vector | MAE | overlap (alpha > 0.02) |
+|---|---|---|---|---|
+| 103 (enters mid-shutter) | 71 | 0.279 / 0.280 | 0.084 | 0.57 |
+| 104–110 | 83–300 | e.g. 0.203 / 0.200 | 0.004–0.006 | 0.94–0.98 |
+| 111 (leaves) | 416 | 0.120 / 0.123 | 0.013 | 0.87 |
+
+  The vector route matches except where the ball appears or disappears inside the shutter
+  interval; use the integrated RGBA for those frames (or overall when exact).
+- Shadow pass not made: needs a ground plane/camera height; under overcast light a ball's
+  shadow is nearly invisible anyway.
