@@ -12,16 +12,16 @@ RUNS = {"long": ("long_hair", "masks_model", [181, 186, 191]), "wind_m": ("kb_10
         "wind_s2t": ("kb_101_012_windhair", "sam2t_masks", [121, 126, 131, 136, 141]),
         "wind_s2s": ("kb_101_012_windhair", "sam2s_masks", [121, 126, 131, 136, 141])}
 var = sys.argv[1]
-size, flipavg = var[1:5], var.endswith('f')
+size, flipavg = var[1:5], (var.endswith('f') and var != 'z2')
 for r, (bench, masks, ks) in RUNS.items():
     for k in ks:
-        src = T/f's{size}'/r/f'k{k}.png'
-        if not src.exists() or (flipavg and not (T/f's{size}'/r/f'k{k}_flip.png').exists()):
+        src = T/'z2'/r/f'k{k}.png' if var == 'z2' else T/f's{size}'/r/f'k{k}.png'
+        if not src.exists() or (flipavg and not (T/folder/r/f'k{k}_flip.png').exists()):
             continue
         use = src
         if flipavg:
             a = np.asarray(Image.open(src)).astype(np.float64)
-            b = np.asarray(ImageOps.mirror(Image.open(T/f's{size}'/r/f'k{k}_flip.png'))).astype(np.float64)
+            b = np.asarray(ImageOps.mirror(Image.open(T/folder/r/f'k{k}_flip.png'))).astype(np.float64)
             use = Path('/tmp')/f'favg_{size}_{r}_{k}.png'
             Image.fromarray(np.round((a + b) / 2).astype(np.uint16)).save(use)
         json.dump({f'{bench}_{k:04d}': str(use)}, open('/tmp/teach_map.json', 'w'))

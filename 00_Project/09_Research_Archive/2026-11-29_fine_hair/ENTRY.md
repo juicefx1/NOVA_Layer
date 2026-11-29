@@ -190,3 +190,12 @@ full sequence:
 - Exception: flyaway — ease 0.0526 vs pall 0.0249 flicker while more accurate (0.0182 vs 0.0203);
   the chained flow is less reliable on its thin strands. `pall` is the safe fallback.
 - Cost: one DIS flow per frame pair per key direction (here ~2 s/frame on 4 CPU cores).
+
+## Addendum 6: strand-local colour alpha as teacher — fails (`scripts/teacher_strand.py`)
+Background sampled 3 px to both sides of the pixel along the normal of the local orientation (the
+side least like hair), hair colour from opaque hair nearby (sigma 15), alpha by projection; used on
+1–2% of the frame (edge zone, contrast > 0.1). Key frames: 0.1158 vs 48 px 0.0968
+(`logs/teacher_strand_local_background.log`). On the replaced pixels (`logs/teacher_strand_diag.log`)
+MAE 0.20–0.25 vs 48 px 0.11–0.19, and alpha biased low (e.g. long 0.29 vs truth 0.35). Strand
+colour varies (highlights, shade) and one pixel's colour cannot fix alpha, hair colour and background
+at once. Rejected.
