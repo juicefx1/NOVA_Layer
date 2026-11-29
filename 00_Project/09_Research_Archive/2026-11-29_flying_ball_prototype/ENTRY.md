@@ -56,3 +56,9 @@ than generate it; a reference is a check, not an input.
   interval; use the integrated RGBA for those frames (or overall when exact).
 - Shadow pass not made: needs a ground plane/camera height; under overcast light a ball's
   shadow is nearly invisible anyway.
+
+## Ported to NOVA Comp (same day)
+`nova-comp` commit 13e5883: node `nova.fx.flying_object` (`nova_graph/projectile.py`) and part
+`part.flying_object` (Flying ball), scene-linear ACEScg, bit-exact outside the streak, deterministic,
+proxy-capable, optional holdout matte (e.g. a Layer matte). Test `tests/flying_object.py`. The same commit
+lets Comp accept Layer snapshots of project schema 1.5–1.8 (it rejected everything after 1.4).
