@@ -144,7 +144,14 @@ class ColorAffinityMattingBackend(LegacyColorAffinityMattingBackend):
 
     algorithm_name = "statistical_color_matting_v2"
 
-    def estimate_alpha(self, *, source_rgb, trimap, should_cancel, depth=None):
+    def estimate_alpha(
+        self,
+        *,
+        source_rgb: NDArray[np.uint8],
+        trimap: Trimap,
+        should_cancel: CancelChecker,
+        depth: NDArray[np.float32] | None = None,
+    ) -> NDArray[np.float32]:
         from nova_layer.object_workflow.adapters.statistical_edge import refine_statistical_alpha
         return refine_statistical_alpha(
             source_rgb, trimap.as_array(), trimap.unknown_radius,

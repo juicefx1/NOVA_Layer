@@ -4,13 +4,17 @@ This is a single-frame Lambert preview, not SwitchLight inference or a PBR rende
 """
 
 from pathlib import Path
+from typing import Any
 
 import numpy as np
+from numpy.typing import NDArray
 from PIL import Image
 
+PassArrays = tuple[NDArray[np.uint8], NDArray[np.uint8], NDArray[np.uint8]]
 
-def load_passes(base_color: Path, normal: Path, alpha: Path) -> tuple:
-    arrays = []
+
+def load_passes(base_color: Path, normal: Path, alpha: Path) -> PassArrays:
+    arrays: list[NDArray[np.uint8]] = []
     for path, mode in ((base_color, "RGB"), (normal, "RGB"), (alpha, "L")):
         with path.open("rb") as stream:
             header = stream.read(25)
@@ -27,11 +31,19 @@ def load_passes(base_color: Path, normal: Path, alpha: Path) -> tuple:
             arrays.append(np.asarray(image.convert(mode)).copy())
     if len({item.shape[:2] for item in arrays}) != 1:
         raise ValueError("All passes must have identical dimensions and describe the same frame.")
-    return tuple(arrays)
+    return arrays[0], arrays[1], arrays[2]
 
 
-def relight_preview(base, normals, alpha, *, azimuth=0.0, elevation=0.0,
-                    intensity=1.0, ambient=0.15):
+def relight_preview(
+    base: NDArray[Any],
+    normals: NDArray[Any],
+    alpha: NDArray[Any],
+    *,
+    azimuth: float = 0.0,
+    elevation: float = 0.0,
+    intensity: float = 1.0,
+    ambient: float = 0.15,
+) -> NDArray[np.uint8]:
     """Return straight RGBA, with normal data decoded without a color transform."""
     if not np.isfinite([azimuth, elevation, intensity, ambient]).all():
         raise ValueError("Light parameters must be finite.")
@@ -47,4 +59,5 @@ def relight_preview(base, normals, alpha, *, azimuth=0.0, elevation=0.0,
     shaded = np.clip(linear * (ambient + intensity * diffuse[:, :, None]), 0, 1)
     srgb = np.where(shaded <= 0.0031308, shaded * 12.92,
                     1.055 * shaded ** (1 / 2.4) - 0.055)
-    return np.dstack((np.rint(srgb * 255).astype(np.uint8), alpha))
+    result: NDArray[np.uint8] = np.dstack((np.rint(srgb * 255).astype(np.uint8), alpha))
+    return result

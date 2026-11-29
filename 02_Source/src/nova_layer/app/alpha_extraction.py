@@ -145,7 +145,9 @@ def render_matte_view(
         result = rgb * alpha
     else:  # overlay
         red = np.array([220.0, 30.0, 30.0], dtype=np.float32)
-        plate = rgb if source_rgb is None else source_rgb.astype(np.float32)
-        tinted = plate * 0.45 + red * 0.55
-        result = plate * alpha + tinted * (1.0 - alpha)
+        base: NDArray[np.float32] = (
+            rgb if source_rgb is None else source_rgb.astype(np.float32)
+        )
+        tinted = base * 0.45 + red * 0.55
+        result = base * alpha + tinted * (1.0 - alpha)
     return np.asarray(np.rint(result).clip(0, 255), dtype=np.uint8)

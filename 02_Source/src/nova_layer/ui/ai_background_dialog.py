@@ -1,11 +1,15 @@
 """Explicit cloud submission, asynchronous preview, and candidate-only persistence."""
 
+from __future__ import annotations
+
 import os
+from collections.abc import Callable
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 from PIL import Image
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QImage, QPixmap
+from PySide6.QtGui import QCloseEvent, QImage, QPixmap
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -20,23 +24,37 @@ from PySide6.QtWidgets import (
 
 from nova_layer.adapters.persistence.safe_paths import resolve_within_root
 from nova_layer.app.ai_background import (
+    BackgroundEngine,
     BackgroundError,
+    BackgroundResult,
     MiniMaxBackgroundEngine,
     composite_background,
     read_rgba,
 )
 from nova_layer.app.render_color_metadata import load_render_color_metadata
 
+if TYPE_CHECKING:
+    from PySide6.QtWidgets import QWidget
+
+    from nova_layer.app.project_controller import ProjectController
+
 
 class AIBackgroundDialog(QDialog):
-    def __init__(self, controller, parent=None, *, engine_factory=MiniMaxBackgroundEngine):
+    def __init__(
+        self,
+        controller: ProjectController,
+        parent: QWidget | None = None,
+        *,
+        engine_factory: Callable[[str], BackgroundEngine] = MiniMaxBackgroundEngine,
+    ) -> None:
         super().__init__(parent)
         self.controller = controller
         self.engine_factory = engine_factory
         self.context = controller.ai_background_context()
-        self.foreground = None
-        self.result = None
-        self.views = {}
+        self.foreground: np.ndarray | None = None
+        # Shadows QDialog.result(); the name is part of the dialog's tested interface.
+        self.result: BackgroundResult | None = None  # type: ignore[assignment]
+        self.views: dict[str, np.ndarray] = {}
         self.frame_number = 0
         self.submitted_prompt = ""
         self.jobs = controller.create_auxiliary_jobs()
@@ -59,12 +77,17 @@ class AIBackgroundDialog(QDialog):
         form = QFormLayout()
         self.sources = QComboBox()
         shot = controller.active_shot
+        if shot is None:
+            raise ValueError("Open a shot before generating an AI background.")
         layer = shot.smart_layers[0]
         for preview in layer.extraction_previews:
             if shot.range_start <= preview.frame_number <= shot.range_end:
                 self.sources.addItem(f"Preview · frame {preview.frame_number}", preview)
         for render in layer.renders:
-            metadata = load_render_color_metadata(controller.package_path, render)
+            root = controller.package_path
+            if root is None:
+                continue
+            metadata = load_render_color_metadata(root, render)
             if (not metadata or metadata.get("color_policy") != "preview"
                     or metadata.get("premultiplied") is not False
                     or metadata.get("scene_linear") is not False):
@@ -118,7 +141,7 @@ class AIBackgroundDialog(QDialog):
         self.reload_history()
         self.load_source()
 
-    def load_source(self, *_):
+    def load_source(self, *_: Any) -> None:
         self.result = None
         self.foreground = None
         self.views = {}
@@ -133,10 +156,13 @@ class AIBackgroundDialog(QDialog):
             )
             return
         try:
-            path = resolve_within_root(self.controller.package_path, source.image_reference)
+            root = self.controller.package_path
+            shot = self.controller.active_shot
+            if root is None or shot is None:
+                raise BackgroundError("Open a saved project and shot first.")
+            path = resolve_within_root(root, source.image_reference)
             self.foreground = read_rgba(path)
             self.frame_number = source.frame_number
-            shot = self.controller.active_shot
             if self.foreground.shape[:2] != (shot.media.height, shot.media.width):
                 raise BackgroundError("Source RGBA dimensions do not match this shot.")
             self.views["Original RGB"] = self.foreground[:, :, :3]
@@ -149,7 +175,7 @@ class AIBackgroundDialog(QDialog):
             self.generate_button.setEnabled(False)
             self.status.setText(str(exc))
 
-    def generate(self):
+    def generate(self) -> None:
         if self.jobs.is_running or self.foreground is None:
             return
         if self.context != self.controller.ai_background_context():
@@ -183,14 +209,17 @@ class AIBackgroundDialog(QDialog):
         if not started:
             self._finished("This processing session is closing. Reopen AI Background.")
 
-    def _set_busy(self, busy):
+    def _set_busy(self, busy: bool) -> None:
         for widget in (self.sources, self.key, self.prompt, self.consent, self.history):
             widget.setEnabled(not busy)
         self.generate_button.setEnabled(not busy and self.foreground is not None)
         self.cancel_button.setEnabled(busy)
 
-    def _completed(self, job):
+    def _completed(self, job: Any) -> None:
         self._set_busy(False)
+        if self.foreground is None:
+            self._finished("The source frame is no longer loaded; result was not attached.")
+            return
         if self.context != self.controller.ai_background_context():
             self._finished("Project changed during generation; result was not attached.")
             return
@@ -210,14 +239,14 @@ class AIBackgroundDialog(QDialog):
         )
         self.consent.setChecked(False)
 
-    def _finished(self, message):
+    def _finished(self, message: str) -> None:
         self._set_busy(False)
         self.result = None
         self.save_button.setEnabled(False)
         self.consent.setChecked(False)
         self.status.setText(message)
 
-    def show_view(self, *_):
+    def show_view(self, *_: Any) -> None:
         array = self.views.get(self.view.currentText())
         if array is None:
             self.preview.setText("No result for this view.")
@@ -229,8 +258,8 @@ class AIBackgroundDialog(QDialog):
         qimage = QImage(rgb.data, w, h, rgb.strides[0], QImage.Format.Format_RGB888).copy()
         self.preview.setPixmap(QPixmap.fromImage(qimage))
 
-    def save_candidate(self):
-        if self.result is None or self.jobs.is_running:
+    def save_candidate(self) -> None:
+        if self.result is None or self.foreground is None or self.jobs.is_running:
             return
         if self.controller.save_ai_background_candidate(
             context=self.context,
@@ -247,15 +276,17 @@ class AIBackgroundDialog(QDialog):
                 "Candidate saved. Original matte and production renders are unchanged."
             )
 
-    def reload_history(self):
+    def reload_history(self) -> None:
         self.history.blockSignals(True)
         self.history.clear()
         self.history.addItem("Saved background candidates…", None)
-        for index, record in enumerate(self.controller.active_shot.smart_layers[0].ai_backgrounds):
+        shot = self.controller.active_shot
+        records = shot.smart_layers[0].ai_backgrounds if shot is not None else []
+        for index, record in enumerate(records):
             self.history.addItem(f"Candidate {index + 1} · frame {record.frame_number}", record)
         self.history.blockSignals(False)
 
-    def load_history(self, *_):
+    def load_history(self, *_: Any) -> None:
         record = self.history.currentData()
         if record is None:
             return
@@ -263,12 +294,15 @@ class AIBackgroundDialog(QDialog):
         self.save_button.setEnabled(False)
         self.views = {}
         try:
+            root = self.controller.package_path
+            if root is None:
+                raise ValueError("Open a saved project first.")
             for label, relative in (
                 ("Original RGB", record.foreground_reference),
                 ("Generated background", record.background_reference),
                 ("Composite", record.composite_reference),
             ):
-                path = resolve_within_root(self.controller.package_path, relative)
+                path = resolve_within_root(root, relative)
                 with Image.open(path) as image:
                     if image.width * image.height > 20_000_000:
                         raise ValueError("Candidate exceeds the preview pixel limit.")
@@ -279,7 +313,7 @@ class AIBackgroundDialog(QDialog):
             self.status.setText(str(exc))
         self.show_view()
 
-    def reject(self):
+    def reject(self) -> None:
         if self.jobs.is_running:
             self.status.setText(
                 "Wait for the request to finish. Discard does not stop server billing."
@@ -289,7 +323,7 @@ class AIBackgroundDialog(QDialog):
         self.key.clear()
         super().reject()
 
-    def closeEvent(self, event):
+    def closeEvent(self, event: QCloseEvent) -> None:
         if self.jobs.is_running:
             event.ignore()
             self.status.setText("Wait for the request to finish before closing.")

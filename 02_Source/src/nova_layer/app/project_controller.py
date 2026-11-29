@@ -3685,10 +3685,12 @@ class ProjectController(QObject):
             names = ("base_color.png", "normal.png", "alpha.png")
             for name, array in zip(names, arrays, strict=True):
                 Image.fromarray(array).save(destination / name)
-            record = RelightPassSet(frame_number=frame_number, **{
-                field: (relative / name).as_posix()
-                for field, name in zip(("base_color", "normal", "alpha"), names, strict=True)
-            })
+            record = RelightPassSet(
+                frame_number=frame_number,
+                base_color=(relative / names[0]).as_posix(),
+                normal=(relative / names[1]).as_posix(),
+                alpha=(relative / names[2]).as_posix(),
+            )
             layer.relight_passes.append(record)
             outcome = self._save_current()
             if not outcome:
@@ -5958,7 +5960,8 @@ class ProjectController(QObject):
                     ),
                     visible=bool(np.any(result.mask)),
                     area_ratio=float(
-                        np.count_nonzero(result.mask) / max(1, np.count_nonzero(master_mask))
+                        int(np.count_nonzero(result.mask))
+                        / max(1, int(np.count_nonzero(master_mask)))
                     ),
                     artist_evidence=artist_evidence,
                     capability_evidence=capability_evidence,

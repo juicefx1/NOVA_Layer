@@ -177,7 +177,10 @@ def opencv_farneback_flow() -> FlowEstimator:
     def estimate(curr: NDArray[np.float32], other: NDArray[np.float32]) -> Flow:
         a = np.clip(curr * 255.0, 0, 255).astype(np.uint8)
         b = np.clip(other * 255.0, 0, 255).astype(np.uint8)
-        flow = cv2.calcOpticalFlowFarneback(a, b, None, 0.5, 4, 21, 5, 7, 1.5, 0)
+        # OpenCV's stubs (Mac) reject flow=None although the runtime accepts it; call
+        # through Any so the check passes with and without the stubs installed.
+        farneback: Any = cv2.calcOpticalFlowFarneback
+        flow = farneback(a, b, None, 0.5, 4, 21, 5, 7, 1.5, 0)
         return np.asarray(flow, dtype=np.float32)
 
     return estimate

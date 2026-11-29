@@ -5,10 +5,11 @@ import binascii
 import io
 import json
 from dataclasses import dataclass
+from pathlib import Path
 from threading import Event
-from typing import Protocol
+from typing import Any, Protocol
 from urllib.error import HTTPError, URLError
-from urllib.request import HTTPRedirectHandler, Request, build_opener
+from urllib.request import HTTPRedirectHandler, OpenerDirector, Request, build_opener
 
 import numpy as np
 from PIL import Image
@@ -39,7 +40,7 @@ class BackgroundEngine(Protocol):
     def generate(self, reference: np.ndarray, prompt: str, cancel: Event) -> BackgroundResult: ...
 
 
-def read_rgba(path) -> np.ndarray:
+def read_rgba(path: str | Path) -> np.ndarray:
     with Image.open(path) as image:
         if image.format != "PNG" or image.mode != "RGBA":
             raise BackgroundError("Select a straight-alpha RGBA PNG exported by NOVA.")
@@ -48,7 +49,7 @@ def read_rgba(path) -> np.ndarray:
         return np.asarray(image).copy()
 
 
-def validate_rgb(rgb):
+def validate_rgb(rgb: np.ndarray) -> None:
     if rgb.dtype != np.uint8 or rgb.ndim != 3 or rgb.shape[2] != 3:
         raise BackgroundError("Background must be an RGB uint8 image.")
     h, w = rgb.shape[:2]
@@ -70,16 +71,19 @@ def composite_background(foreground: np.ndarray, background: np.ndarray) -> np.n
     bg = background.astype(np.float32) / 255
     alpha = foreground[:, :, 3:4].astype(np.float32) / 255
 
-    def linear(x):
+    def linear(x: np.ndarray) -> np.ndarray:
         return np.where(x <= 0.04045, x / 12.92, ((x + 0.055) / 1.055) ** 2.4)
 
     mixed = linear(fg) * alpha + linear(bg) * (1 - alpha)
     srgb = np.where(mixed <= 0.0031308, mixed * 12.92, 1.055 * mixed ** (1 / 2.4) - 0.055)
-    return np.clip(np.rint(srgb * 255), 0, 255).astype(np.uint8)
+    result: np.ndarray = np.clip(np.rint(srgb * 255), 0, 255).astype(np.uint8)
+    return result
 
 
 class NoRedirect(HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
+    def redirect_request(
+        self, req: Request, fp: Any, code: int, msg: str, headers: Any, newurl: str
+    ) -> None:
         # Do not forward a credential or image payload to another origin.
         return None
 
@@ -87,7 +91,7 @@ class NoRedirect(HTTPRedirectHandler):
 class MiniMaxBackgroundEngine:
     """One paid request, no retries, no redirect, no result-URL fetch."""
 
-    def __init__(self, api_key: str, *, opener=None):
+    def __init__(self, api_key: str, *, opener: OpenerDirector | None = None) -> None:
         if not api_key.strip():
             raise BackgroundError("Set MINIMAX_API_KEY before starting NOVA.")
         if any(ord(char) < 33 or ord(char) > 126 for char in api_key.strip()):
@@ -95,7 +99,7 @@ class MiniMaxBackgroundEngine:
         self._api_key = api_key.strip()
         self._opener = opener or build_opener(NoRedirect())
 
-    def generate(self, reference, prompt, cancel):
+    def generate(self, reference: np.ndarray, prompt: str, cancel: Event) -> BackgroundResult:
         validate_rgb(reference)
         if cancel.is_set():
             raise BackgroundError("Cancelled before submission.")
