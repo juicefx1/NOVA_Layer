@@ -102,3 +102,26 @@ one long_hair frame (181) predicting windhair 120–131 (~50 frames away, other 
 → One corrected frame carries about 5–15 frames on this fast-hair shot: a keyframe workflow
 (a corrected frame every ~10 frames, the model re-learned or blended between keys), not one frame
 per shot.
+
+## Addendum 2: keyframe workflow simulation (`scripts/fh_keyframes.py`)
+A corrected frame (here: the truth) every K frames; in-between frames filled by `blend` (per-key
+models mixed by distance) or `pooled` (one model trained on all keys). Only non-key frames scored.
+| run | 8 px | 48 px | rule v5 | oracle | keys every 5, blend | keys every 5, **pooled** |
+|---|---|---|---|---|---|---|
+| long | 0.1293 | 0.0962 | 0.0962 | 0.0713 | 0.0872 | **0.0866** |
+| windhair (model) | 0.1473 | 0.1351 | 0.1351 | 0.1099 | 0.1220 | **0.1196** |
+| short | 0.0538 | 0.0532 | 0.0538 | 0.0377 | 0.0359 | **0.0336** |
+| man | 0.0771 | 0.1074 | 0.0771 | 0.0717 | 0.0377 | **0.0341** |
+| flyaway | 0.0391 | 0.0454 | 0.0391 | 0.0329 | **0.0201** | 0.0202 |
+| windhair SAM Tiny | 0.1120 | 0.1128 | 0.1128 | 0.0774 | 0.0793 | **0.0750** |
+| windhair SAM Small | 0.1099 | 0.1134 | 0.1134 | 0.0765 | 0.0789 | **0.0757** |
+| mean | 0.0955 | 0.0948 | 0.0896 | 0.0682 | 0.0658 | **0.0635** |
+Fine-hair zone (pooled): recall 0.72 / false 1.60 (8 px 0.43 / 2.38, 48 px 0.57 / 5.33).
+Keys every 10 (windhair 23 frames): pooled 0.0796 / 0.0795 (Tiny/Small) vs 8 px 0.1137 / 0.1104,
+48 px 0.1135 / 0.1140.
+- Pooled beats rule v5 by 29% and even the per-pixel oracle on average, now also on fast long hair
+  (0.0866 vs 48 px 0.0962).
+- **Popping at keys** (`logs/keyframes_flicker_windhair_s2s.log`): sequences with the key frames
+  pasted in flicker more (every 10: 0.1437, worst 0.308 at the frame after a key; every 5: 0.1720)
+  than 48 px (0.0977). The key frame and its predicted neighbour differ in character. Needed:
+  predict the key frames too (use the model's output, not the pasted key) or ease between them.
