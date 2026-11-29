@@ -21,7 +21,11 @@ from fh_features import NAMES, RUNS, B  # noqa: E402
 from research_fusion_benchmark import index, load_alpha  # noqa: E402
 
 GROUPS = {"lie101012": ["long", "wind_m", "wind_s2t", "wind_s2s"], "short": ["short"],
-          "man": ["man"], "flyaway": ["flyaway"]}
+          "man": ["man"], "flyaway": ["flyaway"],
+          # added 2026-11-30 (tracker-like masks v2); set FH_GROUPS=old for the original four shots
+          "back": ["back"], "messy": ["messy"], "longback": ["longback"], "green": ["green"]}
+if os.environ.get("FH_GROUPS") == "old":
+    GROUPS = {g: GROUPS[g] for g in ("lie101012", "short", "man", "flyaway")}
 SUBSETS = {
     "all": NAMES,
     "passes": ["a8", "a48", "d48_8", "a8_blur", "a48_blur", "a48_max7", "sdist"],
@@ -100,7 +104,7 @@ print(f"held {held} subset {subset} mode {MODE}: trained on {len(y)} rows in {ti
 for r in GROUPS[held]:
     clip, a, b, mdir, d8, d48 = RUNS[r]
     A8 = index(B / clip / d8)
-    out = B / clip / f"fh_{subset}{'' if MODE == 'regress' else '_sel'}{('_within' + os.environ.get('FH_TAG', '')) if WITHIN else ''}_{r}"
+    out = B / clip / f"fh_{subset}{'' if MODE == 'regress' else '_sel'}{('_within' + os.environ.get('FH_TAG', '')) if WITHIN else os.environ.get('FH_TAG', '')}_{r}"
     out.mkdir(exist_ok=True)
     for k in range(a, b + 1):
         if WITHIN and (k in TRAIN_FRAMES or (TEST_FROM and k < a + (b - a + 1) // 2)):

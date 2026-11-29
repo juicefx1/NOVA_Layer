@@ -31,6 +31,11 @@ RUNS = {
     "flyaway": ("kb_101_056_flyaway", 20, 31, "masks_model", "model_d8", "model_f48"),
     "wind_s2t": ("kb_101_012_windhair", 121, 143, "sam2t_masks", "s2t_d8", "s2t_f48"),
     "wind_s2s": ("kb_101_012_windhair", 121, 143, "sam2s_masks", "s2s_d8", "s2s_f48"),
+    # added 2026-11-30 with tracker-like masks v2 (model_masks_v2.py)
+    "back": ("kb_107_012_field", 12, 23, "masks_model", "model_d8", "model_f48"),
+    "messy": ("kb_102_008_messy", 8, 19, "masks_model", "model_d8", "model_f48"),
+    "longback": ("kb_116_028_longback", 10, 21, "masks_model", "model_d8", "model_f48"),
+    "green": ("kb_102_014_green", 10, 21, "masks_model", "model_d8", "model_f48"),
 }
 NAMES = ["a8", "a48", "d48_8", "a8_blur", "a48_blur", "a48_max7", "sdist", "L", "A", "Bc", "L_std",
          "L_hp", "h1_max", "h1_min", "h2_max", "h2_min", "coher", "grad", "dIB", "dIF", "dFB", "col_a"]

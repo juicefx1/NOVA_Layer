@@ -245,3 +245,30 @@ model trained on many shots. `LIE_107_012_0030` (back view, bob hair woman + man
 suit outline is likely spill (truth error); tracking markers are keyed as objects outside the band.
 `LIE_101_004_0020` (crowd under blue sky) → `kb_101_004_crowd`, valid 86% but **unusable**: blue haze
 punches holes through the crowd. Review image `06_Test/reports/new_benchmarks_review.jpg`.
+
+## Addendum 9 (2026-11-30): toward a general, automatic refiner — more shots, same failure
+Owner: the goal is full automation (an artist frame already costs most of the work), so the
+per-shot learner must become a model trained beforehand on many shots.
+- **Tracker-like masks v2** (`scripts/model_masks_v2.py`): general BiRefNet segmentation limited to
+  40 px around the subject. v1 kept whole components, so background-plate people touching the subject
+  were swallowed (the reason messy/longback/green were excluded). Edge distance to the truth edge on
+  the scored boundary, median / p90: back 1.1 / 61.7 px, messy 2.6 / 38.6, longback 8.3 / 51.9,
+  green 1.0 / 40.4. `kb_107_012_back` (crowd background) was replaced by `kb_107_012_field`
+  (TEST_0020 background) — both background plates contain people.
+- **Eight shot groups** (old four + back, messy, longback, green), leave one shot out
+  (`logs/cross_shot_8groups.log`), mean edge MAE over 11 runs:
+  8 px 0.1310, 48 px 0.1194, oracle 0.0972, learned alpha 0.1481, learned pass selector 0.1300.
+  Still no gain across shots; the selector stays close to 8 px.
+- **The new shots disagree with rule v5.** By ideal-mask shape change (0.002–0.009) they are static,
+  so v5 picks 8 px, but 48 px is better on back (−24%), messy (−29%) and longback (−9%) — hair or
+  soft edges reaching far past the mask, not motion. A truth-free signal tried here, extra 48 px
+  alpha outside the mask per perimeter px (`logs/outer_extra_signal.log`), does not separate them
+  either (man 4.05 favours 8 px, back 5.33 / messy 7.46 favour 48 px, long 3.04 favours 48 px).
+- **Shape change measured on tracker-like masks is unstable**: man 0.114, back 0.101, longback 0.110
+  vs 0.002–0.009 on ideal masks (mask jitter). If SAM masks jitter like this, rule v5 will call
+  static shots "deforming". To check with real SAM 2.1 masks.
+- Caution: all methods score 0.17–0.30 on back and longback — truth problems likely (spill on the
+  suit outline, soft focus); these runs need a visual truth review before they are trusted.
+Conclusion so far: the features carry the information (per-shot learning works), but with eight
+shots — two of them doubtful — a general model does not transfer. Clean, varied data (the owner's
+original screen plates) is the bottleneck.
