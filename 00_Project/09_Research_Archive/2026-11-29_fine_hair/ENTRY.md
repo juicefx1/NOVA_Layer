@@ -283,3 +283,28 @@ genuinely hard soft-focus edge where both passes are wrong along the whole band.
 change on tracker-like masks probably has the same cause (background people entering and leaving
 the mask). Real SAM 2.1 masks are needed to judge both: `Claude outputs/run_sam2_shape_check.command`
 (SAM 2.1 Small on nine clips; shape change on ideal / tracker-like / SAM masks).
+
+## Addendum 10: rule v5's shape-change signal on real SAM 2.1 masks (`logs/sam2_shape_check.log`)
+SAM 2.1 Small (MPS, 0.8–1.05 s/frame) tracked from the first frame's benchmark mask on nine clips.
+| clip | ideal | tracker-like (v1/v2) | **SAM 2.1 Small** | rule v5 on SAM |
+|---|---|---|---|---|
+| man | 0.003 | 0.114 | 0.004 | 8 px |
+| flyaway | 0.005 | 0.004 | 0.006 | 8 px |
+| short_hair | 0.005 | 0.020 | 0.005 | 8 px |
+| long_hair | 0.052 | 0.067 | 0.050 | 48 px |
+| windhair | 0.048 | 0.045 | **0.036** | 48 px (just above 0.035) |
+| back (field) | 0.009 | 0.101 | **0.037** | **48 px (just above; pose is static, camera pans)** |
+| messy | 0.007 | 0.017 | 0.006 | 8 px |
+| longback | 0.002 | 0.110 | 0.008 | 8 px |
+| green | 0.009 | 0.013 | 0.010 | 8 px |
+- SAM masks are as steady as the ideal masks on 7 of 9 clips: the jitter seen earlier was the
+  segmentation proxy, not a property of a tracker. Rule v5 decides the same on SAM as on ideal masks
+  for 8 of 9 clips.
+- Margin is thin: windhair (0.036) and back (0.037) sit right at the 0.035 threshold; on back the
+  pose is static but SAM's mask (IoU vs truth 0.70 — it also follows parts the key leaves out)
+  changes with the camera pan, so v5 would choose 48 px there. Which region is better on back with
+  SAM masks is not measured yet.
+- SAM 2.1 Small mask quality vs truth: 0.96–0.99 IoU on the hair clips (man 0.993, flyaway 0.976,
+  short 0.978, long 0.962, windhair 0.960, green 0.950, messy 0.919, longback 0.910).
+Decision: keep rule v5; note the borderline zone (0.03–0.04) as uncertain for a later
+"hold the previous choice" or two-signal rule. No product change tonight.

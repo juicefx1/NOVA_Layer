@@ -1,0 +1,38 @@
+== kb_102_013_man 60-71
+frame 71: confidence 0.995  IoU 0.9923
+{"tracker": "sam2", "checkpoint": "sam2.1_hiera_small", "device": "mps", "frames": 12, "seconds_total": 11.573, "seconds_per_frame": 1.052, "mean_iou_vs_truth": 0.99265, "min_iou_vs_truth": 0.99113}
+== kb_101_056_flyaway 20-31
+frame 31: confidence 0.991  IoU 0.9780
+{"tracker": "sam2", "checkpoint": "sam2.1_hiera_small", "device": "mps", "frames": 12, "seconds_total": 9.482, "seconds_per_frame": 0.862, "mean_iou_vs_truth": 0.9761, "min_iou_vs_truth": 0.97259}
+== short_hair 101-112
+frame 112: confidence 0.995  IoU 0.9766
+{"tracker": "sam2", "checkpoint": "sam2.1_hiera_small", "device": "mps", "frames": 12, "seconds_total": 10.383, "seconds_per_frame": 0.944, "mean_iou_vs_truth": 0.97784, "min_iou_vs_truth": 0.97637}
+== long_hair 181-192
+frame 192: confidence 0.976  IoU 0.9368
+{"tracker": "sam2", "checkpoint": "sam2.1_hiera_small", "device": "mps", "frames": 12, "seconds_total": 10.139, "seconds_per_frame": 0.922, "mean_iou_vs_truth": 0.96156, "min_iou_vs_truth": 0.93283}
+== kb_101_012_windhair 120-131
+frame 131: confidence 0.969  IoU 0.9643
+{"tracker": "sam2", "checkpoint": "sam2.1_hiera_small", "device": "mps", "frames": 12, "seconds_total": 8.989, "seconds_per_frame": 0.817, "mean_iou_vs_truth": 0.96042, "min_iou_vs_truth": 0.94999}
+== kb_107_012_field 12-23
+frame 23: confidence 0.973  IoU 0.6977
+{"tracker": "sam2", "checkpoint": "sam2.1_hiera_small", "device": "mps", "frames": 12, "seconds_total": 8.979, "seconds_per_frame": 0.816, "mean_iou_vs_truth": 0.70393, "min_iou_vs_truth": 0.68081}
+== kb_102_008_messy 8-19
+frame 19: confidence 0.983  IoU 0.9208
+{"tracker": "sam2", "checkpoint": "sam2.1_hiera_small", "device": "mps", "frames": 12, "seconds_total": 8.707, "seconds_per_frame": 0.792, "mean_iou_vs_truth": 0.91885, "min_iou_vs_truth": 0.91749}
+== kb_116_028_longback 10-21
+frame 21: confidence 0.988  IoU 0.9020
+{"tracker": "sam2", "checkpoint": "sam2.1_hiera_small", "device": "mps", "frames": 12, "seconds_total": 8.838, "seconds_per_frame": 0.803, "mean_iou_vs_truth": 0.91019, "min_iou_vs_truth": 0.90204}
+== kb_102_014_green 10-21
+frame 21: confidence 0.992  IoU 0.9470
+{"tracker": "sam2", "checkpoint": "sam2.1_hiera_small", "device": "mps", "frames": 12, "seconds_total": 8.737, "seconds_per_frame": 0.794, "mean_iou_vs_truth": 0.95042, "min_iou_vs_truth": 0.94383}
+clip                   ideal   tracker-like  SAM 2.1 Small   (rule v5: >= 0.035 -> 48 px)
+kb_102_013_man               0.003       0.114       0.004
+kb_101_056_flyaway           0.005       0.004       0.006
+short_hair                   0.005       0.020       0.005
+long_hair                    0.052       0.067       0.050
+kb_101_012_windhair          0.048       0.045       0.036
+kb_107_012_field             0.009       0.101       0.037
+kb_102_008_messy             0.007       0.017       0.006
+kb_116_028_longback          0.002       0.110       0.008
+kb_102_014_green             0.009       0.013       0.010
+DONE
