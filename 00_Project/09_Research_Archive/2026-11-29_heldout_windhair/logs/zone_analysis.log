@@ -1,0 +1,9 @@
+clip                   truthZ  wideZ  wideErrZ  hazeZ  strandZ | MAE8 MAE48 (zone-only err 8 / 48)
+short_hair             0.0103 0.0211 0.0291  0.76  0.24 | zone err 8px 0.0113 48px 0.0291
+long_hair              0.1513 0.2034 0.1107  0.79  0.21 | zone err 8px 0.1339 48px 0.1107
+kb_102_013_man         0.0001 0.1051 0.1052  0.95  0.05 | zone err 8px 0.0079 48px 0.1052
+kb_101_056_flyaway     0.0388 0.0120 0.0368  0.44  0.56 | zone err 8px 0.0371 48px 0.0368
+kb_102_008_messy       0.0341 0.1228 0.1158  0.88  0.12 | zone err 8px 0.0408 48px 0.1158
+kb_116_028_longback    0.0124 0.2085 0.2082  0.87  0.13 | zone err 8px 0.0172 48px 0.2082
+kb_102_014_green       0.0354 0.0274 0.0102  0.78  0.22 | zone err 8px 0.0337 48px 0.0102
+kb_101_012_windhair    0.0511 0.0677 0.0798  0.72  0.28 | zone err 8px 0.0536 48px 0.0798

@@ -45,3 +45,28 @@ high) over the dark crowd next to the hair.
   case. The variable "shape change" was real but did not decide the outcome.
 - Open question: what made long_hair different (mask tightness vs hair spread, hair density,
   background contrast)? Needs more positive cases (final mattes from past shows).
+
+## Addendum: why 48 px helped only on long_hair (`logs/zone_analysis.log`, `scripts/zone.py`)
+Zone = valid pixels outside the subject mask, 8–48 px away (only the wide region can put
+alpha there). Mean per zone pixel:
+
+| clip | true alpha in zone | zone error 8 px | zone error 48 px |
+|---|---|---|---|
+| long_hair | **0.151** | 0.134 | **0.111** |
+| windhair (held-out) | 0.051 | **0.054** | 0.080 |
+| short_hair | 0.010 | **0.011** | 0.029 |
+| kb_102_013_man | 0.000 | **0.008** | 0.105 |
+| kb_101_056_flyaway | 0.039 | 0.037 | 0.037 |
+| kb_102_008_messy | 0.034 | **0.041** | 0.116 |
+| kb_116_028_longback | 0.012 | **0.017** | 0.208 |
+| kb_102_014_green | 0.035 | 0.034 | **0.010** |
+
+- The wide region pays off only where much real hair lies far outside the mask (long_hair:
+  3× more true alpha in the zone than any other clip). Elsewhere it mostly adds haze or leaks
+  onto lookalike background (man, longback, messy).
+- On windhair there is real hair in the zone (0.051), but the wide pass puts alpha in the wrong
+  places (zone error 0.080 > the 0.054 of leaving it empty).
+- The decisive variable is **how far the true hair spreads beyond the mask**, which the
+  runtime cannot see. The texture of the extra alpha does not separate the cases either (smooth
+  share 0.72–0.95 on all clips). Implication: improve mask coverage of hair (tracker, e.g.
+  SAM 3.1 gained on long_hair) rather than widen the matting band.
