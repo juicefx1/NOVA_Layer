@@ -1,0 +1,8 @@
+short_hair             model-mask IoU vs truth 0.982 (min 0.955), mean edge offset -1.6 px
+long_hair              model-mask IoU vs truth 0.956 (min 0.892), mean edge offset -2.4 px
+kb_101_012_windhair    model-mask IoU vs truth 0.952 (min 0.931), mean edge offset +2.4 px
+kb_102_013_man         model-mask IoU vs truth 0.966 (min 0.927), mean edge offset -2.3 px
+kb_101_056_flyaway     model-mask IoU vs truth 0.979 (min 0.976), mean edge offset +1.8 px
+kb_102_008_messy       model-mask IoU vs truth 0.577 (min 0.480), mean edge offset -108.8 px
+kb_116_028_longback    model-mask IoU vs truth 0.570 (min 0.222), mean edge offset +20.5 px
+kb_102_014_green       model-mask IoU vs truth 0.675 (min 0.670), mean edge offset +19.3 px

@@ -1,0 +1,15 @@
+== short_hair (101-112)
+r/06_Test/benchmarks/short_hair/model_d8  0.0530   4.96%  0.1051
+/06_Test/benchmarks/short_hair/model_f48  0.0507   4.86%  0.1019
+== long_hair (181-192)
+er/06_Test/benchmarks/long_hair/model_d8  0.1324  14.10%  0.2780
+r/06_Test/benchmarks/long_hair/model_f48  0.1009   5.83%  0.1924
+== kb_101_012_windhair (120-131)
+/benchmarks/kb_101_012_windhair/model_d8  0.1414  15.99%  0.2345
+benchmarks/kb_101_012_windhair/model_f48  0.1306  12.70%  0.1888
+== kb_102_013_man (60-71)
+_Test/benchmarks/kb_102_013_man/model_d8  0.0742   8.40%  0.1131
+Test/benchmarks/kb_102_013_man/model_f48  0.1064  11.34%  0.0953
+== kb_101_056_flyaway (20-31)
+t/benchmarks/kb_101_056_flyaway/model_d8  0.0392   2.35%  0.0652
+/benchmarks/kb_101_056_flyaway/model_f48  0.0453   2.67%  0.0641
