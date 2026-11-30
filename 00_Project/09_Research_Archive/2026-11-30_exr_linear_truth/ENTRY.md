@@ -278,3 +278,36 @@ CG station): `kbb_051_0410` (1001–1012), `kbb_051_0410b` (1035–1046), `kbb_0
 
 **Prediction** (before SAM tracking and renders): 8 px has the lower edge MAE on all four; on
 `0480b` (moving long hair, shape ≈ 0.04) the margin is smallest and 48 px is steadier.
+
+**Truth-tool bug found on 0410**: SAM vs key mask IoU 0.48. The keyer's hole filling flood-filled from
+the top-left corner, so for a subject spanning the full frame height everything on her other side became
+a "hole" and joined the subject mask. Now a hole is a background component that touches no image border
+(`build_keyed_benchmark.py`). 0480 unchanged, 0480b ≤ 0.05 % px (its SAM masks kept); 0410/0410b rebuilt
+and re-tracked (SAM IoU 0.978 / 0.954). Earlier benchmarks: subjects did not span the full height.
+
+**Result** (`logs/bib_windows_score.log`):
+
+| window | SAM shape | 8 px MAE / gross / dtSSD | 48 px MAE / gross / dtSSD | better |
+|---|---|---|---|---|
+| 0410 (static, front) | 0.001 | 0.0785 / 9.5% / 0.079 | **0.0775** / 7.9% / **0.067** | 48 (−1 %, tie) |
+| 0410b | 0.001 | **0.0803** / 10.8% / 0.078 | 0.0939 / 11.1% / **0.065** | 8 (+17 %) |
+| 0480 (front) | 0.022 | **0.0518** / 4.6% / 0.143 | 0.0552 / 3.6% / **0.119** | 8 (+7 %) |
+| 0480b (walking away, hair moving) | 0.040 | 0.0755 / 9.3% / 0.211 | **0.0671** / 8.1% / **0.172** | **48 (−11 %)** |
+
+The prediction failed on 0480b (48 px wins on accuracy and steadiness) and was a tie on 0410.
+
+## 13. All real-tracker-mask runs (23) and a second signal
+`scripts/second_signal.py`, `logs/second_signal.log`. Policy means (edge MAE): **always 8 px 0.0764**,
+per-run best 0.0748, rule v5 0.0809, always 48 px 0.0992; 48 px better in 3 of 23 (long_hair −23 %,
+kbb 0480b −11 %, kbb 0410 −1 %). Always-8 is within 2 % of the per-run oracle; v5 is 6 % worse than it.
+
+Truth-free second signals tried for the 48 px cases — `ext` (48 px alpha mass > 4 px outside the SAM
+mask per perimeter px), `gap` (ext − same for 8 px), `dis` (|a48 − a8| in the band): long_hair has a
+large gap (5.3), but so do man, messy, field and longback where 8 px wins by 63–163 % (the wide region
+spreads onto busy backgrounds), and 0480b has a small one (0.21). Neither these nor shape change
+separate the three 48 px cases. What the 48 px wins share by eye: long hair moving away from the
+body over a plain or soft background — not yet a measurable rule.
+
+Product conclusion: recommend 8 px by default (it is also the most accurate fixed choice on every truth
+type tested: keyed movie/log/linear, production artist matte, camera-original linear key); offer
+Flying hair (48 px) for long hair in motion when temporal steadiness matters, as a user choice.

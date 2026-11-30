@@ -249,9 +249,12 @@ def key_frame(
         subject_label = 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
     subject = labels == subject_label
     # Fill holes (screen pockets inside the subject stay part of its mask, like SAM masks).
-    flood = subject.astype(np.uint8).copy()
-    cv2.floodFill(flood, np.zeros((height + 2, width + 2), np.uint8), (0, 0), 2)
-    subject = (flood != 2)
+    # A hole is a background region that touches no image border. (A flood fill from the top-left
+    # corner also filled everything beside a subject that spans the full height, e.g. BIB_101_051.)
+    count_bg, labels_bg = cv2.connectedComponents((~subject).astype(np.uint8), connectivity=4)
+    border = np.unique(np.concatenate(
+        [labels_bg[0], labels_bg[-1], labels_bg[:, 0], labels_bg[:, -1]]))
+    subject = subject | ~np.isin(labels_bg, border)
     subject = cv2.morphologyEx(
         subject.astype(np.uint8), cv2.MORPH_CLOSE,
         cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (15, 15)),
