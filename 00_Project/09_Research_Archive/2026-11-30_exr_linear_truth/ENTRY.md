@@ -111,3 +111,36 @@ Absolute bias does not: signed error on soft-truth pixels (`signed_err.py`) is �
 and each truth comes with its own composite (the network sees a different image), so no claim
 "the AI makes strands too opaque / too transparent" is made from these benchmarks. A truth where
 the composite is fixed and only the alpha encoding varies is needed for that question.
+
+## 8. Rule v5 vs v6 on real SAM 2.1 Small masks — v6 rejected, v5 threshold questioned
+Renders from the SAM 2.1 Small masks of the shape check (`sam2s_shape_masks`, 11 frames per clip,
+9 clips; HR-2K 1280 via ComfyUI, presets default 8 px / flying_hair 48 px → `model_s8` / `model_s48`).
+Script `scripts/sam_v6_check.py`, logs `logs/sam_v6_check.log`, `logs/sam_v6_score.log`.
+
+| clip | shape (SAM) | rej | 8 px MAE / dtSSD | 48 px MAE / dtSSD | better | v5 | v6 |
+|---|---|---|---|---|---|---|---|
+| man | 0.004 | 0.70 | **0.0604** / 0.064 | 0.1016 / 0.073 | 8 | 8 | 8 |
+| flyaway | 0.006 | 0.06 | **0.0383** / 0.066 | 0.0451 / 0.062 | 8 | 8 | 8 |
+| short_hair | 0.005 | 0.00 | **0.0368** / 0.058 | 0.0427 / 0.074 | 8 | 8 | 8 |
+| long_hair | 0.050 | 0.02 | 0.1161 / 0.223 | **0.0897** / 0.156 | 48 | 48 | 48 |
+| windhair | 0.036 | 1.28 | **0.1136** / 0.240 | 0.1226 / 0.183 | 8 | 48 | 48 |
+| field | 0.037 | 6.83 | **0.1109** / 0.130 | 0.1833 / 0.088 | 8 | 48 | 48 |
+| messy | 0.006 | 3.20 | **0.0712** / 0.100 | 0.1158 / 0.106 | 8 | 8 | 48 |
+| longback | 0.008 | 14.71 | **0.0893** / 0.124 | 0.2346 / 0.156 | 8 | 8 | 48 |
+| green | 0.010 | 17.36 | **0.0601** / 0.090 | 0.0987 / 0.078 | 8 | 8 | 48 |
+
+Policy means: always 8 px **0.0774**, always 48 px 0.1149, per-clip best 0.0745, **v5 0.0835**, v6 0.1089.
+
+- **v6 is rejected.** With SAM masks, `rej` is high exactly where 8 px wins (messy 3.2, longback 14.7,
+  green 17.4): the 48 px pass itself leaks or drops regions (longback: it spreads onto the
+  soft-focus man beside her, `06_Test/reports/longback_sam_48.jpg`), so "48 px disagrees with the
+  mask" is not evidence that the mask is wrong. The earlier v6 gain came from tracker-like masks that
+  swallowed neighbours — a property of the proxy masks, not of SAM.
+- **v5 is worse than always-8 px on SAM masks** (0.0835 vs 0.0774): its two borderline picks
+  (windhair 0.036, field 0.037, both just above 0.035) lose on MAE (+8 %, +65 %). Only long_hair
+  (0.050) gains from 48 px. 48 px still has lower dtSSD on windhair/field (−24 %, −32 %), the old
+  accuracy-vs-steadiness trade-off. A threshold of ~0.045 would give the per-clip best on these 9
+  clips, but it is chosen in-sample on 9 clips (2 of them the same shot) — not shipped; noted as the
+  candidate for the next shot-rule revision, together with the "0.03–0.04 zone" question.
+- Mask quality again decides the answer: ideal masks → 8 px, tracker-like proxies → 48 px often,
+  real SAM masks → 8 px except genuinely fast long hair.

@@ -1,0 +1,27 @@
+== kb_102_013_man
+_Test/benchmarks/kb_102_013_man/model_s8  0.0604   6.80%  0.0638
+Test/benchmarks/kb_102_013_man/model_s48  0.1016  10.77%  0.0728
+== kb_101_056_flyaway
+t/benchmarks/kb_101_056_flyaway/model_s8  0.0383   2.26%  0.0658
+/benchmarks/kb_101_056_flyaway/model_s48  0.0451   2.71%  0.0618
+== short_hair
+r/06_Test/benchmarks/short_hair/model_s8  0.0368   3.20%  0.0578
+/06_Test/benchmarks/short_hair/model_s48  0.0427   3.81%  0.0737
+== long_hair
+er/06_Test/benchmarks/long_hair/model_s8  0.1161  12.29%  0.2230
+r/06_Test/benchmarks/long_hair/model_s48  0.0897   4.29%  0.1564
+== kb_101_012_windhair
+/benchmarks/kb_101_012_windhair/model_s8  0.1136  12.83%  0.2396
+benchmarks/kb_101_012_windhair/model_s48  0.1226  11.20%  0.1825
+== kb_107_012_field
+est/benchmarks/kb_107_012_field/model_s8  0.1109  11.70%  0.1295
+st/benchmarks/kb_107_012_field/model_s48  0.1833  19.00%  0.0876
+== kb_102_008_messy
+est/benchmarks/kb_102_008_messy/model_s8  0.0712   5.89%  0.0997
+st/benchmarks/kb_102_008_messy/model_s48  0.1158   6.48%  0.1062
+== kb_116_028_longback
+/benchmarks/kb_116_028_longback/model_s8  0.0893   9.87%  0.1241
+benchmarks/kb_116_028_longback/model_s48  0.2346  25.71%  0.1557
+== kb_102_014_green
+est/benchmarks/kb_102_014_green/model_s8  0.0601   6.70%  0.0896
+st/benchmarks/kb_102_014_green/model_s48  0.0987  10.36%  0.0778
