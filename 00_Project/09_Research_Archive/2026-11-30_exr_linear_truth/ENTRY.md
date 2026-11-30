@@ -193,3 +193,63 @@ does not separate that case from w000/w078/w240. Conclusion for the product: wit
 the narrow 8 px region is the accurate default even on wind-blown long hair; 48 px buys temporal
 steadiness at an accuracy cost. Product change (rule v5 → always 8 px, 48 px as an opt-in for
 steadiness) needs the owner's decision.
+
+## 10. Final check with a production artist matte (LIE_107_012_0030) — set up, prediction first
+The owner copied the shot's comp folder: `comp/precomp/src/alpha/alpha_v001` (Nuke, 93 frames, EXR n+1001,
+data window around the two people) = premultiplied **linear** foreground + A, made by a compositor. Its RGB
+equals LogC3→linear of the plate EXR in opaque areas (ratio 1.000 on R, G, B), which confirms the LogC3
+assumption of §2/§4. Alignment with the movie key: n+1001, no shift (upper-body |Δ| 0.0076).
+
+**What it says about our keyed truth** (`kb_107_012_field`, frames 12–35):
+- In the band of the key's subject mask, key vs artist MAE 0.171 / 16 % gross — almost all at the
+  **top edge of the concrete wall**: the key's subject mask merges the opaque, non-screen wall, and a
+  strip of its top edge is screen-backed and scored (`06_Test/reports/prod_err_20.jpg`). A set edge was
+  being scored as subject edge (like the car window on `green`, §2026-11-29).
+- In a band around the artist's silhouettes (people only), key vs artist MAE **0.070**, signed +0.025,
+  gross 5.1 %. On the bob hair the key has a ring of ~0.85 alpha on an edge that is opaque in the plate
+  and in the artist matte (`prod_zoom_18.png`): the colour-difference key reads edge spill / sheen as
+  transparency. So keyed truths carry a ~0.07 edge error of their own on clean opaque edges.
+- Existing field renders scored in the people band: against the artist matte 48 px wins
+  (SAM masks 0.0501 vs 0.0780; proxy masks 0.0395 vs 0.1017), against the key 8 px wins (0.0594 vs
+  0.0904). The two truths disagree on the ranking — but these comps were built from the key, so neither
+  is the exact truth for them.
+
+**New benchmark that is exact by construction** (`scripts/build_production_benchmark.py`): the artist's
+foreground (unpremultiplied, despilled along the screen colour, premultiplied again) over the CG
+station environment `LIE_101_004_0020 bgA` (no people, scene-linear) in linear light, encoded to the
+movie look, plate grain on the foreground. Truth = artist A, valid everywhere. Windows `kp_107_012_a`
+(12–23, CG 1001), `_b` (40–51, CG 1040), `_c` (70–81, CG 1080). Visual check `kp_review*.jpg`: no spill
+line, no lookalike people (the first try over TEST_0020 had a person in a puffer jacket behind them).
+
+**Prediction** (before SAM tracking and rendering): on SAM 2.1 Small masks 8 px has the lower edge MAE
+on all three windows (16 earlier SAM runs: 15 for 8 px), with 48 px steadier. If 48 px wins here, the
+keyed truths' opaque-edge ring is suspected of favouring 8 px, and the 16-run conclusion must be
+re-examined before any product change.
+
+**Result** (SAM 2.1 Small IoU vs the artist matte 0.983–0.985; SAM shape change 0.012 / 0.008 / 0.008 →
+rule v5 picks 8 px; `logs/production_windows_score.log`, `06_Test/reports/kp_b_zoom.png`):
+
+| window | 8 px MAE / gross / dtSSD | 48 px MAE / gross / dtSSD |
+|---|---|---|
+| kp_a (12–23) | **0.0278** / 3.8% / **0.056** | 0.0284 / 3.9% / 0.057 |
+| kp_b (40–51) | **0.0287** / 4.2% / 0.043 | 0.0299 / 4.5% / **0.038** |
+| kp_c (70–81) | **0.0289** / 4.7% / **0.041** | 0.0297 / 4.9% / 0.042 |
+
+- The prediction held, but narrowly: 8 px is 2–4 % better on all three; steadiness is a tie. The large
+  8-vs-48 gap on `kb_107_012_field` (0.111 vs 0.183 with SAM masks) was mostly the scored wall edge.
+- Errors against an exact truth are about **3× lower** than on keyed benchmarks of comparable shots
+  (0.028 vs 0.06–0.11): a large part of what keyed benchmarks call "error" is the key's own edge error.
+  Rankings on keyed benchmarks have so far survived every truth change (§7, here); absolute numbers do not.
+- Against the artist matte the AI matte is slightly **too transparent on soft edge pixels**
+  (−0.14 on pixels with 0.05 < A < 0.95; −0.016 over the band), the same for 8 and 48 px. The artist's
+  edge is a little wider and softer — a production convention as much as physics, so this is reported
+  relative to the artist, not as a physical bias.
+- Limitation: this shot has a still, clean bob and a short-haired man; no production matte with flying
+  hair exists in the data yet. The question "48 px for fast long hair" is answered only by keyed truths.
+
+## 11. Conclusion of this entry (for the product decision)
+Across every real-tracker-mask run (19: 9 clips + 7 windows on keyed truths, 3 windows on a production
+matte), 8 px has the lower edge MAE in 18; 48 px wins once (long_hair) and is usually steadier.
+Shape change does not identify the one case. Candidate product change (owner's decision): recommend
+8 px by default; keep Flying hair (48 px) as an opt-in for steadiness. Truth-construction lessons:
+score the set out (opening/wall edges), prefer production mattes when they exist, and key in linear light.

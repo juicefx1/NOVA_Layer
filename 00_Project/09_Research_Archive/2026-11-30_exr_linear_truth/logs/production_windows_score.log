@@ -1,0 +1,15 @@
+== kp_107_012_a
+06_Test/benchmarks/kp_107_012_a/model_s8  0.0278   3.78%  0.0561
+6_Test/benchmarks/kp_107_012_a/model_s48  0.0284   3.89%  0.0571
+== kp_107_012_b
+06_Test/benchmarks/kp_107_012_b/model_s8  0.0287   4.23%  0.0426
+6_Test/benchmarks/kp_107_012_b/model_s48  0.0299   4.48%  0.0381
+== kp_107_012_c
+06_Test/benchmarks/kp_107_012_c/model_s8  0.0289   4.72%  0.0410
+6_Test/benchmarks/kp_107_012_c/model_s48  0.0297   4.86%  0.0415
+kp_107_012_a            model_s8   signed -0.0163  on soft-truth px -0.1393
+kp_107_012_a            model_s48  signed -0.0170  on soft-truth px -0.1438
+kp_107_012_b            model_s8   signed -0.0148  on soft-truth px -0.1358
+kp_107_012_b            model_s48  signed -0.0152  on soft-truth px -0.1403
+kp_107_012_c            model_s8   signed -0.0162  on soft-truth px -0.1491
+kp_107_012_c            model_s48  signed -0.0173  on soft-truth px -0.1555
