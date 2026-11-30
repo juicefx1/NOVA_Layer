@@ -1,0 +1,6 @@
+== kr_101_004_sc_a
+Test/benchmarks/kr_101_004_sc_a/model_s8  0.0893  10.09%  0.2123
+est/benchmarks/kr_101_004_sc_a/model_s48  0.2004  21.75%  0.2148
+== kr_101_004_sc_b
+Test/benchmarks/kr_101_004_sc_b/model_s8  0.2073  21.83%  0.3366
+est/benchmarks/kr_101_004_sc_b/model_s48  0.5100  51.74%  0.2797

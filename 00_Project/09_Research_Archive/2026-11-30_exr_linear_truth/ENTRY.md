@@ -325,3 +325,21 @@ Windows `kr_101_004_sc_a` (1040–1051), `kr_101_004_sc_b` (1120–1131).
 **Prediction**: 8 px has the lower edge MAE against the roto on both (busy background: the wide region
 spreads onto neighbours, as on the crowd-background keyed benchmarks); absolute errors are larger than on
 screen benchmarks because a hard roto edge scores every soft AI edge pixel (hair, motion blur) as error.
+
+**Result** (SAM 2.1 Small IoU vs roto 0.972 / 0.909; `logs/roto_windows_score.log`, `06_Test/reports/kr_b_review.jpg`):
+
+| window | 8 px MAE / gross / dtSSD | 48 px MAE / gross / dtSSD |
+|---|---|---|
+| kr_sc_a (1040–1051) | **0.0893** / 10.1% / **0.212** | 0.2004 / 21.8% / 0.215 |
+| kr_sc_b (1120–1131) | **0.2073** / 21.8% / 0.337 | 0.5100 / 51.7% / **0.280** |
+
+- Prediction held, by a wide margin: on a real crowd plate the 48 px region is 2–2.5× worse. With one
+  mask over a whole group of people the crop is large, the model sees each person small, and inside the
+  wide unknown band it decides its own salient object: heads, hats and arms of the roto'd people vanish
+  (kr_b frame 1126). 8 px stays tied to the mask.
+- On kr_sc_b SAM drifted (one roto'd man swapped for the man at the train door, a raised arm grew a
+  blob), so 8 px also fails there (0.207): with a group in one layer the tracker, not the matting, sets
+  the ceiling. For roto replacement on crowds, track people one by one.
+- The roto edge is near-hard; part of every AI error here is soft edge vs hard spline, equal for both
+  regions.
+- With these two runs: 25 real-tracker runs, 48 px more accurate in 3; the v6 decision stands.
