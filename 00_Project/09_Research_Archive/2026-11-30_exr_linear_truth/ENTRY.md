@@ -253,3 +253,28 @@ matte), 8 px has the lower edge MAE in 18; 48 px wins once (long_hair) and is us
 Shape change does not identify the one case. Candidate product change (owner's decision): recommend
 8 px by default; keep Flying hair (48 px) as an opt-in for steadiness. Truth-construction lessons:
 score the set out (opening/wall edges), prefer production mattes when they exist, and key in linear light.
+
+## 12. New camera originals: BIB_101_051 (ALEXA 35, ACES linear) — set up, prediction first
+The owner added BIB_101_022_0080 (sofa, no person), BIB_101_051_0100 / 0370 / 0410 / 0480 (blue screen,
+woman with long dark hair) and, for LIE_101_004_0020, the main1/src1 EXR plates plus **vendor roto** (10
+layers, 198 frames; nearly hard edges: 1–8k soft px vs 0.1–0.6M opaque px per layer → silhouette truth,
+not hair truth). BIB EXR headers: ARRI ALEXA 35, `acesImageContainerFlag` 1 (ACES2065-1 / AP0, linear),
+5592×1920, shutter 180°.
+
+Tool `scripts/build_bib_benchmark.py`. Lessons while building it (each visible in `kbb_review*.jpg`):
+1. In AP0 RGB the blue screen is almost neutral (B − R tiny) and the colour-difference key **inverted**
+   (screen opaque, face transparent): convert AP0 → AP1 (ACEScg) first.
+2. The lens vignette (dark ellipse corners) is "opaque, not screen" and became the subject component:
+   give the keyer a subject box inside the vignette.
+3. The vignette also darkens the screen far below the keyer's global screen level (half the screen
+   left unswapped): key on a copy flattened by a smooth gain from the blurred screen signal (alpha is
+   invariant to a smooth multiplicative gain), composite with the unflattened plate and clean plate.
+4. 0100 (hands in hair, the richest hair) is dropped: navy flags and a white prop on both sides key
+   as opaque and merge into the subject mask. 0370 has too little screen.
+Benchmarks (16:9 crop around the subject → 1920×1080, exposure-normalised, LogC3-encoded frames over the
+CG station): `kbb_051_0410` (1001–1012), `kbb_051_0410b` (1035–1046), `kbb_051_0480` (1001–1012),
+`kbb_051_0480b` (1050–1061, walking away, box widened so she is not cut). Ideal-mask shape change
+0.001 / 0.001 / 0.022 / 0.040.
+
+**Prediction** (before SAM tracking and renders): 8 px has the lower edge MAE on all four; on
+`0480b` (moving long hair, shape ≈ 0.04) the margin is smallest and 48 px is steadier.
