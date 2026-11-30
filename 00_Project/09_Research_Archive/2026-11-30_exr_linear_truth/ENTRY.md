@@ -311,3 +311,17 @@ body over a plain or soft background — not yet a measurable rule.
 Product conclusion: recommend 8 px by default (it is also the most accurate fixed choice on every truth
 type tested: keyed movie/log/linear, production artist matte, camera-original linear key); offer
 Flying hair (48 px) for long hair in motion when temporal steadiness matters, as a user choice.
+
+**Product change made (owner's decision, 2026-11-30)**: `shot_rules_v6` — Analyze shot recommends 8 px on
+every shot; shape change only adds temporal smoothing and a note offering Flying hair (48 px) for
+steadiness (commit 12fc7f1; Qt-free tests pass here, the full UI suite must run on the Mac).
+
+## 14. Vendor roto on a real plate (LIE_101_004_0020 main1) — set up, prediction first
+No screen: station platform, crowd, steam. Truth = vendor roto v002 layer `sc_char` (main characters,
+several people in one layer; near-hard edges). Layers are full silhouettes (`mg_char_1st_layer`
+overlaps `sc_char` by 68 % → dropped as a truth); for `sc_char`, the area hidden by `fg_char` is
+excluded from scoring. Frames = the LogC3 plate EXR as a flat 8-bit image (`scripts/build_roto_benchmark.py`).
+Windows `kr_101_004_sc_a` (1040–1051), `kr_101_004_sc_b` (1120–1131).
+**Prediction**: 8 px has the lower edge MAE against the roto on both (busy background: the wide region
+spreads onto neighbours, as on the crowd-background keyed benchmarks); absolute errors are larger than on
+screen benchmarks because a hard roto edge scores every soft AI edge pixel (hair, motion blur) as error.
