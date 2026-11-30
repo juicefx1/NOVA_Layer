@@ -230,6 +230,11 @@ def score(args: argparse.Namespace) -> int:
         dt: list[float] = []
         previous = previous_truth = None
         for number in _frame_range(args.range):
+            if number not in truth or number not in detail:
+                # gaps (e.g. benchmarks keyed from an EXR sequence with missing frames): skip,
+                # and do not measure temporal change across the gap
+                previous = previous_truth = None
+                continue
             g = load_alpha(truth[number])
             band = edge_band(load_alpha(masks[number]) > 0.5)
             if args.rows:

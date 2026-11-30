@@ -1,0 +1,31 @@
+== kbx_101_012_windhair (120-143)
+benchmarks/kbx_101_012_windhair/model_d8  0.1326  14.56%  0.2437
+enchmarks/kbx_101_012_windhair/model_f48  0.1204  11.18%  0.1911
+== kbl_101_012_windhair (120-143)
+benchmarks/kbl_101_012_windhair/model_d8  0.1724  22.06%  0.2818
+enchmarks/kbl_101_012_windhair/model_f48  0.1526  18.20%  0.2368
+== kbx_102_013_man (60-71)
+Test/benchmarks/kbx_102_013_man/model_d8  0.0702   8.04%  0.0897
+est/benchmarks/kbx_102_013_man/model_f48  0.0982  10.44%  0.0771
+== kbl_102_013_man (60-71)
+Test/benchmarks/kbl_102_013_man/model_d8  0.0865  10.39%  0.1088
+est/benchmarks/kbl_102_013_man/model_f48  0.1092  12.47%  0.0586
+== kb_101_012_windhair (120-131)
+/benchmarks/kb_101_012_windhair/model_d8  0.1414  15.99%  0.2345
+benchmarks/kb_101_012_windhair/model_f48  0.1306  12.70%  0.1888
+== kbx_101_012_windhair (120-131)
+benchmarks/kbx_101_012_windhair/model_d8  0.1584  18.19%  0.2533
+enchmarks/kbx_101_012_windhair/model_f48  0.1388  13.53%  0.1974
+== kbl_101_012_windhair (120-131)
+benchmarks/kbl_101_012_windhair/model_d8  0.1858  22.95%  0.2893
+enchmarks/kbl_101_012_windhair/model_f48  0.1566  17.44%  0.2279
+kb_101_012_windhair     model_d8   signed -0.0309  on soft-truth px -0.0360
+kb_101_012_windhair     model_f48  signed -0.0091  on soft-truth px -0.0019
+kbx_101_012_windhair    model_d8   signed -0.0145  on soft-truth px -0.0182
+kbx_101_012_windhair    model_f48  signed +0.0105  on soft-truth px +0.0277
+kbl_101_012_windhair    model_d8   signed -0.1397  on soft-truth px -0.2508
+kbl_101_012_windhair    model_f48  signed -0.1184  on soft-truth px -0.2203
+kbx_102_013_man         model_d8   signed +0.0182  on soft-truth px -0.0384
+kbx_102_013_man         model_f48  signed +0.0459  on soft-truth px -0.0387
+kbl_102_013_man         model_d8   signed +0.0517  on soft-truth px +0.1066
+kbl_102_013_man         model_f48  signed +0.0730  on soft-truth px +0.0977

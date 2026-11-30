@@ -83,3 +83,31 @@ pixels soft in either truth): windhair 0.354 (log) vs **0.613** (linear), band |
 plate, negligible on the man (the §4 numbers used another pixel selection). The physical check in §4
 puts the linear key nearer the truth; both truths are kept and every re-score will be reported on both
 (conclusions that flip between them are not claimed).
+
+## 7. Re-score on the original-plate truths (8 px vs 48 px, tracker-like masks v2)
+Fresh renders on the Mac (ComfyUI HR-2K normfold 1280; segmentation `birefnet.safetensors` 1024 →
+`model_masks_v2.py`, now with `BENCH:FIRST:COUNT` and gaps skipped). The scorer
+(`tools/comfyui_matting_benchmark.py score`) now skips frames missing from the truth and does not
+measure temporal change across a gap. Log `logs/exr_truth_score.log`.
+
+| benchmark (truth) | frames | 8 px MAE / gross / dtSSD | 48 px MAE / gross / dtSSD |
+|---|---|---|---|
+| kb windhair (movie key) | 120–131 (12) | 0.1414 / 16.0% / 0.235 | **0.1306** / 12.7% / 0.189 |
+| kbx windhair (EXR, log) | 120–131 (7) | 0.1584 / 18.2% / 0.253 | **0.1388** / 13.5% / 0.197 |
+| kbl windhair (EXR, linear) | 120–131 (7) | 0.1858 / 23.0% / 0.289 | **0.1566** / 17.4% / 0.228 |
+| kbx windhair | 120–143 (14) | 0.1326 / 14.6% / 0.244 | **0.1204** / 11.2% / 0.191 |
+| kbl windhair | 120–143 (14) | 0.1724 / 22.1% / 0.282 | **0.1526** / 18.2% / 0.237 |
+| kb man (movie key) | 60–71 | **0.0742** / 8.4% / 0.113 | 0.1064 / 11.3% / 0.095 |
+| kbx man | 60–71 | **0.0702** / 8.0% / 0.090 | 0.0982 / 10.4% / 0.077 |
+| kbl man | 60–71 | **0.0865** / 10.4% / 0.109 | 0.1092 / 12.5% / 0.059 |
+
+**The 8 px vs 48 px ranking is the same under all three truths** (windhair: 48 px by 8–16 %; man: 8 px
+by 21–30 %), and both agree with rule v5 (windhair shape change 0.036 → 48 px, man → 8 px). The
+earlier conclusions built on movie-key truths therefore stand.
+
+Absolute bias does not: signed error on soft-truth pixels (`signed_err.py`) is −0.036 / −0.002
+(movie key, 8 / 48 px), −0.018 / +0.028 (log EXR), **−0.25 / −0.22 (linear)** on windhair, but
+−0.04 (log) vs **+0.10** (linear) on man. The direction flips between shots under the linear truth,
+and each truth comes with its own composite (the network sees a different image), so no claim
+"the AI makes strands too opaque / too transparent" is made from these benchmarks. A truth where
+the composite is fixed and only the alpha encoding varies is needed for that question.

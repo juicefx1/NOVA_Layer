@@ -4,7 +4,7 @@ plate who touches the subject was swallowed (IoU 0.43-0.68, clips excluded). A v
 the subject, so v2 keeps the segmentation's own edge errors near the subject and drops lookalikes
 further than R px away. Reports how far the model mask edge sits from the truth edge on the scored
 (valid) boundary: median and 90th percentile in px.
-Usage: model_masks_v2.py BENCH:FIRST [...]   (12 frames; writes masks_model/)"""
+Usage: model_masks_v2.py BENCH:FIRST[:COUNT] [...]   (default 12 frames, missing frames skipped; writes masks_model/)"""
 import sys
 from pathlib import Path
 
@@ -19,12 +19,12 @@ B = Path.home() / "mnt/NOVA_Layer/06_Test/benchmarks"
 S = Path.home() / "mnt/juicefx/ComfyUI/temp/seg_out"
 R = 40
 for spec in sys.argv[1:]:
-    n, a = spec.split(":"); a = int(a)
+    n, a, *rest = spec.split(":"); a = int(a); count = int(rest[0]) if rest else 12
     out = B / n / "masks_model"; out.mkdir(exist_ok=True)
     M = index(B / n / "masks")
     V = index(B / n / "valid") if (B / n / "valid").exists() else None
     meds, p90s = [], []
-    for k in range(a, a + 12):
+    for k in [k for k in range(a, a + count) if k in M]:
         ref = (load_alpha(M[k]) > 0.5).astype(np.uint8)
         h, w = ref.shape
         seg = np.asarray(Image.open(S / f"{n}_{k:04d}.png")).astype(np.float32) / 65535
