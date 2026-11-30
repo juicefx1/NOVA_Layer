@@ -92,8 +92,8 @@ def test_fast_rigid_motion_keeps_narrow_region_with_smoothing():
     assert report.recommendation("matting_input_resample").value == "bilinear"
 
 
-def test_shape_change_gets_wide_region():
-    # shot_rules_v5: shape change -> 48 px (restored after the realistic-mask test).
+def test_shape_change_keeps_narrow_region_and_offers_the_wide_one():
+    # shot_rules_v6: 8 px everywhere; shape change only adds smoothing and a note about 48 px.
     yy, xx = np.mgrid[0:H, 0:W]
     round_mask = _disc(240, 180)
     stretched = ((xx - 240) / 120.0) ** 2 + ((yy - 180) / 60.0) ** 2 <= 1.0
@@ -104,9 +104,11 @@ def test_shape_change_gets_wide_region():
     ])
     assert features.deformation > 0.035
     report = recommend(features)
-    assert report.recommendation("edge_region").value == "48"
+    assert report.recommendation("edge_region").value == "8"
+    assert "Flying hair" in report.recommendation("edge_region").reason
     assert report.recommendation("temporal_smoothing").value == "standard"
     assert any("shape changes" in item for item in report.scene)
+    assert report.rules_version == "shot_rules_v6"
 
 
 def test_inference_recommendation_only_when_known():

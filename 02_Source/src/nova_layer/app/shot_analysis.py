@@ -24,6 +24,13 @@ ideal masks cut from the key, which favour 8 px. With realistic model masks (IoU
 off by about 2 px like a tracker's) the wide region won on both long-hair clips and lost on the
 short-hair ones (2026-11-29_model_mask_validation); the shape-change rule picked the better region
 on 4 of 5 clips, mean edge MAE 0.0796 vs 0.0791 for the best per clip and 0.0880 for "always 8 px".
+v6 (``RULES_VERSION``; not the rejected "mask rejection" candidate of the archive) recommends 8 px
+on every shot again, now from real tracker masks: over 23 runs with SAM 2.1 masks on keyed,
+camera-original (linear) and production-matte truths, "always 8 px" had mean edge MAE 0.0764 vs
+0.0809 for the v5 rule and 0.0748 for the best per run; 48 px won 3 times (long hair moving away
+from the body) and no measured signal (shape change, matte outside the mask) picked those cases
+(2026-11-30_exr_linear_truth). When the silhouette changes shape, the reason now offers the Flying
+hair region (48 px) as the steadier choice instead of recommending it.
 """
 
 from __future__ import annotations
@@ -37,7 +44,7 @@ from numpy.typing import NDArray
 
 from nova_layer.domain.models import AlphaExtractionRecipe
 
-RULES_VERSION = "shot_rules_v5"
+RULES_VERSION = "shot_rules_v6"
 MODEL_INPUT_SIZE = 1280  # BiRefNet HR-2K default inference size
 
 # Rule thresholds (first estimates, see module docstring).
@@ -49,8 +56,8 @@ FAST_MOTION_SHIFT = 0.04  # centroid shift per frame, as a share of the subject'
 FAST_MOTION_IOU = 0.85  # mask overlap between consecutive samples
 # Shape change between consecutive masks after aligning their centres (1 - IoU). Measured:
 # flying long hair 0.067-0.075; every other clip, including rigid motion at 48 px/frame,
-# <= 0.017. Shape change, not movement, made the wide region pay off (v3; restored in v5 after the
-# realistic-mask test).
+# <= 0.017. v3-v5 recommended the wide region above this; v6 only reports it (with real SAM masks
+# 8 px was more accurate on 7 of 9 runs above it).
 DEFORMATION_MIN = 0.035
 FINE_DETAIL_MIN = 1.6  # edge-band high-frequency energy relative to the whole frame (info)
 NARROW_EDGE_REGION = 8  # NOVA default edge region (px)
@@ -242,36 +249,36 @@ def recommend(
     if features.edge_detail >= FINE_DETAIL_MIN:
         scene.append("fine edge detail")
 
-    # Edge region: with realistic (tracker-like) masks the 48 px region lowered edge error on long
-    # hair whose silhouette changes shape between frames (-24% and -8%), and raised it on short hair
-    # (+14%, +30%). Rigid motion with blur up to 48 px/frame matted better with 8 px.
+    # Edge region (v6): 8 px on every shot. With real SAM 2.1 masks the narrow region had the lower
+    # edge error on 20 of 23 runs (always-8 0.0764 vs v5 0.0809 vs best-per-run 0.0748); 48 px was
+    # steadier on most runs and more accurate only on long hair moving away from the body.
     deforming = features.deformation >= DEFORMATION_MIN
     if deforming:
         scene.append(f"shape changes between frames ({features.deformation:.0%})")
-        recs.append(Recommendation(
-            "edge_region", str(WIDE_EDGE_REGION),
-            "The silhouette changes shape between frames (flying hair or cloth reaching past the "
-            "mask): with tracker-like masks the wide region lowered edge error on such clips "
-            "(long hair 0.101 vs 0.132); with SAM 2.1 masks on wind-blown hair it was about as "
-            "accurate (0.112 vs 0.107-0.111) with fewer gross errors and ~20% less flicker.",
-            "2026-11-29_model_mask_validation",
-        ))
-    else:
-        extra = (
+    notes = []
+    if deforming:
+        notes.append(
+            " The silhouette changes shape between frames (flying hair or cloth): 8 px was still "
+            "more accurate on most such runs, but the 48 px region (Flying hair preset) flickered "
+            "about 15-25% less and won on long hair moving away from the body; choose it if the "
+            "edge flickers."
+        )
+    elif features.screen != "none":
+        notes.append(
             " On screen plates the 48 px region was steadier over time; choose it if the edge "
-            "flickers." if features.screen != "none" else ""
+            "flickers."
         )
-        motion_note = (
+    if fast:
+        notes.append(
             " Fast rigid motion with blur also matted better with 8 px (about half the error "
-            "at 24-48 px/frame)." if fast else ""
+            "at 24-48 px/frame)."
         )
-        recs.append(Recommendation(
-            "edge_region", str(NARROW_EDGE_REGION),
-            "The silhouette keeps its shape: the narrow region gave lower edge error on such "
-            "clips with tracker-like masks (e.g. 0.074 vs 0.106, 0.039 vs 0.045)."
-            + motion_note + extra,
-            "2026-11-29_model_mask_validation",
-        ))
+    recs.append(Recommendation(
+        "edge_region", str(NARROW_EDGE_REGION),
+        "The narrow region gave the lower edge error on 20 of 23 clips with real tracker masks "
+        "(mean 0.076 vs 0.099 for 48 px)." + "".join(notes),
+        "2026-11-30_exr_linear_truth",
+    ))
     if fast or deforming:
         recs.append(Recommendation(
             "temporal_smoothing", "standard",

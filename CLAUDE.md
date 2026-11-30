@@ -238,10 +238,12 @@ QT_QPA_PLATFORM=offscreen python -m pytest -m "not real_model and not real_host"
 - Recipe field `matting_input_resample` (bilinear default | bicubic, Schema 1.8): crop → model resize
   for BiRefNet (ONNX and ComfyUI parity). Bicubic: lower edge MAE on 6/7 keyed clips, +2–5% flicker
   on screens. `app/shot_analysis.py` (rules `shot_rules_v1`) measures screen/edge detail/motion and
-  recommends edge region / smoothing / edge colour / input resize per setting (`shot_rules_v5`:
-  48 px on shape change between consecutive masks >= 0.035, else 8 px. v4 "always 8 px" was withdrawn:
-  its test used ideal key masks; with tracker-like model masks 48 px won on both long-hair clips and
-  lost on short hair, research archive 2026-11-29_model_mask_validation)
+  recommends edge region / smoothing / edge colour / input resize per setting (`shot_rules_v6`:
+  8 px on every shot; shape change >= 0.035 only adds smoothing and a note offering Flying hair 48 px
+  for steadiness. Evidence: 23 runs with real SAM 2.1 masks on keyed, camera-original linear and
+  production-matte truths — always 8 px 0.0764 vs v5 rule 0.0809 vs best per run 0.0748; 48 px won 3
+  times and no measured signal picked them; research archive 2026-11-30_exr_linear_truth. v5 had
+  48 px above the threshold from tracker-like proxy masks)
   with evidence; UI "Analyze shot" in Matte Edge Settings, artist applies. Thresholds set in-sample on 9 clips; keyed benchmarks: `tools/build_keyed_benchmark.py`.
   Relighting passes: MoGe-3 normals good on upper-body shots, fail on the close-up composite
   (research archive 2026-11-28_relighting_survey).
