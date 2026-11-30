@@ -1,0 +1,55 @@
+# 2026-11-30 — Original EXR plates, linear-light truth, and a mask-quality rule candidate
+
+## 1. Rule v6 candidate: a truth-free mask-quality signal (`../2026-11-29_fine_hair/scripts/mask_disagreement.py`)
+After the correction that "48 px wins when the mask is wrong", a signal for a wrong mask:
+**rej** = mask pixels more than 3 px inside the mask edge that the 48 px pass calls background
+(a48 < 0.3), per perimeter pixel. 11 runs (`logs/mask_disagreement_runs.log`, `logs/rule_v6_policy.log`):
+| policy (mean edge MAE) | |
+|---|---|
+| per-run best | 0.1141 |
+| always 8 px / always 48 px | 0.1299 / 0.1182 |
+| v5 (shape change on SAM 2.1 masks) | 0.1217 |
+| **v6 = v5 or rej >= 1.0** | **0.1148** (0.75–1.25 all ≈ 0.1148–0.1150) |
+| v6, threshold chosen leaving the run out | 0.1176 |
+Static runs: man rej 0.28 and flyaway 0.08 (8 px right) vs messy 1.40, back 3.90, longback 2.36 (48 px
+right). Caveat: the high-rej runs are exactly the ones whose tracker-like masks swallowed background
+people; with SAM masks the signal has not been measured. Not shipped: validate on SAM-mask renders.
+
+## 2. The owner's original plates (`/Volumes/Extreme SSD/Matte_data`)
+| shot | original | vs the 04_Assets movie |
+|---|---|---|
+| LIE_101_012_0070 | EXR 1920×1080 half, PIZ, 131 frames with gaps; **denoised** (35% less fine texture, small files) | same size, frame n ↔ EXR n+1001 |
+| LIE_102_013_0020 | EXR 1920×1080 half, all 189 frames (+ DNxHR HQX mov) | pixel-aligned (shift 0.02 px), same grain |
+| LIE_101_056_0050 | DNxHR HQX mov only | |
+| LIE_107_012_0030 | EXR v001/v002 | |
+Both are log-encoded (black ≈ 0.093, consistent with ARRI LogC3); the movie carries another, non-linear
+look (cubic RGB fit EXR→movie residual 0.02).
+
+## 3. Keying the original vs the movie (same frame, same keyer)
+Background key noise (relative to the screen level): man 0.046 → **0.031**, windhair 0.041 → **0.022**;
+the clip point that zeroes faint alpha drops 0.139 → 0.094 and 0.122 → 0.067, so fainter strands survive.
+Difference between the two truths on the scored band: 0.057 (man), 0.076 (windhair) — larger than the
+differences between methods we have been ranking (0.01–0.03).
+
+## 4. The key's colour space matters more than its noise
+Colour-difference keying is exact only in linear light (light mixes linearly in the camera). Keying the
+same EXR frame after LogC3 → linear: mean alpha on soft hair pixels **0.30 (log) vs 0.58 (linear)** on
+windhair, 0.63 vs 0.72 on man (mean |diff| 0.28 / 0.16). A physical check — unmix the pixel with the
+alpha and look at the recovered hair colour (blue − red excess; opaque hair −0.027): movie-space key
+−0.046 (alpha too low), linear key +0.0002 (slightly too high, a little screen left). So **every keyed
+benchmark so far (built in the movie's encoding) under-states strand opacity**, consistently for all
+methods (the comps were built with the same alpha, so rankings stay internally consistent), but
+absolute statements about "the AI makes strands too opaque" (tile review, fine-hair study) are suspect.
+
+## 5. Tool: `build_keyed_benchmark.py --key-exr PATTERN [--linear]`
+- `--key-exr`: truth from the original EXR sequence; frames without an EXR are skipped and recorded.
+- `--linear` (LogC3 EXR): key and composite in linear light (background movie → EXR encoding → linear
+  through a cubic colour map fitted on frames of the same shot), encode back to the movie look and add the
+  movie's own residual so untouched pixels equal the movie exactly (grain kept). Where to swap and where
+  to score come from the movie key (the linear key calls fewer pixels pure screen and left screen patches
+  unswapped in a first version). Tests: `tests/test_build_keyed_benchmark_linear.py`.
+- Built: `kbx_102_013_man`, `kbx_101_012_windhair` (EXR, log space) and `kbl_102_013_man` (24 frames),
+  `kbl_101_012_windhair` (14 frames; EXR gaps) in linear light.
+- Open problem: the linear composites still show some blue at thin hair (the linear key is slightly too
+  opaque, see the physical check); needs a calibrated unmixing (solve alpha against the opaque-hair colour)
+  before these benchmarks are used to re-rank methods.

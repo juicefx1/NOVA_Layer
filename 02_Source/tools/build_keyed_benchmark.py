@@ -55,6 +55,66 @@ def load_rgb(path: Path) -> FloatImage:
     return np.asarray(Image.open(path).convert("RGB"), dtype=np.float32) / 255.0
 
 
+def load_exr_rgb(path: Path) -> FloatImage:
+    """RGB of an OpenEXR frame as float32 (values as stored, e.g. log-encoded plates)."""
+    try:
+        import Imath  # type: ignore[import-not-found]
+        import OpenEXR  # type: ignore[import-not-found]
+    except ImportError as exc:  # optional dependency, only for --key-exr
+        raise SystemExit("--key-exr needs the OpenEXR Python package") from exc
+    exr = OpenEXR.InputFile(str(path))
+    window = exr.header()["dataWindow"]
+    width, height = window.max.x - window.min.x + 1, window.max.y - window.min.y + 1
+    pixel = Imath.PixelType(Imath.PixelType.FLOAT)
+    return np.dstack([
+        np.frombuffer(exr.channel(c, pixel), np.float32).reshape(height, width) for c in "RGB"
+    ])
+
+
+LOGC3 = (0.010591, 5.555556, 0.052272, 0.247190, 0.385537, 5.367655, 0.092809)  # ARRI LogC3 EI800
+
+
+def logc3_to_linear(t: FloatImage) -> FloatImage:
+    cut, a, b, c, d, e, f = LOGC3
+    linear = np.where(t > e * cut + f, (10.0 ** ((t - d) / c) - b) / a, (t - f) / e)
+    return linear.astype(np.float32)
+
+
+def linear_to_logc3(x: FloatImage) -> FloatImage:
+    cut, a, b, c, d, e, f = LOGC3
+    return np.where(x > cut, c * np.log10(np.maximum(a * x + b, 1e-6)) + d, e * x + f).astype(
+        np.float32
+    )
+
+
+def _poly_terms(x: FloatImage) -> FloatImage:
+    r, g, b = x[..., 0], x[..., 1], x[..., 2]
+    cols = [np.ones_like(r)]
+    for degree in (1, 2, 3):
+        for p in range(degree + 1):
+            for q in range(degree + 1 - p):
+                cols.append(r**p * g**q * b ** (degree - p - q))
+    return np.stack(cols, -1)
+
+
+class ColourMap:
+    """Cubic RGB polynomial between the original EXR encoding and the movie's encoding,
+    fitted on frames of the same shot (both directions)."""
+
+    def __init__(self, exr: list[FloatImage], movie: list[FloatImage]) -> None:
+        x = np.concatenate([e[::4, ::4].reshape(-1, 3) for e in exr])
+        y = np.concatenate([m[::4, ::4].reshape(-1, 3) for m in movie])
+        self.to_movie = np.linalg.lstsq(_poly_terms(x), y, rcond=None)[0]
+        self.to_exr = np.linalg.lstsq(_poly_terms(y), x, rcond=None)[0]
+        self.residual = float((y - _poly_terms(x) @ self.to_movie).std())
+
+    def exr_to_movie(self, image: FloatImage) -> FloatImage:
+        return (_poly_terms(image) @ self.to_movie).astype(np.float32)
+
+    def movie_to_exr(self, image: FloatImage) -> FloatImage:
+        return (_poly_terms(image) @ self.to_exr).astype(np.float32)
+
+
 def screen_signal(image: FloatImage, screen: str) -> FloatImage:
     """How screen-like each pixel is (0 or less for foreground colours)."""
     r, g, b = image[..., 0], image[..., 1], image[..., 2]
@@ -206,6 +266,21 @@ def load_background(source: Path, index: int, size: tuple[int, int]) -> FloatIma
     return cv2.resize(image, size, interpolation=cv2.INTER_CUBIC)
 
 
+def fit_colour_map(args: argparse.Namespace, plate: list[Path]) -> ColourMap:
+    """Pair up to three movie frames of this shot with their EXRs and fit the colour map."""
+    exr, movie = [], []
+    for offset in sorted({0, len(plate) // 2, len(plate) - 1}):
+        path = Path(args.key_exr % (args.first + offset + args.key_exr_offset))
+        if path.exists():
+            exr.append(load_exr_rgb(path))
+            movie.append(load_rgb(plate[offset]))
+    if not exr:
+        raise SystemExit("--linear: no EXR frame found to fit the colour map")
+    cmap = ColourMap(exr, movie)
+    print(f"colour map EXR->movie fitted on {len(exr)} frames, residual {cmap.residual:.4f}")
+    return cmap
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--plate", type=Path, required=True)
@@ -221,6 +296,18 @@ def main() -> int:
         "--opening-rim", type=int, default=0, metavar="PX",
         help="screen seen through an opening (car window): exclude its outline +- PX from valid",
     )
+    parser.add_argument(
+        "--key-exr", default="",
+        help="pull the truth key from this original EXR sequence instead of the movie "
+             "(printf pattern, e.g. /path/shot.%%04d.exr); the composite still uses the movie",
+    )
+    parser.add_argument("--key-exr-offset", type=int, default=1001,
+                        help="EXR frame number = movie frame index + offset")
+    parser.add_argument(
+        "--linear", action="store_true",
+        help="with --key-exr (LogC3 EXR): key and composite in linear light, then encode back "
+             "to the movie's look; untouched pixels equal the movie exactly (grain kept)",
+    )
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
 
@@ -235,11 +322,42 @@ def main() -> int:
         )
         previous: NDArray[np.bool_] | None = None
         stats = []
+        skipped: list[int] = []
+        colour_map: ColourMap | None = None
+        linear_frame: FloatImage | None = None
         for offset, (plate_path, back_path) in enumerate(zip(plate, backs, strict=True)):
             number = args.first + offset
             image = load_rgb(plate_path)
             height, width = image.shape[:2]
-            result = key_frame(image, args.screen, box, rows, previous)  # type: ignore[arg-type]
+            if args.key_exr:
+                # Truth from the original (uncompressed / cleaner) plate; screen colour and
+                # composite from the movie the matting sees, so the grain stays real.
+                exr_path = Path(args.key_exr % (number + args.key_exr_offset))
+                if not exr_path.exists():
+                    skipped.append(number)
+                    continue
+                exr_image = load_exr_rgb(exr_path)
+                movie = key_frame(image, args.screen, box, rows, previous)  # type: ignore[arg-type]
+                if args.linear:
+                    if colour_map is None:
+                        colour_map = fit_colour_map(args, plate)
+                    linear = np.maximum(logc3_to_linear(exr_image), 0.0)
+                    result = key_frame(linear, args.screen, box, rows, previous)  # type: ignore[arg-type]
+                    linear_frame = linear
+                else:
+                    result = key_frame(exr_image, args.screen, box, rows, previous)  # type: ignore[arg-type]
+                    result["clean"] = movie["clean"]
+                if args.linear:
+                    # the linear key calls fewer pixels "pure screen" (it is more opaque on
+                    # thin hair), which would leave screen patches unswapped: where to swap and
+                    # where to score comes from the movie key, the alpha from the linear key
+                    result["screen_backed"] = movie["screen_backed"]
+                    result["valid"] = movie["valid"]
+                else:
+                    result["screen_backed"] = result["screen_backed"] & movie["screen_backed"]
+                    result["valid"] = result["valid"] & movie["screen_backed"]
+            else:
+                result = key_frame(image, args.screen, box, rows, previous)  # type: ignore[arg-type]
             previous = result["mask"]
             alpha, clean, valid = result["alpha"], result["clean"], result["valid"]
             if args.opening_rim:
@@ -247,7 +365,22 @@ def main() -> int:
             key = result["key"]  # every keyed object, so other actors stay in the composite
             back = load_background(back_path, offset, (width, height))
             swap = result["screen_backed"][..., None]
-            comp = np.where(swap, image + (1.0 - key[..., None]) * (back - clean), image)
+            if args.key_exr and args.linear:
+                # composite in linear light, back to the movie look; add the movie's own
+                # residual (grain, encoding differences) so untouched pixels equal the movie
+                assert colour_map is not None
+                back_linear = np.maximum(
+                    logc3_to_linear(colour_map.movie_to_exr(back)), 0.0
+                )
+                comp_linear = np.where(
+                    swap, linear_frame + (1.0 - key[..., None]) * (back_linear - clean),
+                    linear_frame,
+                )
+                plate_look = colour_map.exr_to_movie(exr_image)
+                comp = colour_map.exr_to_movie(linear_to_logc3(comp_linear)) + (image - plate_look)
+                comp = np.where(swap, comp, image)
+            else:
+                comp = np.where(swap, image + (1.0 - key[..., None]) * (back - clean), image)
             comp[: rows[0]] = back[: rows[0]]
             comp[rows[1]:] = back[rows[1]:]
 
@@ -278,7 +411,16 @@ def main() -> int:
         "background": args.background.name, "background_first": args.background_first,
         "tags": [t for t in args.tags.split(",") if t],
         "opening_rim": args.opening_rim,
-        "method": "colour-difference key (local clean plate) + comp = I + (1-a)(BG - C)",
+        "key_exr": Path(args.key_exr).name if args.key_exr else "",
+        "key_exr_offset": args.key_exr_offset if args.key_exr else None,
+        "linear_light": bool(args.key_exr and args.linear),
+        "skipped_frames_without_exr": skipped,
+        "method": "colour-difference key (local clean plate) + comp = I + (1-a)(BG - C)"
+                  + (" ; key and composite in linear light from the original LogC3 EXR, "
+                     "encoded back to the movie look (cubic colour map) plus the movie's residual"
+                     if args.key_exr and args.linear else
+                     " ; key from the original EXR, composite and screen colour from the movie"
+                     if args.key_exr else ""),
         "frames": stats,
     }
     (args.out / "benchmark.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
