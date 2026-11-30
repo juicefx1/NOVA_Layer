@@ -144,3 +144,20 @@ Policy means: always 8 px **0.0774**, always 48 px 0.1149, per-clip best 0.0745,
   candidate for the next shot-rule revision, together with the "0.03–0.04 zone" question.
 - Mask quality again decides the answer: ideal masks → 8 px, tracker-like proxies → 48 px often,
   real SAM masks → 8 px except genuinely fast long hair.
+
+## 9. Threshold check on new windows (set up; prediction written before any render)
+Scan of every screen shot for 12-frame windows by ideal-mask shape change (`scripts/scan_shape.py`):
+only LIE_101_012 reaches the 0.03–0.07 zone (107_012 0.006–0.012 ideal, but 0.037 with SAM during the
+camera pan; 101_056, 116_028 ≤ 0.012). Seven new windows of 101_012 that do not overlap windhair
+(120–143) or long_hair (180–203): w000 (ideal 0.066), w042 (0.039), w078 (0.074), w096 (0.038),
+w162 (0.037), w216 (0.033), w240 (0.077) → `kb_101_012_wNNN` (movie key, background 116_039 from 40).
+Caveat: same shot and actress as windhair / long_hair — new motion, not a new shot.
+
+Truth-tool fix found while checking these: the §6 density test also refused to fill grain speckle that
+a bluish sheen leaves in dark hair (interior holes 2.7k → 11.8k px on w162 frame 168). Now only wide
+gaps count (opening 9×9 of alpha < 0.5 before the density): 3.7k px, the strand-mesh blob stays fixed.
+Effect in the scored band ≤ 0.002 (kbl windhair 0.0022, w162 0.0014), so stored kbx/kbl are kept.
+
+**Prediction** (SAM 2.1 Small masks, `Claude outputs/run_sam2_threshold_windows.command`): windows with
+SAM shape change ≥ 0.045 favour 48 px on edge MAE, windows in 0.035–0.045 favour 8 px. If the
+0.035–0.045 windows favour 48 px instead, the current threshold stands.

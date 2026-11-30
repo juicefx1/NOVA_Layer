@@ -269,7 +269,12 @@ def key_frame(
     # Only where the neighbourhood is mostly opaque: hole filling and the closing above can
     # enclose a mesh of flying strands, whose gaps are real transparency, not grain holes
     # (seen on 101_012 frame 130: a solid blob over separate strands).
-    dense = cv2.GaussianBlur((alpha > 0.5).astype(np.float32), (0, 0), 5.0) > DENSE_CORE
+    # Only wide transparent gaps count (an opening removes the grain speckle that a bluish
+    # sheen leaves in dark hair, which the core must still fill).
+    gaps = cv2.morphologyEx(
+        (alpha < 0.5).astype(np.uint8), cv2.MORPH_OPEN, np.ones((9, 9), np.uint8)
+    ).astype(np.float32)
+    dense = cv2.GaussianBlur(1.0 - gaps, (0, 0), 5.0) > DENSE_CORE
     alpha = np.where(core & ~pockets & dense, 1.0, alpha).astype(np.float32)
 
     # Other keyed objects: opaque blobs (not grain) outside the subject's neighbourhood.
