@@ -161,3 +161,35 @@ Effect in the scored band ≤ 0.002 (kbl windhair 0.0022, w162 0.0014), so store
 **Prediction** (SAM 2.1 Small masks, `Claude outputs/run_sam2_threshold_windows.command`): windows with
 SAM shape change ≥ 0.045 favour 48 px on edge MAE, windows in 0.035–0.045 favour 8 px. If the
 0.035–0.045 windows favour 48 px instead, the current threshold stands.
+
+SAM 2.1 Small tracking (MPS ~0.78 s/frame, IoU vs truth 0.95–0.96; `logs/sam2_threshold_windows.log`),
+shape change ideal → SAM: w000 0.066 → 0.065, w042 0.039 → **0.033**, w078 0.074 → 0.070, w096 0.038 →
+**0.032**, w162 0.037 → **0.026**, w216 0.033 → 0.029, w240 0.077 → 0.073. SAM masks read lower than
+the ideal ones in the middle zone, so **no window falls in 0.035–0.045**: the 0.035 and 0.045 rules
+choose the same here (48 px for w000/w078/w240, 8 px for the rest). These windows can only test the
+two ends (≥ 0.065 → 48 px better? < 0.035 → 8 px better?), not between the thresholds.
+
+**Result** (HR-2K 1280, SAM masks, frames a+1…a+11; `logs/threshold_windows_score.log`):
+
+| window | SAM shape | 8 px MAE / gross / dtSSD | 48 px MAE / gross / dtSSD | v5 pick |
+|---|---|---|---|---|
+| w000 | 0.065 | **0.1019** / 11.5% / 0.234 | 0.1192 / 11.1% / **0.202** | 48 ✗ |
+| w042 | 0.033 | **0.0843** / 8.3% / 0.188 | 0.0964 / 7.9% / **0.180** | 8 ✓ |
+| w078 | 0.070 | **0.1065** / 12.1% / 0.233 | 0.1228 / 11.8% / **0.188** | 48 ✗ |
+| w096 | 0.032 | **0.0921** / 9.0% / 0.215 | 0.1027 / 8.1% / **0.190** | 8 ✓ |
+| w162 | 0.026 | **0.1063** / 12.1% / 0.206 | 0.1413 / 13.3% / **0.160** | 8 ✓ |
+| w216 | 0.029 | **0.1093** / 11.8% / **0.221** | 0.1707 / 16.8% / 0.286 | 8 ✓ |
+| w240 | 0.073 | **0.0876** / 9.1% / 0.214 | 0.1126 / 9.5% / **0.193** | 48 ✗ |
+
+**The prediction failed at the top end**: 8 px has the lower edge MAE in all 7 windows, including the
+three with SAM shape change 0.065–0.073 (by 14–28 %). 48 px keeps its steadiness advantage (lower dtSSD
+in 6 of 7, −4 to −22 %) and gross errors are similar, except w216 where 48 px spreads onto the woman
+behind and the haze (`06_Test/reports/w216_review.jpg`). Note the truth still shows a speckle cluster
+inside the hair there (interior, outside the scored band).
+
+**Across all SAM-mask runs now (16: §8's 9 clips + these 7)**, 48 px wins edge MAE once (long_hair,
+0.050 — a benchmark built differently: keyed subject over the LIE_103 crowd plate). Shape change alone
+does not separate that case from w000/w078/w240. Conclusion for the product: with real tracker masks
+the narrow 8 px region is the accurate default even on wind-blown long hair; 48 px buys temporal
+steadiness at an accuracy cost. Product change (rule v5 → always 8 px, 48 px as an opt-in for
+steadiness) needs the owner's decision.

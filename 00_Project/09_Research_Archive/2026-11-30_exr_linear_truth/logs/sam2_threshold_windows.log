@@ -1,0 +1,30 @@
+== kb_101_012_w000 0-11
+frame 11: confidence 0.970  IoU 0.9525
+{"tracker": "sam2", "checkpoint": "sam2.1_hiera_small", "device": "mps", "frames": 12, "seconds_total": 24.254, "seconds_per_frame": 2.205, "mean_iou_vs_truth": 0.9522, "min_iou_vs_truth": 0.937}
+== kb_101_012_w042 42-53
+frame 53: confidence 0.986  IoU 0.9373
+{"tracker": "sam2", "checkpoint": "sam2.1_hiera_small", "device": "mps", "frames": 12, "seconds_total": 9.009, "seconds_per_frame": 0.819, "mean_iou_vs_truth": 0.94846, "min_iou_vs_truth": 0.93672}
+== kb_101_012_w078 78-89
+frame 89: confidence 0.976  IoU 0.9499
+{"tracker": "sam2", "checkpoint": "sam2.1_hiera_small", "device": "mps", "frames": 12, "seconds_total": 9.447, "seconds_per_frame": 0.859, "mean_iou_vs_truth": 0.9512, "min_iou_vs_truth": 0.94184}
+== kb_101_012_w096 96-107
+frame 107: confidence 0.979  IoU 0.9582
+{"tracker": "sam2", "checkpoint": "sam2.1_hiera_small", "device": "mps", "frames": 12, "seconds_total": 8.838, "seconds_per_frame": 0.803, "mean_iou_vs_truth": 0.96676, "min_iou_vs_truth": 0.94836}
+== kb_101_012_w162 162-173
+frame 173: confidence 0.961  IoU 0.9575
+{"tracker": "sam2", "checkpoint": "sam2.1_hiera_small", "device": "mps", "frames": 12, "seconds_total": 9.031, "seconds_per_frame": 0.821, "mean_iou_vs_truth": 0.9603, "min_iou_vs_truth": 0.95394}
+== kb_101_012_w216 216-227
+frame 227: confidence 0.983  IoU 0.9358
+{"tracker": "sam2", "checkpoint": "sam2.1_hiera_small", "device": "mps", "frames": 12, "seconds_total": 9.35, "seconds_per_frame": 0.85, "mean_iou_vs_truth": 0.94933, "min_iou_vs_truth": 0.93085}
+== kb_101_012_w240 240-251
+frame 251: confidence 0.972  IoU 0.9540
+{"tracker": "sam2", "checkpoint": "sam2.1_hiera_small", "device": "mps", "frames": 12, "seconds_total": 8.556, "seconds_per_frame": 0.778, "mean_iou_vs_truth": 0.9588, "min_iou_vs_truth": 0.9516}
+clip                   ideal   SAM 2.1 Small
+kb_101_012_w000              0.066       0.065
+kb_101_012_w042              0.039       0.033
+kb_101_012_w078              0.074       0.070
+kb_101_012_w096              0.038       0.032
+kb_101_012_w162              0.037       0.026
+kb_101_012_w216              0.033       0.029
+kb_101_012_w240              0.077       0.073
+DONE

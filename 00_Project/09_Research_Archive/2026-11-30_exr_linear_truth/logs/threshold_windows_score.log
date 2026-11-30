@@ -1,0 +1,21 @@
+== kb_101_012_w000
+Test/benchmarks/kb_101_012_w000/model_s8  0.1019  11.48%  0.2340
+est/benchmarks/kb_101_012_w000/model_s48  0.1192  11.09%  0.2023
+== kb_101_012_w042
+Test/benchmarks/kb_101_012_w042/model_s8  0.0843   8.30%  0.1884
+est/benchmarks/kb_101_012_w042/model_s48  0.0964   7.92%  0.1800
+== kb_101_012_w078
+Test/benchmarks/kb_101_012_w078/model_s8  0.1065  12.13%  0.2329
+est/benchmarks/kb_101_012_w078/model_s48  0.1228  11.84%  0.1884
+== kb_101_012_w096
+Test/benchmarks/kb_101_012_w096/model_s8  0.0921   9.03%  0.2150
+est/benchmarks/kb_101_012_w096/model_s48  0.1027   8.07%  0.1895
+== kb_101_012_w162
+Test/benchmarks/kb_101_012_w162/model_s8  0.1063  12.08%  0.2055
+est/benchmarks/kb_101_012_w162/model_s48  0.1413  13.26%  0.1603
+== kb_101_012_w216
+Test/benchmarks/kb_101_012_w216/model_s8  0.1093  11.76%  0.2211
+est/benchmarks/kb_101_012_w216/model_s48  0.1707  16.78%  0.2856
+== kb_101_012_w240
+Test/benchmarks/kb_101_012_w240/model_s8  0.0876   9.14%  0.2141
+est/benchmarks/kb_101_012_w240/model_s48  0.1126   9.46%  0.1934
