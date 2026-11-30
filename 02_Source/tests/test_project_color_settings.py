@@ -13,13 +13,13 @@ from nova_layer.domain.models import Project, ProjectColorSettings
 
 def test_new_project_schema_version_is_1_3() -> None:
     project = Project(name="Color Schema")
-    assert project.schema_version == "1.8"
+    assert project.schema_version == "1.9"
     assert project.color_settings is None
 
 
 def test_make_project_defaults() -> None:
     project = make_project()
-    assert project.schema_version == "1.8"
+    assert project.schema_version == "1.9"
     assert project.color_settings is None
 
 
@@ -78,7 +78,7 @@ def test_project_with_color_settings_store_roundtrip(tmp_path: Path) -> None:
     store = JsonProjectStore()
     store.save(project, package)
     restored = store.load(package)
-    assert restored.schema_version == "1.8"
+    assert restored.schema_version == "1.9"
     assert restored.color_settings is not None
     assert restored.color_settings.backend == "ocio"
     assert restored.color_settings.config_kind == "absolute"

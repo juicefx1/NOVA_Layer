@@ -141,6 +141,65 @@ def _fuse_prior(
     return replace(output, rgba=rgba)
 
 
+def _create_person_parts(
+    request: AlphaClipRequest,
+    read_frame: Callable[[int], NDArray[np.uint8]],
+    read_mask: Callable[[str], NDArray[np.uint8]],
+    check_cancelled: Callable[[], None],
+    factory: Callable[..., Any] | None,
+) -> Any:
+    """Split the confirmed selection into people and track each (recipe per_person)."""
+    from nova_layer.app.per_person_matting import (
+        PerPersonUnavailable,
+        create_default_person_parts,
+    )
+
+    references = dict(request.sources)
+    build = factory or create_default_person_parts
+    try:
+        return build(
+            [number for number, _ in request.sources],
+            read_frame=read_frame,
+            read_group_mask=lambda number: _mask_bool(read_mask(references[number])),
+            check_cancelled=check_cancelled,
+        )
+    except PerPersonUnavailable as exc:
+        raise VideoExtractionError("PER_PERSON_UNAVAILABLE", str(exc)) from exc
+
+
+def _extract_per_person(
+    service: FrameExtractor,
+    item: FrameExtractionInput,
+    parts: Any,
+    *,
+    should_cancel: CancelChecker,
+    provider_options: dict[str, Any],
+) -> FrameExtractionOutput:
+    """Matte each person's part on its own and merge (max alpha, RGB of the strongest part)."""
+    from nova_layer.app.per_person_matting import merge_part_rgba
+
+    masks = parts.parts_for(item.frame_number)
+    if not masks:  # every part lost on this frame: matte the confirmed selection itself
+        output = service.extract_frame(
+            item, should_cancel=should_cancel, provider_options=provider_options,
+        )
+        return replace(output, diagnostics={**output.diagnostics, "per_person_parts": 0})
+    outputs = []
+    for mask in masks:
+        part_mask = mask if item.mask.ndim == 2 else np.repeat(
+            mask[..., None], item.mask.shape[2], axis=2,
+        )
+        outputs.append(service.extract_frame(
+            FrameExtractionInput(item.frame_number, item.rgb, part_mask),
+            should_cancel=should_cancel, provider_options=provider_options,
+        ))
+    merged = merge_part_rgba([output.rgba for output in outputs])
+    first = outputs[0]
+    return replace(
+        first, rgba=merged, diagnostics={**first.diagnostics, "per_person_parts": len(masks)},
+    )
+
+
 def extract_alpha_clip(
     request: AlphaClipRequest,
     service: FrameExtractor,
@@ -150,6 +209,7 @@ def extract_alpha_clip(
     stage_frame: Callable[[FrameExtractionOutput], str],
     should_cancel: CancelChecker,
     report_progress: ProgressReporter,
+    person_parts_factory: Callable[..., Any] | None = None,
 ) -> AlphaClipResult:
     """Stream outputs to a staging sink without accessing Project or UI state."""
     def check_cancelled() -> None:
@@ -168,6 +228,12 @@ def extract_alpha_clip(
     prior = None
     if research != "off":
         prior = _create_prior(request, read_frame, read_mask, check_cancelled)
+    parts = None
+    if request.recipe.matting_subjects == "per_person":
+        report_progress(0, total, "Splitting the selection into people and tracking each")
+        parts = _create_person_parts(
+            request, read_frame, read_mask, check_cancelled, person_parts_factory,
+        )
 
     def stage(output: FrameExtractionOutput, mask_reference: str) -> None:
         reference = stage_frame(output)
@@ -190,9 +256,15 @@ def extract_alpha_clip(
         check_cancelled()
         item = FrameExtractionInput(number, read_frame(number), read_mask(mask_reference))
         check_cancelled()
-        output = service.extract_frame(
-            item, should_cancel=should_cancel, provider_options=recipe_options(request.recipe),
-        )
+        if parts is None:
+            output = service.extract_frame(
+                item, should_cancel=should_cancel, provider_options=recipe_options(request.recipe),
+            )
+        else:
+            output = _extract_per_person(
+                service, item, parts, should_cancel=should_cancel,
+                provider_options=recipe_options(request.recipe),
+            )
         check_cancelled()
         if prior is not None and output.rgba.shape == (*item.rgb.shape[:2], 4):
             output = _fuse_prior(prior, item, output)
@@ -204,7 +276,10 @@ def extract_alpha_clip(
         ):
             raise VideoExtractionError("INVALID_OUTPUT", "Extraction output does not match input.")
         effective = (output.effective_recipe or request.recipe).model_copy(
-            update={"temporal_smoothing": setting, "research_prior": research},
+            update={
+                "temporal_smoothing": setting, "research_prior": research,
+                "matting_subjects": request.recipe.matting_subjects,
+            },
         )
         current_record = extraction_record(effective, output.diagnostics)
         if record is not None and record != current_record:
@@ -212,7 +287,7 @@ def extract_alpha_clip(
                 "PROVIDER_CHANGED", "Alpha extraction provider changed during rendering.",
             )
         record = current_record
-        diagnostics = dict(output.diagnostics)
+        diagnostics = {k: v for k, v in output.diagnostics.items() if k != "per_person_parts"}
         if smoother is None:
             stage(output, mask_reference)
         else:
@@ -223,6 +298,8 @@ def extract_alpha_clip(
     if smoother is not None:
         stage_smoothed(smoother.finish())
         diagnostics["temporal_smoothing"] = _temporal_diagnostics(setting, smoother)
+    if parts is not None:
+        diagnostics["per_person"] = dict(parts.diagnostics)
     if prior is not None:
         from nova_layer.research.clip_prior import prior_diagnostics
 

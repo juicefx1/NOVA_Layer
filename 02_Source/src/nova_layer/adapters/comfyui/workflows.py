@@ -138,3 +138,45 @@ def sam3_track_graph(
     graph["to_image"] = {"class_type": "MaskToImage", "inputs": {"mask": ["select", 0]}}
     graph["out"] = {"class_type": "PreviewImage", "inputs": {"images": ["to_image", 0]}}
     return graph
+
+
+REQUIRED_SAM3_DETECT_NODES = (
+    "LoadImage",
+    "CheckpointLoaderSimple",
+    "CLIPTextEncode",
+    "SAM3_Detect",
+    "MaskToImage",
+    "PreviewImage",
+)
+
+
+def sam3_detect_graph(
+    image: str,
+    checkpoint_name: str,
+    *,
+    prompt: str = "person",
+    max_detections: int = 40,
+    threshold: float = 0.4,
+) -> dict[str, Any]:
+    """Text-prompted instance masks on one image: one output image per detected instance.
+
+    The SAM 3 text encoder reads ``"<prompt>:<N>"`` as "up to N detections"; a bare prompt
+    returns only the best one (measured 2026-11-30).
+    """
+    return {
+        "ckpt": {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": checkpoint_name}},
+        "text": {
+            "class_type": "CLIPTextEncode",
+            "inputs": {"clip": ["ckpt", 1], "text": f"{prompt}:{int(max_detections)}"},
+        },
+        "image": {"class_type": "LoadImage", "inputs": {"image": image}},
+        "detect": {
+            "class_type": "SAM3_Detect",
+            "inputs": {
+                "model": ["ckpt", 0], "image": ["image", 0], "threshold": float(threshold),
+                "refine_iterations": 2, "individual_masks": True, "conditioning": ["text", 0],
+            },
+        },
+        "to_image": {"class_type": "MaskToImage", "inputs": {"mask": ["detect", 0]}},
+        "out": {"class_type": "PreviewImage", "inputs": {"images": ["to_image", 0]}},
+    }

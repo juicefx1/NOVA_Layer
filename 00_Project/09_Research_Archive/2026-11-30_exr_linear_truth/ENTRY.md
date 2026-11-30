@@ -374,3 +374,13 @@ inferences (~20 s each on the Mac) instead of 22.
 Conclusion: for crowds, split the group automatically (SAM 3.1 `person:N` detection inside the
 user's selection), track and matte per person, merge. Worth a product option ("matte people
 separately") — not built yet; needs a re-detection step for people who leave and come back.
+
+
+## 16. Product: per-person matting option (owner's request, 2026-11-30)
+Recipe field `matting_subjects` (together | per_person; Schema 1.9, migration 1.8 → 1.9, snapshot
+export and NOVA Comp accept 1.9, fingerprint omits the default). `app/per_person_matting.py` (split,
+track, clip to the confirmed selection + 8 px, merge by max alpha with the strongest part's RGB),
+`adapters/capabilities/comfyui_sam3_detect.py` + `sam3_detect_graph` (SAM3_Detect, `person:40`), wired in
+`app/alpha_clip_service.py` (diagnostics `per_person`; frames where every part is lost matte the
+selection itself, `per_person_parts: 0`). Matte Edge Settings → Subjects. Tests:
+`tests/test_per_person_matting.py`, dialog test. Not yet run end-to-end inside the app on the Mac.

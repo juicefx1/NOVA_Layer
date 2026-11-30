@@ -21,7 +21,7 @@ def test_project_store_roundtrip_without_color_settings(tmp_path: Path) -> None:
     store = JsonProjectStore()
     store.save(project, package)
     restored = store.load(package)
-    assert restored.schema_version == "1.8"
+    assert restored.schema_version == "1.9"
     assert restored.color_settings is None
     assert restored.name == project.name
     assert len(restored.sequences[0].shots) == len(project.sequences[0].shots)

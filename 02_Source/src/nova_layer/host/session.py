@@ -849,6 +849,8 @@ class HeadlessHostSession:
             recipe.pop("research_prior")
         if recipe.get("matting_input_resample") == "bilinear":  # Schema 1.8 field
             recipe.pop("matting_input_resample")
+        if recipe.get("matting_subjects") == "together":  # Schema 1.9 field
+            recipe.pop("matting_subjects")
         data = {
             "shot_id": str(shot.id), "layer_id": str(layer.id),
             "layer_version": layer.version,

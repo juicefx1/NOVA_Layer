@@ -386,7 +386,7 @@ def test_snapshot_inspection_keeps_older_project_schema_readable(clip_session, t
     session.export_snapshot(destination, shot_id=shot_id, layer_id=layer_id)
     manifest_path = destination / "manifest.json"
     manifest = json.loads(manifest_path.read_text())
-    assert manifest["project"]["schema_version"] == "1.8"
+    assert manifest["project"]["schema_version"] == "1.9"
     manifest["project"]["schema_version"] = "1.2"
     manifest_path.write_text(json.dumps(manifest))
 

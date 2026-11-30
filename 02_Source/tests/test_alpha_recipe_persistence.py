@@ -95,7 +95,7 @@ def test_legacy_render_recipe_remains_unknown(tmp_path, qapp):
         restored_layer = restored.sequences[0].shots[0].smart_layers[0]
         assert restored_layer.alpha_extraction_recipe == AlphaExtractionRecipe()
         assert restored_layer.renders[0].alpha_extraction is None
-        assert restored.schema_version == "1.8"
+        assert restored.schema_version == "1.9"
     finally:
         controller.shutdown()
 

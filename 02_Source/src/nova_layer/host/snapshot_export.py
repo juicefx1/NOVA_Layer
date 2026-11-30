@@ -205,7 +205,7 @@ def inspect_layer_snapshot(destination: Path) -> dict[str, Any]:
     if not isinstance(asset_data, list):
         raise ValueError("Snapshot asset table is missing.")
     if project_data.get("schema_version") not in {
-        "1.2", "1.3", "1.4", "1.5", "1.6", "1.7", "1.8",
+        "1.2", "1.3", "1.4", "1.5", "1.6", "1.7", "1.8", "1.9",
     }:
         raise ValueError("Unsupported NOVA Layer project schema in snapshot.")
     try:

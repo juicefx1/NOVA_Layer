@@ -299,6 +299,11 @@ class AlphaExtractionRecipe(DomainModel):
     # (short hair -5%), but reference-free flicker +2-5% on green-screen clips. Absent in
     # Schema <= 1.7 projects, which used bilinear.
     matting_input_resample: Literal["bilinear", "bicubic"] = "bilinear"
+    # Whether a selection of several people is matted as one subject or split into people
+    # (SAM 3.1 person detection inside the selection), tracked and matted one by one and merged
+    # (app/per_person_matting.py). On a crowd plate this lowered edge error against vendor roto
+    # by 13-26 % (2026-11-30). Absent in Schema <= 1.8 projects, which matted together.
+    matting_subjects: Literal["together", "per_person"] = "together"
 
 
 class AlphaExtractionRecord(DomainModel):
@@ -440,7 +445,7 @@ class ProjectColorSettings(DomainModel):
 
 
 class Project(DomainModel):
-    schema_version: Literal["1.8"] = "1.8"
+    schema_version: Literal["1.9"] = "1.9"
     id: UUID = Field(default_factory=uuid4)
     name: str
     created_at: datetime = Field(default_factory=utc_now)

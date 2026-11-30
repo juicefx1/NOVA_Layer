@@ -287,3 +287,17 @@ def test_dialog_analyze_shot_reports_failure(qtbot):
     dialog.analyze_button.click()
     assert dialog.analysis_text.text().startswith("Analysis failed")
     assert not dialog.apply_recommendations_button.isEnabled()
+
+
+def test_dialog_sets_per_person_subjects(qtbot):
+    original = AlphaExtractionRecipe(mode="birefnet_onnx")
+    dialog = AlphaEdgeSettingsDialog(original)
+    qtbot.addWidget(dialog)
+    assert dialog.subjects.currentData() == "together"
+    dialog.subjects.setCurrentIndex(dialog.subjects.findData("per_person"))
+    selected = dialog.selected_recipe()
+    assert selected.matting_subjects == "per_person"
+    assert selected.mode == "birefnet_onnx"
+    reopened = AlphaEdgeSettingsDialog(selected)
+    qtbot.addWidget(reopened)
+    assert reopened.subjects.currentData() == "per_person"
