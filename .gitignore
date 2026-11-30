@@ -4,6 +4,9 @@
 03_AI/models/**/*.pth
 03_AI/models/**/*.pt
 03_AI/models/*.safetensors
+03_AI/models/**/*.safetensors
+03_AI/models/**/*.bin
+03_AI/models/**/*.zip
 03_AI/models/**/*.onnx
 03_AI/models/**/*.part
 03_AI/models/**/*.log
@@ -58,3 +61,5 @@ Claude outputs/
 05_Documents/Development/**/*.npy
 05_Documents/Development/**/*.mp4
 05_Documents/Development/**/*.mov
+03_AI/models/reid/
+03_AI/models/pose/
