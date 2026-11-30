@@ -30,6 +30,8 @@ from PIL import Image
 
 FloatImage = NDArray[np.float32]
 POCKET_MIN_AREA = 1500
+# local opaque fraction above which the solid core is forced to alpha 1
+DENSE_CORE = 0.85
 
 
 def extract_frames(movie: Path, first: int, count: int, folder: Path) -> list[Path]:
@@ -97,6 +99,39 @@ def _poly_terms(x: FloatImage) -> FloatImage:
     return np.stack(cols, -1)
 
 
+def despill(image: FloatImage, screen: str) -> FloatImage:
+    """Standard spill limit: the screen channel may not exceed the larger other channel."""
+    out = image.copy()
+    if screen == "blue":
+        out[..., 2] = np.minimum(out[..., 2], np.maximum(out[..., 0], out[..., 1]))
+    else:
+        out[..., 1] = np.minimum(out[..., 1], np.maximum(out[..., 0], out[..., 2]))
+    return out
+
+
+def despill_along_screen(fg: FloatImage, clean: FloatImage, alpha: FloatImage) -> FloatImage:
+    """Remove spill along the screen's own colour, for any screen hue (teal screens raise G
+    and B together, so a one-channel limit leaves a cast).
+
+    The channel the screen lacks most is the reference; every channel the screen lifts
+    clearly above it is a screen channel. The largest multiple k of the screen colour is
+    subtracted that leaves no screen channel below the reference, so foreground colour is
+    only reduced along the screen direction. Opaque pixels are despilled too (screen light
+    falls on opaque hair as well); colours not lifted towards the screen get k = 0.
+    """
+    mean = clean.reshape(-1, 3).mean(axis=0)
+    ref = int(np.argmin(mean))
+    lift = mean - mean[ref]
+    screen_channels = [c for c in range(3) if c != ref and lift[c] > 0.3 * lift.max()]
+    excess = np.stack([
+        (fg[..., c] - fg[..., ref]) / np.maximum(clean[..., c] - clean[..., ref], 1e-4)
+        for c in screen_channels
+    ]).min(axis=0)
+    k = np.clip(excess, 0.0, None)[..., None]
+    del alpha  # kept in the signature for callers that weight by coverage
+    return np.maximum(fg - k * clean, 0.0).astype(np.float32)
+
+
 class ColourMap:
     """Cubic RGB polynomial between the original EXR encoding and the movie's encoding,
     fitted on frames of the same shot (both directions)."""
@@ -137,7 +172,12 @@ def key_frame(
     box: tuple[int, int, int, int],
     rows: tuple[int, int],
     previous_mask: NDArray[np.bool_] | None,
+    foreground_signal: bool = False,
 ) -> dict[str, NDArray]:
+    """``foreground_signal``: solve alpha against the local opaque foreground's own screen
+    signal, a = (s(C) - s(I)) / (s(C) - s(F)), instead of assuming s(F) = 0. Hair is not
+    neutral (e.g. less blue than red), so the plain colour difference over-states alpha; in
+    linear light the corrected solve is the physical unmixing along the screen axis."""
     height, width = image.shape[:2]
     # Film grain on flat (log) plates is large next to the screen/foreground contrast, so the
     # key is pulled from a lightly denoised signal and clipped at measured noise levels.
@@ -164,6 +204,18 @@ def key_frame(
     local, local_weight = blur_mean(image, pure.astype(np.float32), 12.0)
     clean = np.where((local_weight > 0.05)[..., None], local, clean)
     alpha_raw = raw(clean)
+    if foreground_signal:
+        # local foreground screen signal from clearly opaque pixels (eroded), spread outwards
+        opaque = usable & (alpha_raw > 0.95)
+        opaque = cv2.erode(opaque.astype(np.uint8), np.ones((7, 7), np.uint8)) > 0
+        fg_signal_sum = cv2.GaussianBlur(signal * opaque, (0, 0), 20.0)
+        fg_weight = cv2.GaussianBlur(opaque.astype(np.float32), (0, 0), 20.0)
+        fg_signal = np.where(fg_weight > 1e-3, fg_signal_sum / np.maximum(fg_weight, 1e-6), 0.0)
+        fg_signal = np.minimum(fg_signal, 0.0)  # only correct for foregrounds below neutral
+        clean_signal = np.maximum(screen_signal(clean, screen), 0.02)
+        alpha_raw = np.clip(
+            (clean_signal - signal) / np.maximum(clean_signal - fg_signal, 1e-3), 0.0, 1.0
+        ).astype(np.float32)
     # Clip points from the measured noise: 3 sigma of the raw key on pure background
     # (should be 0) and on solid foreground (should be 1).
     background_noise = float(np.std(alpha_raw[pure])) if pure.any() else 0.02
@@ -214,7 +266,11 @@ def key_frame(
     pockets = np.isin(labels, [i for i in range(1, count)
                                if stats[i, cv2.CC_STAT_AREA] >= POCKET_MIN_AREA])
     pockets = cv2.dilate(pockets.astype(np.uint8), np.ones((3, 3), np.uint8), iterations=3) > 0
-    alpha = np.where(core & ~pockets, 1.0, alpha).astype(np.float32)
+    # Only where the neighbourhood is mostly opaque: hole filling and the closing above can
+    # enclose a mesh of flying strands, whose gaps are real transparency, not grain holes
+    # (seen on 101_012 frame 130: a solid blob over separate strands).
+    dense = cv2.GaussianBlur((alpha > 0.5).astype(np.float32), (0, 0), 5.0) > DENSE_CORE
+    alpha = np.where(core & ~pockets & dense, 1.0, alpha).astype(np.float32)
 
     # Other keyed objects: opaque blobs (not grain) outside the subject's neighbourhood.
     near = cv2.dilate(subject.astype(np.uint8), np.ones((3, 3), np.uint8), iterations=60) > 0
@@ -342,7 +398,9 @@ def main() -> int:
                     if colour_map is None:
                         colour_map = fit_colour_map(args, plate)
                     linear = np.maximum(logc3_to_linear(exr_image), 0.0)
-                    result = key_frame(linear, args.screen, box, rows, previous)  # type: ignore[arg-type]
+                    result = key_frame(  # type: ignore[arg-type]
+                        linear, args.screen, box, rows, previous
+                    )
                     linear_frame = linear
                 else:
                     result = key_frame(exr_image, args.screen, box, rows, previous)  # type: ignore[arg-type]
@@ -372,10 +430,12 @@ def main() -> int:
                 back_linear = np.maximum(
                     logc3_to_linear(colour_map.movie_to_exr(back)), 0.0
                 )
-                comp_linear = np.where(
-                    swap, linear_frame + (1.0 - key[..., None]) * (back_linear - clean),
-                    linear_frame,
-                )
+                # unmix the foreground and despill it (thin hair carries screen light, which a
+                # compositor removes); then a*F + (1-a)*BG over the new background
+                a3 = key[..., None]
+                fg = (linear_frame - (1.0 - a3) * clean) / np.maximum(a3, 0.02)
+                fg = despill_along_screen(np.maximum(fg, 0.0), clean, key)
+                comp_linear = np.where(swap, a3 * fg + (1.0 - a3) * back_linear, linear_frame)
                 plate_look = colour_map.exr_to_movie(exr_image)
                 comp = colour_map.exr_to_movie(linear_to_logc3(comp_linear)) + (image - plate_look)
                 comp = np.where(swap, comp, image)
@@ -417,7 +477,8 @@ def main() -> int:
         "skipped_frames_without_exr": skipped,
         "method": "colour-difference key (local clean plate) + comp = I + (1-a)(BG - C)"
                   + (" ; key and composite in linear light from the original LogC3 EXR, "
-                     "encoded back to the movie look (cubic colour map) plus the movie's residual"
+                     "foreground unmixed and despilled, encoded back to the movie look "
+                     "(cubic colour map) plus the movie's residual"
                      if args.key_exr and args.linear else
                      " ; key from the original EXR, composite and screen colour from the movie"
                      if args.key_exr else ""),

@@ -53,3 +53,33 @@ absolute statements about "the AI makes strands too opaque" (tile review, fine-h
 - Open problem: the linear composites still show some blue at thin hair (the linear key is slightly too
   opaque, see the physical check); needs a calibrated unmixing (solve alpha against the opaque-hair colour)
   before these benchmarks are used to re-rank methods.
+
+## 6. Addendum (same day): calibration of the linear truth
+**CG renders as exact truth — not usable for hair.** `LIE_101_004_0020/lighting/images/crowdA` beauty
+(`*_filtered.*.exr`: `Ci.rgb` + `a`) carries exact alpha, but the crowd is ~60–90 px tall figures far
+away (30k opaque px, 9k soft px per frame; soft = anti-aliasing and motion blur, no strands). `bgA`
+renders are full-frame environments (alpha 1). Kept as a possible "small distant people" truth later.
+
+**Despill along the screen colour.** The screen on 101_012 is teal (G and B both lifted), so the
+one-channel limit (B ≤ max(R, G)) turned blue spill into a teal cast and touched a red strap.
+New `despill_along_screen`: reference = the channel the clean plate lacks most (R); subtract the largest
+multiple of the local clean-plate colour that leaves the first screen channel at the reference. Colours
+not lifted towards the screen get k = 0 (red strap untouched). Applied to opaque pixels too (screen light
+falls on opaque hair; an earlier variant that skipped alpha ≥ 0.98 left saturated blue strands).
+Visual check `06_Test/reports/linear_despill_v3_review.jpg`: teal cast on the hair gone. Test added.
+
+**Truth artefact found and fixed: solid-core blob over flying strands.** On windhair frame 130 the
+linear truth had a hard-edged alpha-1 blob over separate strands (local mean alpha 0.83, 57 % > 0.95;
+the log truth 0.30): hole filling + closing of the subject mask had enclosed a strand mesh, and the
+"solid core" rule forced it opaque. Fix: force the core only where the local opaque fraction
+(Gaussian σ 5 of alpha > 0.5) exceeds `DENSE_CORE = 0.85`. Effect on the existing movie-based kb_*
+truths (rebuilt to scratch, band |Δ|): windhair 0.0040, flyaway 0.0037, messy 0.0038, longback / man /
+green / field ≤ 0.0001 — below the method differences we rank (0.01–0.03), so earlier results stand and
+the stored kb_* truths were not replaced. kbx_* / kbl_* were rebuilt with both changes.
+
+**Log vs linear, re-measured with the fixed core** (`truth_compare.py`, valid ±24 px band, rows 45:1030,
+pixels soft in either truth): windhair 0.354 (log) vs **0.613** (linear), band |Δ| 0.123; man 0.587 vs
+0.585, |Δ| 0.025. So the colour-space gap is real but shot-specific: large on the denoised flying-hair
+plate, negligible on the man (the §4 numbers used another pixel selection). The physical check in §4
+puts the linear key nearer the truth; both truths are kept and every re-score will be reported on both
+(conclusions that flip between them are not claimed).
