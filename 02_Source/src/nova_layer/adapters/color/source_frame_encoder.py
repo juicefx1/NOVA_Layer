@@ -100,11 +100,13 @@ def resolve_source_output_color_space(
             )
         return explicit_text, "explicit"
 
-    # Roles first (texture_paint preferred). Config.getRole(name) → CS name.
+    # Roles first (texture_paint preferred). Role → colour space name: OCIO 2.x
+    # Config.getRoleColorSpace(role); OCIO 1.x had Config.getRole(role).
+    role_lookup = getattr(config, "getRoleColorSpace", None) or getattr(config, "getRole", None)
     for role_name in TEXTURE_ROLE_NAMES:
         cs_name: str | None = None
         try:
-            cs_name = str(config.getRole(role_name) or "").strip() or None
+            cs_name = str(role_lookup(role_name) or "").strip() or None if role_lookup else None
         except Exception:  # noqa: BLE001
             cs_name = None
         if cs_name and _has_cs(cs_name):

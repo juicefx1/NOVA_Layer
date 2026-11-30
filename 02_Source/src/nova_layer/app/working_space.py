@@ -208,14 +208,17 @@ def resolve_scene_linear_role(
 
     role_name: str | None = None
     try:
-        role_name = str(config.getRole("scene_linear") or "").strip() or None
+        # OCIO 2.x: Config.getRoleColorSpace(role); OCIO 1.x had Config.getRole(role).
+        lookup = getattr(config, "getRoleColorSpace", None) or config.getRole
+        role_name = str(lookup("scene_linear") or "").strip() or None
     except Exception:  # noqa: BLE001
         role_name = None
 
     if role_name is None:
         try:
-            if config.getColorSpace("scene_linear") is not None:
-                role_name = "scene_linear"
+            role_space = config.getColorSpace("scene_linear")
+            if role_space is not None:  # a role name resolves to its colour space
+                role_name = str(role_space.getName())
         except Exception:  # noqa: BLE001
             role_name = None
 
