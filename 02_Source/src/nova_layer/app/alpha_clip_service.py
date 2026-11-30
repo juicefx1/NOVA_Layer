@@ -175,16 +175,23 @@ def _extract_per_person(
     should_cancel: CancelChecker,
     provider_options: dict[str, Any],
 ) -> FrameExtractionOutput:
-    """Matte each person's part on its own and merge (max alpha, RGB of the strongest part)."""
+    """Matte the selection and each person's part on its own, then merge them.
+
+    Merge = max alpha over the selection's matte and every part's matte, RGB of the strongest
+    (per_person_v2). The parts give each person a full-resolution crop (sharper edges); the
+    selection's matte keeps whatever no part covers (a person the part tracker lost). Crowd
+    benchmark (archive 2026-11-30_exr_linear_truth §17): edge MAE -32 %, full-frame MAE -32 %,
+    missed subject pixels -67 % against the selection alone; parts alone lose 25 % full-frame.
+    """
     from nova_layer.app.per_person_matting import merge_part_rgba
 
+    group = service.extract_frame(
+        item, should_cancel=should_cancel, provider_options=provider_options,
+    )
     masks = parts.parts_for(item.frame_number)
-    if not masks:  # every part lost on this frame: matte the confirmed selection itself
-        output = service.extract_frame(
-            item, should_cancel=should_cancel, provider_options=provider_options,
-        )
-        return replace(output, diagnostics={**output.diagnostics, "per_person_parts": 0})
-    outputs = []
+    if not masks:  # every part lost on this frame: the selection's matte alone
+        return replace(group, diagnostics={**group.diagnostics, "per_person_parts": 0})
+    outputs = [group]
     for mask in masks:
         part_mask = mask if item.mask.ndim == 2 else np.repeat(
             mask[..., None], item.mask.shape[2], axis=2,
@@ -194,9 +201,8 @@ def _extract_per_person(
             should_cancel=should_cancel, provider_options=provider_options,
         ))
     merged = merge_part_rgba([output.rgba for output in outputs])
-    first = outputs[0]
     return replace(
-        first, rgba=merged, diagnostics={**first.diagnostics, "per_person_parts": len(masks)},
+        group, rgba=merged, diagnostics={**group.diagnostics, "per_person_parts": len(masks)},
     )
 
 

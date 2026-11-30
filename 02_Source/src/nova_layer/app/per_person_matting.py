@@ -31,7 +31,7 @@ from numpy.typing import NDArray
 
 from nova_layer.ports.capabilities import VideoFrame
 
-PER_PERSON_VERSION = "per_person_v1"
+PER_PERSON_VERSION = "per_person_v2"  # v2: the selection's own matte joins the merge
 MIN_PART_AREA = 3000  # px; smaller detections and leftovers are noise at 1080p
 MIN_INSIDE_SHARE = 0.6  # share of a detected person that must lie inside the group mask
 GROUP_MARGIN = 8  # px the tracked part may extend past the confirmed group mask

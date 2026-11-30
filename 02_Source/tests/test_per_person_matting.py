@@ -157,12 +157,32 @@ def test_clip_mattes_each_person_and_merges():
         )
 
     result, service, staged, (left, right) = clip("per_person", factory)
-    assert len(service.calls) == 4  # two people x two frames
+    assert len(service.calls) == 6  # (selection + two people) x two frames
     assert result.alpha_extraction.recipe.matting_subjects == "per_person"
     assert result.diagnostics["per_person"]["parts"] == 2
     master = [o for o in staged if o.frame_number == result.diagnostics["per_person"][
         "master_frame"]][0]
     assert ((master.rgba[..., 3] > 127) == (left | right)).all()
+
+
+def test_selection_matte_keeps_a_person_no_part_covers():
+    from nova_layer.app.alpha_clip_service import _extract_per_person
+    from nova_layer.app.video_extraction_service import FrameExtractionInput
+
+    left, right = box(10, 10, 60, 110), box(100, 10, 150, 110)
+    group = np.where(left | right, 255, 0).astype(np.uint8)
+
+    class LostRight:  # the right person's track was lost on this frame
+        def parts_for(self, frame_number):
+            return [np.where(left, 255, 0).astype(np.uint8)]
+
+    output = _extract_per_person(
+        service := Service(), FrameExtractionInput(1, np.zeros((H, W, 3), np.uint8), group),
+        LostRight(), should_cancel=Event().is_set, provider_options={},
+    )
+    assert len(service.calls) == 2  # selection + the one remaining part
+    assert ((output.rgba[..., 3] > 127) == (left | right)).all()
+    assert output.diagnostics["per_person_parts"] == 1
 
 
 def test_together_is_unchanged_and_ignores_the_factory():

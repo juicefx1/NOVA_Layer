@@ -409,9 +409,57 @@ merge alike. Two causes, seen on the frames (`Claude outputs/app_per_person_1047
 Where it does help (heads in the back row, f1044–1051 around x≈1770) the shape matches the roto better
 than the group crop's eroded edge.
 
+*Scoring note (2026-12-01):* `app_per_person_e2e.py` scored without the validity mask, so it also
+counted the parts of the roto hidden behind people in front (excluded in §14–15). Re-scored with the
+§14 rules in §17: app together 0.0899 / per-person 0.0742 edge, full-frame 0.0120 / 0.0150. The
+direction (edges better, whole frame worse) is unchanged.
+
 **Verdict:** the §15 conclusion (per-person beats the group) holds only for the edge band and is
 **corrected here**: not better overall. Keep `together` as the default; per-person stays an opt-in
 and should not be recommended until (a) gaps — selection pixels no part covers — are filled from the
 group matte and (b) the halo is measured again. Lesson: score full-frame MAE and missed-subject pixels
 next to edge MAE whenever the matte's coverage can change, not only its edges.
+
+## 17. Merging the selection's own matte with the parts (union)
+Question: §16's holes come from parts the tracker lost. Does filling the uncovered selection, or simply
+taking the max of the selection's matte and the parts' mattes, keep the edge gain without the losses?
+No new inference: variants of existing renders (`scripts/gap_fill_study.py`), scored like §14 (edge
+band ±24 px of the roto, validity mask, rows 45:1030) plus full-frame MAE, missed subject px (roto > 0.5,
+alpha < 0.5) and extra px (roto < 0.5, alpha > 0.5), per frame. `fill` = per-person plus the group matte
+where the selection is not covered by any part (+8 px); `clip` = per-person limited to the selection
++8 px; `union` = max(group matte, per-person merge).
+
+| kr_sc_a 1041–1051 | edge | full | missed | extra |
+|---|---|---|---|---|
+| research group 8 px | 0.0893 | 0.0119 | 12 637 | 7 289 |
+| research per-person | 0.0773 | 0.0136 | 16 781 | 5 404 |
+| research fill | 0.0679 | 0.0119 | 13 542 | 5 523 |
+| research fill + clip | 0.0673 | 0.0118 | 13 650 | 5 388 |
+| **research union** | **0.0610** | **0.0081** | **4 152** | 8 991 |
+| app together | 0.0899 | 0.0120 | 12 405 | 7 498 |
+| app per-person | 0.0742 | 0.0150 | 19 443 | 5 223 |
+| app fill (coverage ≈ alpha > 0.05) | 0.0717 | 0.0140 | 17 556 | 5 245 |
+| **app union** | **0.0656** | **0.0088** | **5 334** | 8 828 |
+
+| kr_sc_b 1121–1131 (group track drifted) | edge | full | missed | extra |
+|---|---|---|---|---|
+| research group 8 px | 0.2073 | 0.0506 | 68 523 | 15 729 |
+| research per-person | 0.1532 | 0.0423 | 50 825 | 19 120 |
+| research fill | 0.1535 | 0.0425 | 50 349 | 19 862 |
+| **research union** | **0.1425** | **0.0360** | **36 813** | 22 944 |
+
+The union wins every accuracy measure on both windows: against the group matte edge −32 % / −31 %,
+full-frame −32 % / −29 %, missed subject pixels −67 % / −46 %; the price is more extra pixels (+23 % /
++46 %, background near people). Filling only uncovered pixels recovers little: the group matte and the
+parts miss *different* things (the group crop erodes heads and arms, the parts lose whole people), so
+each fills the other's gaps everywhere, not only outside the parts. Clipping the halo changes ≤ 1 %.
+Frames (`Claude outputs/union_1047.png`, f1047): the lost adult behind the girl comes back from the
+group matte, the back-row heads keep the per-person shape; extra alpha sits in gaps the roto leaves
+between people, which both mattes fill.
+Product (same day): `per_person_v2` — the render mattes the selection as well and merges it with the
+parts (max alpha, RGB of the strongest). The app's union above is exactly what v2 produces (same
+engine, same inputs), so no Mac re-run was needed. Cost: one more matting pass per frame (≈ +9 % over
+per-person alone; per-person is still ≈ 12× slower than together on this 9-person shot).
+Open: identity across frames (re-detection + DINOv2 / RTMPose matching, models in
+`03_AI/09_REID_POSE_MODEL_RECORD.md`) for a lost person to get their own sharp part back; speed.
 

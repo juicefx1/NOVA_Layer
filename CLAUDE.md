@@ -254,10 +254,11 @@ QT_QPA_PLATFORM=offscreen python -m pytest -m "not real_model and not real_host"
   tracked by the app's video tracker, clipped to the confirmed selection (+8 px), matted alone and
   merged by max alpha (`app/per_person_matting.py`, renders only; previews matte together). No
   fallback: without ComfyUI/SAM 3 or a real tracker the render stops (PER_PERSON_UNAVAILABLE).
-  Crowd plate vs vendor roto: edge MAE -13 % / -26 % (§15), but the in-app run (§16) is 27 % worse
-  full-frame (holes where a part's track is lost, head halos) and 11x slower: keep `together`; next
-  fix is filling uncovered selection pixels from the group matte. Score full-frame MAE and missed
-  subject pixels too, not only the edge band.
+  `per_person_v2` also mattes the selection itself and merges it in (max): parts alone left holes
+  where a track was lost (full-frame +25 %). Crowd plate vs vendor roto, two windows, against
+  together: edge -32 % / -31 %, full-frame -32 % / -29 %, missed subject px -67 % / -46 %, extra px
+  +23 % / +46 %; ~12x slower with 9 people (archive 2026-11-30_exr_linear_truth §15–17). Score
+  full-frame MAE and missed subject pixels too, not only the edge band.
 - Open items: HR-2K at native 2048 on the 3090 (export there:
   `prepare_birefnet_onnx.py --size 2048`); Mac CoreML timing for HR; SAM 3.1 as an optional Windows tracker.
 
