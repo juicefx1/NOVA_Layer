@@ -383,4 +383,35 @@ track, clip to the confirmed selection + 8 px, merge by max alpha with the stron
 `adapters/capabilities/comfyui_sam3_detect.py` + `sam3_detect_graph` (SAM3_Detect, `person:40`), wired in
 `app/alpha_clip_service.py` (diagnostics `per_person`; frames where every part is lost matte the
 selection itself, `per_person_parts: 0`). Matte Edge Settings → Subjects. Tests:
-`tests/test_per_person_matting.py`, dialog test. Not yet run end-to-end inside the app on the Mac.
+`tests/test_per_person_matting.py`, dialog test.
+
+**End-to-end in the app (Mac, 2026-12-01, `scripts/app_per_person_e2e.py`).** `extract_alpha_clip`
+with the production engine (ComfyUI BiRefNet HR-2K @1280, provider 1.6.0), kr_sc_a frames 1041–1051,
+group mask = the SAM 2.1 Small group track, recipe radius 8, Subjects per_person vs together.
+Per-person diagnostics: 9 people + 1 leftover part (97 % of the selection), master frame 1051, 3 empty
+part-frames, tracker SAM 2.1 Small on MPS. Time: per-person 2302 s vs together 204 s (**11×**).
+
+| run | edge MAE (±24 px) | full-frame MAE (rows 45:1030) | subject px missed / frame |
+|---|---|---|---|
+| app together 8 px | 0.1024 | **0.0143** | **17 112** |
+| app per-person 8 px | **0.0931** | 0.0181 | 25 892 |
+| research model_s8 (§14) | 0.1017 | 0.0143 | 17 345 |
+| research model_pp8 (§15) | 0.0964 | 0.0185 | 17 504 |
+
+The app reproduces the research edge gain (−9 %, research −5 % on this window), but the **edge band
+hides a regression**: over the whole frame per-person is 27 % worse, in the app and in the research
+merge alike. Two causes, seen on the frames (`Claude outputs/app_per_person_1047.png`):
+1. *Holes:* inside the selection, regions no part covers (a person lost by its own tracker, the adult
+   in the dark coat behind the girl from f1046) drop to zero; the group matte keeps them. 10–21 k px of
+   subject lost per frame, largest hole 13 k px (f1048).
+2. *Haze:* per-person crops give soft, wide halos around heads (alpha on background), which is why the
+   research merge loses full-frame MAE with no more missed pixels.
+Where it does help (heads in the back row, f1044–1051 around x≈1770) the shape matches the roto better
+than the group crop's eroded edge.
+
+**Verdict:** the §15 conclusion (per-person beats the group) holds only for the edge band and is
+**corrected here**: not better overall. Keep `together` as the default; per-person stays an opt-in
+and should not be recommended until (a) gaps — selection pixels no part covers — are filled from the
+group matte and (b) the halo is measured again. Lesson: score full-frame MAE and missed-subject pixels
+next to edge MAE whenever the matte's coverage can change, not only its edges.
+
