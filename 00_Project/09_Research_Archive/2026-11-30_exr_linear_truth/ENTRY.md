@@ -343,3 +343,34 @@ screen benchmarks because a hard roto edge scores every soft AI edge pixel (hair
 - The roto edge is near-hard; part of every AI error here is soft edge vs hard spline, equal for both
   regions.
 - With these two runs: 25 real-tracker runs, 48 px more accurate in 3; the v6 decision stands.
+
+## 15. Per-person tracking on the crowd plate (set up; prediction first)
+Question: §14 showed one mask over a group fails (tracker drift; the model drops heads and arms). Does
+tracking each person separately fix it, fully automatically?
+Initial objects (`scripts/split_people.py`): SAM 3.1 text detection in ComfyUI (`SAM3_Detect`,
+prompt `person:40` — the `:N` suffix sets max detections; plain `person` returns only the top one),
+instances kept if ≥ 60 % inside the group roto, clipped to it, made disjoint; uncovered group parts
+(carried bags, a missed person) become extra objects. kr_sc_a: 8 people + 5 leftovers (98 % of the
+group), kr_sc_b: 7 + 4 (97 %). Each object is tracked alone with SAM 2.1 Small
+(`run_sam2_people.command`), matted at 8 px, and the per-object alphas are merged (max) and scored
+against the group roto like §14.
+**Prediction**: per-object tracking + 8 px beats the group mask + 8 px on both windows (0.0893, 0.2073),
+most on kr_sc_b where the group track drifted.
+
+**Result** (8 px; group mask = §14, per object = merged max of per-object mattes; `logs/people_score.log`,
+`06_Test/reports/people_b_err.jpg`):
+
+| window | group mask MAE / gross / dtSSD | per object MAE / gross / dtSSD |
+|---|---|---|
+| kr_sc_a (13 objects) | 0.0893 / 10.1% / 0.212 | **0.0773** / 8.7% / 0.212 (−13 %) |
+| kr_sc_b (11 objects) | 0.2073 / 21.8% / 0.337 | **0.1532** / 16.8% / **0.283** (−26 %) |
+
+Prediction held. The error map shows why: with one group crop every silhouette carries a band of
+too-low alpha (the group crop is large, so each person is matted at low resolution and the edge erodes);
+per-object crops remove that band almost everywhere. What remains on kr_sc_b is tracking: one leftover
+object latched onto the man at the train door (not in the roto) and one person is lost behind another
+(her mask empties from frame 1129 — empty frames get alpha 0). Cost: 24 objects × 11 frames = 257
+inferences (~20 s each on the Mac) instead of 22.
+Conclusion: for crowds, split the group automatically (SAM 3.1 `person:N` detection inside the
+user's selection), track and matte per person, merge. Worth a product option ("matte people
+separately") — not built yet; needs a re-detection step for people who leave and come back.
