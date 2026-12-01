@@ -26,7 +26,8 @@
    "methods": {
     "8": "birefnet_hr2k_comfyui radius 8 on SAM 2.1 Small track",
     "48": "same, radius 48"
-   }
+   },
+   "truth_type": "movie_key"
   },
   "kb_101_012_w042": {
    "window": "kb_101_012_w042",
@@ -53,7 +54,8 @@
    "methods": {
     "8": "birefnet_hr2k_comfyui radius 8 on SAM 2.1 Small track",
     "48": "same, radius 48"
-   }
+   },
+   "truth_type": "movie_key"
   },
   "kb_101_012_w078": {
    "window": "kb_101_012_w078",
@@ -80,7 +82,8 @@
    "methods": {
     "8": "birefnet_hr2k_comfyui radius 8 on SAM 2.1 Small track",
     "48": "same, radius 48"
-   }
+   },
+   "truth_type": "movie_key"
   },
   "kb_101_012_w096": {
    "window": "kb_101_012_w096",
@@ -107,7 +110,8 @@
    "methods": {
     "8": "birefnet_hr2k_comfyui radius 8 on SAM 2.1 Small track",
     "48": "same, radius 48"
-   }
+   },
+   "truth_type": "movie_key"
   },
   "kb_101_012_w162": {
    "window": "kb_101_012_w162",
@@ -134,7 +138,8 @@
    "methods": {
     "8": "birefnet_hr2k_comfyui radius 8 on SAM 2.1 Small track",
     "48": "same, radius 48"
-   }
+   },
+   "truth_type": "movie_key"
   },
   "kb_101_012_w216": {
    "window": "kb_101_012_w216",
@@ -161,7 +166,8 @@
    "methods": {
     "8": "birefnet_hr2k_comfyui radius 8 on SAM 2.1 Small track",
     "48": "same, radius 48"
-   }
+   },
+   "truth_type": "movie_key"
   },
   "kb_101_012_w240": {
    "window": "kb_101_012_w240",
@@ -188,7 +194,8 @@
    "methods": {
     "8": "birefnet_hr2k_comfyui radius 8 on SAM 2.1 Small track",
     "48": "same, radius 48"
-   }
+   },
+   "truth_type": "movie_key"
   },
   "kb_101_012_windhair": {
    "window": "kb_101_012_windhair",
@@ -215,7 +222,8 @@
    "methods": {
     "8": "birefnet_hr2k_comfyui radius 8 on SAM 2.1 Small track",
     "48": "same, radius 48"
-   }
+   },
+   "truth_type": "movie_key"
   },
   "kb_101_056_flyaway": {
    "window": "kb_101_056_flyaway",
@@ -242,7 +250,8 @@
    "methods": {
     "8": "birefnet_hr2k_comfyui radius 8 on SAM 2.1 Small track",
     "48": "same, radius 48"
-   }
+   },
+   "truth_type": "movie_key"
   },
   "kb_102_008_messy": {
    "window": "kb_102_008_messy",
@@ -269,7 +278,8 @@
    "methods": {
     "8": "birefnet_hr2k_comfyui radius 8 on SAM 2.1 Small track",
     "48": "same, radius 48"
-   }
+   },
+   "truth_type": "movie_key"
   },
   "kb_102_013_man": {
    "window": "kb_102_013_man",
@@ -296,7 +306,8 @@
    "methods": {
     "8": "birefnet_hr2k_comfyui radius 8 on SAM 2.1 Small track",
     "48": "same, radius 48"
-   }
+   },
+   "truth_type": "movie_key"
   },
   "kb_102_014_green": {
    "window": "kb_102_014_green",
@@ -323,7 +334,8 @@
    "methods": {
     "8": "birefnet_hr2k_comfyui radius 8 on SAM 2.1 Small track",
     "48": "same, radius 48"
-   }
+   },
+   "truth_type": "movie_key"
   },
   "kb_107_012_field": {
    "window": "kb_107_012_field",
@@ -350,7 +362,8 @@
    "methods": {
     "8": "birefnet_hr2k_comfyui radius 8 on SAM 2.1 Small track",
     "48": "same, radius 48"
-   }
+   },
+   "truth_type": "movie_key"
   },
   "kb_116_028_longback": {
    "window": "kb_116_028_longback",
@@ -377,7 +390,8 @@
    "methods": {
     "8": "birefnet_hr2k_comfyui radius 8 on SAM 2.1 Small track",
     "48": "same, radius 48"
-   }
+   },
+   "truth_type": "movie_key"
   },
   "kbb_051_0410": {
    "window": "kbb_051_0410",
@@ -404,7 +418,8 @@
    "methods": {
     "8": "birefnet_hr2k_comfyui radius 8 on SAM 2.1 Small track",
     "48": "same, radius 48"
-   }
+   },
+   "truth_type": "linear_key"
   },
   "kbb_051_0410b": {
    "window": "kbb_051_0410b",
@@ -431,7 +446,8 @@
    "methods": {
     "8": "birefnet_hr2k_comfyui radius 8 on SAM 2.1 Small track",
     "48": "same, radius 48"
-   }
+   },
+   "truth_type": "linear_key"
   },
   "kbb_051_0480": {
    "window": "kbb_051_0480",
@@ -458,7 +474,8 @@
    "methods": {
     "8": "birefnet_hr2k_comfyui radius 8 on SAM 2.1 Small track",
     "48": "same, radius 48"
-   }
+   },
+   "truth_type": "linear_key"
   },
   "kbb_051_0480b": {
    "window": "kbb_051_0480b",
@@ -485,7 +502,8 @@
    "methods": {
     "8": "birefnet_hr2k_comfyui radius 8 on SAM 2.1 Small track",
     "48": "same, radius 48"
-   }
+   },
+   "truth_type": "linear_key"
   },
   "kp_107_012_a": {
    "window": "kp_107_012_a",
@@ -512,7 +530,8 @@
    "methods": {
     "8": "birefnet_hr2k_comfyui radius 8 on SAM 2.1 Small track",
     "48": "same, radius 48"
-   }
+   },
+   "truth_type": "artist_comp_matte"
   },
   "kp_107_012_b": {
    "window": "kp_107_012_b",
@@ -539,7 +558,8 @@
    "methods": {
     "8": "birefnet_hr2k_comfyui radius 8 on SAM 2.1 Small track",
     "48": "same, radius 48"
-   }
+   },
+   "truth_type": "artist_comp_matte"
   },
   "kp_107_012_c": {
    "window": "kp_107_012_c",
@@ -566,7 +586,8 @@
    "methods": {
     "8": "birefnet_hr2k_comfyui radius 8 on SAM 2.1 Small track",
     "48": "same, radius 48"
-   }
+   },
+   "truth_type": "artist_comp_matte"
   },
   "kr_101_004_sc_a": {
    "window": "kr_101_004_sc_a",
@@ -593,7 +614,8 @@
    "methods": {
     "8": "birefnet_hr2k_comfyui radius 8 on SAM 2.1 Small track",
     "48": "same, radius 48"
-   }
+   },
+   "truth_type": "vendor_roto"
   },
   "kr_101_004_sc_b": {
    "window": "kr_101_004_sc_b",
@@ -620,7 +642,8 @@
    "methods": {
     "8": "birefnet_hr2k_comfyui radius 8 on SAM 2.1 Small track",
     "48": "same, radius 48"
-   }
+   },
+   "truth_type": "vendor_roto"
   },
   "long_hair": {
    "window": "long_hair",
@@ -647,7 +670,8 @@
    "methods": {
     "8": "birefnet_hr2k_comfyui radius 8 on SAM 2.1 Small track",
     "48": "same, radius 48"
-   }
+   },
+   "truth_type": "movie_key"
   },
   "short_hair": {
    "window": "short_hair",
@@ -674,7 +698,8 @@
    "methods": {
     "8": "birefnet_hr2k_comfyui radius 8 on SAM 2.1 Small track",
     "48": "same, radius 48"
-   }
+   },
+   "truth_type": "movie_key"
   }
  }
 }

@@ -42,6 +42,19 @@ def shot_of(name):
     return name
 
 
+def truth_type(name):
+    """How the truth was made: edges are drawn differently, so learning must not mix types."""
+    if name.startswith("kp_"):
+        return "artist_comp_matte"
+    if name.startswith("kbb_") or name.startswith("kbl_"):
+        return "linear_key"
+    if name.startswith("kr_"):
+        return "vendor_roto"
+    if name.startswith("kg_"):
+        return "artist_cutout"
+    return "movie_key"
+
+
 def num(p):
     return int("".join(c for c in p.stem if c.isdigit()))
 
@@ -118,7 +131,8 @@ def window(name):
             e = np.abs(a - t)
             out["edge" + tag].append(float(e[band].mean()))
             out["soft" + tag].append(float(e[soft].mean()) if soft.any() else np.nan)
-    return {"window": name, "shot": shot_of(name), "frames": len(frames),
+    return {"window": name, "shot": shot_of(name), "truth_type": truth_type(name),
+            "frames": len(frames),
             "fingerprint": {k: round(float(np.nanmean(v)), 5) if v else None for k, v in feats.items()},
             "outcome": {k: round(float(np.nanmean(v)), 5) for k, v in out.items()},
             "methods": {"8": "birefnet_hr2k_comfyui radius 8 on SAM 2.1 Small track",
