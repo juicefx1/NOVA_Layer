@@ -266,6 +266,11 @@ QT_QPA_PLATFORM=offscreen python -m pytest -m "not real_model and not real_host"
   MAE 0.186 -> 0.042 (truth-mask ceiling 0.040). Re-detecting every 24 frames with tracker restarts
   was not better (memory loss, 6.5x slower); next: detections as SAM 2 correction keyframes when the
   track/detection IoU drops. Tests run with NOVA_PERSON_SELECT=off (tests/conftest.py).
+- Roto export (`roto_shapes.py`, `nova-roto-shapes`; Nuke `host/nuke_plugin/nova_roto.py`, menu
+  Import NOVA Roto Shapes...): mask sequence -> one animated Bezier shape with few points (corners >
+  40 deg + where a segment misses by > 3 px, fitted handles, points slide along the outline per
+  frame with a stay-put cost). 0211: 26 points, IoU vs artist cutout 0.971 (mask 0.967). Owner wants
+  minimal, controllable points. Not yet tried in real Nuke.
 - Open items: HR-2K at native 2048 on the 3090 (export there:
   `prepare_birefnet_onnx.py --size 2048`); Mac CoreML timing for HR; SAM 3.1 as an optional Windows tracker.
 

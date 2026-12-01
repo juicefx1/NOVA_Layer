@@ -91,3 +91,14 @@ Without `-o`, the script is written next to the export as `nova_import.nk`.
   line up in Nuke without `--plate-start-frame`. Movie plates and sequences with gaps
   keep 0-based numbering; use `--plate-start-frame` for those.
 - Sending corrected mattes from Nuke back into NOVA is not implemented yet.
+
+## Roto shapes (editable Bezier)
+
+`nova-roto-shapes MASK_DIR OUT.json [--frame-offset N]` turns a mask PNG sequence into one animated
+Bezier shape with few points (corners, plus a point only where a segment misses the outline by more
+than `--tolerance` px; fitted handles). **NOVA Layer → Import NOVA Roto Shapes...** builds a `Roto`
+node (`NOVA_Roto`) from it: every point keyed on every frame (`--key-tolerance` drops keys that linear
+interpolation reproduces), tangents keyed as offsets, a **NOVA Layer** tab with the algorithm and
+settings. Coordinates are Nuke pixels with the origin bottom-left. Status: simulated-API tests only;
+not yet run in a licensed Nuke session.
+

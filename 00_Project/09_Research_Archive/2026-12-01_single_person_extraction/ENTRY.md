@@ -80,3 +80,42 @@ own mask ≥ 80 % inside that person, selects the whole person; negative points,
 any person stay SAM 2. Provenance records `person_snap_result` (person / no_person_under_click /
 click_mask_outside_person / no_person_detected / refinement_uses_sam2). Tests:
 `tests/test_person_snap_segmentation.py`; the test suite runs with `NOVA_PERSON_SELECT=off`.
+
+## 5. Re-detection as SAM 2 correction keyframes (set up; prediction first)
+`correct` (`METHODS=correct`): det seed; each 90-frame chunk is tracked once with SAM 2 (memory kept);
+at every 24th frame of the chunk the person is detected again and matched (highest overlap among
+detections with DINOv2 cos > 0.6; if none overlaps, the most similar with cos > 0.75); where the
+track's IoU with its detection is < 0.85, the detection becomes a correction keyframe
+(`propagate_with_corrections`) and the chunk is tracked once more. Detection/match time is logged.
+**Prediction:** 0211 equal to det (≥ 0.96 IoU, no memory loss); 0140 leak outside HERO in f274–362
+≤ 50 % of det's (686 px/frame); cost ≤ 2.5× det's tracking time.
+
+## 6. Mask → editable Nuke Roto shape (owner: data Nuke can import, few points)
+Goal: deliver the separation as an animated Bezier shape an artist can edit in Nuke's Roto node, not
+only as pixels. Source: the `det` track of `kg_101_045_0211` (361 frames); scored against the artist
+cutout (71 frames, rows < 1030).
+- v1 (`scripts/mask_to_bezier.py`): many points (Douglas–Peucker 2 px → 68 points), Catmull-Rom
+  tangents: IoU 0.970 vs 0.967 for the mask itself. Owner's feedback: too many points to control.
+- v2 (product, `roto_shapes.py`): **a point at every corner** (turn > 40° over ±1 % of the outline),
+  then one more only where a segment misses the outline by > 3 px; between points the curve comes
+  from least-squares fitted handles. Points chosen on the first frame and kept (fixed count).
+  - Keeping points at fixed arc-length places failed as the man grows ×3 and turns: median segment
+    error 13 px (p90 28); choosing them on the largest frame was worse (29 px).
+  - Each frame, corner points snap to the sharpest nearby turn and **every point slides along the
+    outline** to where its two segments fit best (order kept): median 3.3 px, p90 10 px.
+  - Sliding makes points travel (boil 7.6 px/frame); a stay-put cost of 0.05 px per sample moved
+    halves it (4.3) at no accuracy cost.
+
+| v2 setting (26 points) | IoU vs artist cutout | worst frame | point boil px/frame |
+|---|---|---|---|
+| mask it came from | 0.967 | — | — |
+| slide, no stay-put, σ 1 | 0.971 | 0.813 | 7.6 |
+| slide, stay-put 0.05, σ 1 (default) | **0.971** | 0.816 | **4.3** |
+| slide, stay-put 0.15, σ 1 | 0.970 | 0.817 | 4.0 |
+| slide, σ 2 / σ 3 | 0.968 / 0.965 | 0.795 / 0.747 | 5.5 / 4.7 |
+
+Frames (`Claude outputs/bezier_minimal.jpg`): points sit at the neck, collar, shoulders, elbows and
+hands; the jacket's long curves are single segments. Where he leaves the frame the joining points lie
+off-screen along the edge. Worst frames are the exit (f330–340) where the shape changes fastest.
+Open: holes (arm–body gaps) as subtracted shapes; splitting into a new shape when the fit degrades
+(Roto lifetime); test the import in a real Nuke session (only a simulated API so far).

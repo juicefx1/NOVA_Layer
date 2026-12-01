@@ -6,6 +6,9 @@ Benchmarks (built by build_gift_0211_benchmark.py / build_gift_0140_hero.py):
 Methods (same click for all: the centroid of the truth / HERO core on the first frame):
   click    SAM 2.1 image mask from the click, tracked with SAM 2.1 Small (the app today)
   det      SAM 3.1 person detection on the first frame, the instance under the click, tracked the same
+  correct  det, tracked once per chunk with SAM 2 memory kept; every K frames detect again and, where
+           the track no longer matches its detection (IoU < REDO), add the detection as a SAM 2
+           correction keyframe and track the chunk again (METHODS=correct)
   verify   det, plus every K frames: detect people again, match the tracked person (IoU with the track,
            DINOv2 appearance vs the first frame, colour histogram); if the track drifted from its
            detection (IoU < REDO) or was lost, restart tracking from the matched detection
@@ -129,6 +132,69 @@ def propagate(frames, start, seed, stop):
     return out
 
 
+def match(rgb, tracked, dets, ref_e):
+    """The detection that is the tracked person: most overlap with the track among those that look
+    like the first frame's person (DINOv2 cos > 0.6); if none overlaps (track lost), the most
+    similar detection with cos > 0.75. Returns (mask, info) or (None, info)."""
+    ranked = sorted(((iou(d, tracked), i) for i, d in enumerate(dets)), reverse=True)
+    for o, i in ranked[:3]:
+        if o < 0.05:
+            break
+        cos = float(embed(rgb, dets[i]) @ ref_e)
+        if cos > 0.6:
+            return dets[i], {"iou": round(o, 3), "cos": round(cos, 3)}
+    best, best_cos = None, 0.75
+    for d in dets:
+        cos = float(embed(rgb, d) @ ref_e)
+        if cos > best_cos:
+            best, best_cos = d, cos
+    return best, {"iou": 0.0 if best is None else round(iou(best, tracked), 3),
+                  "cos": round(best_cos, 3) if best is not None else None, "lost": True}
+
+
+def track_with_corrections(frames, numbers, read, rgb0, seed):
+    """SAM 2 keeps its memory: each CHUNK is tracked once; at every K-th frame in it the person is
+    detected again and, where the track no longer matches its detection (IoU < REDO), that detection
+    is added as a correction keyframe and the chunk is tracked once more with all its corrections."""
+    ref_e = embed(rgb0, seed)
+    masks, events = {numbers[0]: seed}, []
+    i = 0
+    while i < len(numbers) - 1:
+        chunk = numbers[i:i + CHUNK]
+        m0 = masks[chunk[0]]
+        vframes = [VideoFrame(n, frames[n]()) for n in chunk]
+
+        def run(corr, chunk=chunk, m0=m0, vframes=vframes):
+            res = tracker.propagate_with_corrections(
+                master_frame=chunk[0], target_frames=chunk[1:], reference_mask=f"sc_{chunk[0]}",
+                reference_mask_data=np.where(m0, 255, 0).astype(np.uint8), frames=vframes,
+                correction_masks={k: np.where(v, 255, 0).astype(np.uint8) for k, v in corr.items()})
+            return {int(r.frame_number): np.asarray(r.mask) > 127 for r in res}
+
+        first = run({})
+        corr = {}
+        for n in chunk[K::K]:
+            t0 = time.time()
+            rgb = vframes[chunk.index(n)].image
+            try:
+                dets = detector.detect_people(rgb)
+            except Exception as exc:
+                log("detect failed", n, exc)
+                dets = []
+            t1 = time.time()
+            best, info = match(rgb, first[n], dets, ref_e)
+            fix = best is not None and info["iou"] < REDO
+            if fix:
+                corr[n] = best
+            events.append({"frame": n, "detections": len(dets), **info, "correction": bool(fix),
+                           "detect_s": round(t1 - t0, 1), "match_s": round(time.time() - t1, 1)})
+        masks.update(run(corr) if corr else first)
+        i += CHUNK - 1
+    for e in events:
+        e["restart"] = e["correction"]
+    return masks, events
+
+
 def pick(instances, click):
     x, y = click
     under = [m for m in instances if m[y, x]]
@@ -158,6 +224,8 @@ def run_bench(name, numbers, read, click):
             masks = propagate(frames, first, click_mask, numbers[-1])
         elif method == "det":
             masks = propagate(frames, first, det_mask, numbers[-1])
+        elif method == "correct":
+            masks, events = track_with_corrections(frames, numbers, read, rgb0, det_mask)
         else:
             ref_e, ref_h = embed(rgb0, det_mask), hist(rgb0, det_mask)
             masks, start, seed = {}, first, det_mask
@@ -213,7 +281,7 @@ def bench_0211():
     read = lambda n: np.asarray(Image.open(B / "frames" / f"frame_{n:04d}.png").convert("RGB"))  # noqa: E731
     r = report.setdefault(name, {})
     r["click"] = click
-    r["tracking"] = run_bench(name, list(range(0, 361)), read, click)
+    r.setdefault("tracking", {}).update(run_bench(name, list(range(0, 361)), read, click))
     save()
     # matting at the truth frames
     apply_matting_runtime("comfyui_fast")
@@ -221,7 +289,7 @@ def bench_0211():
     opts = recipe_options(AlphaExtractionRecipe(mode="birefnet_onnx", matting_unknown_radius=8))
     valid = np.zeros((1080, 1920), bool)
     valid[45:1030] = True
-    scores = {}
+    scores = r.setdefault("scores", {})
     for method in ["truth"] + METHODS:
         md = B / f"{method}_m8"
         md.mkdir(exist_ok=True)
@@ -268,8 +336,8 @@ def bench_0140():
     read = lambda n: np.asarray(Image.open(B / "frames" / f"frame_{n:04d}.png").convert("RGB"))  # noqa: E731
     r = report.setdefault(name, {})
     r["click"] = click
-    r["tracking"] = run_bench(name, numbers, read, click)
-    ident = {}
+    r.setdefault("tracking", {}).update(run_bench(name, numbers, read, click))
+    ident = r.setdefault("identity", {})
     for method in METHODS:
         inside, cover, off = [], [], []
         for n in numbers:

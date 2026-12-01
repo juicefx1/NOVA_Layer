@@ -40,6 +40,7 @@ SMOKE_MODULES = (
     "nova_layer.depth_pose_smoke",
     "nova_layer.export_render",
     "nova_layer.host.nuke_plugin.nova_nuke",
+    "nova_layer.roto_shapes",
     "nova_layer.host_session",
 )
 

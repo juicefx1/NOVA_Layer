@@ -42,6 +42,7 @@ nova-depth-pose-compare = "nova_layer.depth_pose_comparison:main"
 nova-depth-pose-smoke = "nova_layer.depth_pose_smoke:main"
 nova-export-render = "nova_layer.export_render:main"
 nova-nuke-script = "nova_layer.host.nuke_plugin.nova_nuke:main"
+nova-roto-shapes = "nova_layer.roto_shapes:main"
 nova-host-session = "nova_layer.host_session:main"
 
 [project.optional-dependencies]

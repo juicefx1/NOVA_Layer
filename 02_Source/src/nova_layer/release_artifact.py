@@ -40,6 +40,7 @@ EXPECTED_COMMANDS = {
     "nova-depth-pose-smoke",
     "nova-export-render",
     "nova-nuke-script",
+    "nova-roto-shapes",
     "nova-host-session",
 }
 
