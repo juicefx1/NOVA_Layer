@@ -23,6 +23,14 @@ from nova_layer.app.video_extraction_service import (
     ProgressReporter,
     VideoExtractionError,
 )
+from nova_layer.burnin import (
+    BURNIN_VERSION,
+    BurninBox,
+    active_boxes,
+    clean_mask,
+    detect_burnin_boxes,
+    sample_frames,
+)
 from nova_layer.domain.models import (
     AlphaExtractionRecipe,
     AlphaExtractionRecord,
@@ -206,6 +214,20 @@ def _extract_per_person(
     )
 
 
+def _detect_burnin(
+    request: AlphaClipRequest,
+    read_frame: Callable[[int], NDArray[np.uint8]],
+    check_cancelled: Callable[[], None],
+) -> list[BurninBox]:
+    """Burned-in shot info boxes (publish movies), found on frames spread over the clip."""
+    numbers = sample_frames([number for number, _ in request.sources])
+    frames = []
+    for number in numbers:
+        check_cancelled()
+        frames.append(read_frame(number))
+    return detect_burnin_boxes(frames)
+
+
 def extract_alpha_clip(
     request: AlphaClipRequest,
     service: FrameExtractor,
@@ -241,6 +263,9 @@ def extract_alpha_clip(
             request, read_frame, read_mask, check_cancelled, person_parts_factory,
         )
 
+    burnin = _detect_burnin(request, read_frame, check_cancelled)
+    burnin_frames: list[int] = []
+
     def stage(output: FrameExtractionOutput, mask_reference: str) -> None:
         reference = stage_frame(output)
         check_cancelled()
@@ -261,6 +286,10 @@ def extract_alpha_clip(
         report_progress(index, total, f"Alpha extraction frame {number}")
         check_cancelled()
         item = FrameExtractionInput(number, read_frame(number), read_mask(mask_reference))
+        active = active_boxes(item.rgb, burnin) if burnin else []
+        if active:  # burned-in shot info is not the subject: continue the subject through it
+            item = replace(item, mask=clean_mask(item.mask, active))
+            burnin_frames.append(number)
         check_cancelled()
         if parts is None:
             output = service.extract_frame(
@@ -272,6 +301,10 @@ def extract_alpha_clip(
                 provider_options=recipe_options(request.recipe),
             )
         check_cancelled()
+        if active and output.rgba.shape == (*item.rgb.shape[:2], 4):
+            rgba = output.rgba.copy()
+            rgba[..., 3] = clean_mask(rgba[..., 3], active)
+            output = replace(output, rgba=rgba)
         if prior is not None and output.rgba.shape == (*item.rgb.shape[:2], 4):
             output = _fuse_prior(prior, item, output)
             check_cancelled()
@@ -306,6 +339,11 @@ def extract_alpha_clip(
         diagnostics["temporal_smoothing"] = _temporal_diagnostics(setting, smoother)
     if parts is not None:
         diagnostics["per_person"] = dict(parts.diagnostics)
+    if burnin:
+        diagnostics["burnin"] = {
+            "version": BURNIN_VERSION, "boxes": [box.as_dict() for box in burnin],
+            "frames": len(burnin_frames),
+        }
     if prior is not None:
         from nova_layer.research.clip_prior import prior_diagnostics
 

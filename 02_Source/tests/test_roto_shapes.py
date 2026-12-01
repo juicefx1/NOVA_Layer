@@ -88,10 +88,18 @@ def test_cli_writes_a_loadable_file(tmp_path):
     for f in range(3):
         Image.fromarray(np.where(ellipse(70 + f, 60), 255, 0).astype(np.uint8)).save(
             folder / f"frame_{f:04d}.png")
+    plates = tmp_path / "plates"
+    plates.mkdir()
+    for f in range(3):
+        rgb = np.full((H, W, 3), 120, np.uint8)
+        rgb[108:119, 120:190] = 0  # a timecode box (bottom right) ...
+        rgb[111:116, 124:186:4] = 255  # ... with text
+        Image.fromarray(rgb).save(plates / f"frame_{f:04d}.png")
     out = tmp_path / "shapes.json"
-    assert main([str(folder), str(out), "--frame-offset", "1001"]) == 0
+    assert main([str(folder), str(out), "--frame-offset", "1001", "--frames", str(plates)]) == 0
     doc = nova_roto.load_shapes(str(out))
     assert nova_roto.frame_range(doc) == (1001, 1003)
+    assert len(doc["burnin"]["boxes"]) == 1 and doc["burnin"]["frames_cleaned"] == 3
 
 
 # ---------------------------------------------------------------- Nuke builder (simulated API)

@@ -444,6 +444,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--frame-offset", type=int, default=0,
                         help="added to the file numbers to give Nuke frame numbers")
     parser.add_argument("--name", default="nova_outline")
+    parser.add_argument("--frames", type=Path,
+                        help="the plate frames (numbered like the masks): burned-in shot info "
+                             "boxes found there are removed from the masks before fitting")
     args = parser.parse_args(argv)
     from PIL import Image
 
@@ -451,6 +454,27 @@ def main(argv: Sequence[str] | None = None) -> int:
     if not files:
         parser.error(f"no numbered PNG files in {args.masks}")
     masks = {n: np.asarray(Image.open(p).convert("L")) > 127 for n, p in files.items()}
+    burnin_note: dict[str, Any] = {}
+    if args.frames is not None:
+        from nova_layer.burnin import active_boxes, clean_mask, detect_burnin_boxes, sample_frames
+
+        plates = _index(args.frames)
+        missing = sorted(set(masks) - set(plates))
+        if missing:
+            parser.error(f"no plate frame for mask frames {missing[:5]} in {args.frames}")
+
+        def plate(n: int) -> NDArray[np.uint8]:
+            return np.asarray(Image.open(plates[n]).convert("RGB"))
+
+        boxes = detect_burnin_boxes([plate(n) for n in sample_frames(list(masks))])
+        cleaned = 0
+        if boxes:
+            for n in masks:
+                active = active_boxes(plate(n), boxes)
+                if active:
+                    masks[n] = clean_mask(masks[n], active)
+                    cleaned += 1
+        burnin_note = {"boxes": [b.as_dict() for b in boxes], "frames_cleaned": cleaned}
     height, width = next(iter(masks.values())).shape
     track = track_outline(masks, corner_degrees=args.corner_degrees, tolerance=args.tolerance,
                           min_points=args.min_points, max_points=args.max_points, sigma=args.sigma)
@@ -458,6 +482,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     document = to_document(track, width=width, height=height, name=args.name, keys=keys,
                            frame_offset=args.frame_offset, source=str(args.masks))
     document["settings"]["key_tolerance"] = args.key_tolerance
+    if burnin_note:
+        document["burnin"] = burnin_note
     args.output.write_text(json.dumps(document), encoding="utf-8")
     print(f"{args.output}: {track.points} points, {len(keys)} keys over {len(track.keys)} frames, "
           f"max fit error {track.max_error:.1f} px")

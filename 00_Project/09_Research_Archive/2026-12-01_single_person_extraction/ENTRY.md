@@ -119,3 +119,16 @@ hands; the jacket's long curves are single segments. Where he leaves the frame t
 off-screen along the edge. Worst frames are the exit (f330–340) where the shape changes fastest.
 Open: holes (arm–body gaps) as subtracted shapes; splitting into a new shape when the fit degrades
 (Roto lifetime); test the import in a real Nuke session (only a simulated API so far).
+
+## 7. Burned-in shot info is not the subject (owner's rule)
+Publish movies carry black timecode / clip-name boxes at the bottom; SAM's mask (and the artist
+cutout) took the box where the man walks behind it, and the roto shape then traced the box.
+`burnin.py` (numpy only): per frame, dark (≤ 30), wide, nearly rectangular regions near the top or
+bottom edge holding bright text; kept when found at the same place in ≥ 2 of 24 frames spread over
+the shot; applied only on frames that show it (0140's burn-in fades in at the very end). Found both
+boxes on 0211 and 0140, none on 101_004, BIB 0480b, short_hair, 107_012. `clean_mask` continues the
+subject straight through a box (each column copies the row above it).
+Wired into the render (`alpha_clip_service`: mask cleaned before matting and the matte after it,
+diagnostics `burnin`) and into `nova-roto-shapes --frames`. 0211 roto with it: IoU vs cutout 0.972
+(was 0.971), max fit error 34 → 14.5 px, boil 3.9 px; the shoulder line now runs through the
+timecode box to the frame edge (`Claude outputs/bezier_burnin.jpg`).

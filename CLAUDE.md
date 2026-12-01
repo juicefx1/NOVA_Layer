@@ -271,6 +271,10 @@ QT_QPA_PLATFORM=offscreen python -m pytest -m "not real_model and not real_host"
   40 deg + where a segment misses by > 3 px, fitted handles, points slide along the outline per
   frame with a stay-put cost). 0211: 26 points, IoU vs artist cutout 0.971 (mask 0.967). Owner wants
   minimal, controllable points. Not yet tried in real Nuke.
+- Burned-in shot info (`burnin.py`, numpy only): dark text boxes at the top/bottom edge found on
+  >= 2 of 24 frames are not the subject; on frames that show them the render cleans the mask before
+  matting and the matte after (subject continued through the box; diagnostics `burnin`), and
+  `nova-roto-shapes --frames` does the same. Owner's rule: ignore burn-ins, mask only the object.
 - Open items: HR-2K at native 2048 on the 3090 (export there:
   `prepare_birefnet_onnx.py --size 2048`); Mac CoreML timing for HR; SAM 3.1 as an optional Windows tracker.
 
