@@ -6,6 +6,8 @@ Benchmarks (built by build_gift_0211_benchmark.py / build_gift_0140_hero.py):
 Methods (same click for all: the centroid of the truth / HERO core on the first frame):
   click    SAM 2.1 image mask from the click, tracked with SAM 2.1 Small (the app today)
   det      SAM 3.1 person detection on the first frame, the instance under the click, tracked the same
+  app      the product wrapper IdentityRecheckPropagation (identity_recheck_v1): whole range in one
+           SAM 2 call, overlap-only matching, every K frames
   memory   ablation of correct: the same propagate_with_corrections path, no re-detection
   correct  det, tracked once per chunk with SAM 2 memory kept; every K frames detect again and, where
            the track no longer matches its detection (IoU < REDO), add the detection as a SAM 2
@@ -227,6 +229,19 @@ def run_bench(name, numbers, read, click):
             masks = propagate(frames, first, det_mask, numbers[-1])
         elif method == "correct":
             masks, events = track_with_corrections(frames, numbers, read, rgb0, det_mask)
+        elif method == "app":  # the product wrapper (identity_recheck_v1), one call over the range
+            from nova_layer.adapters.capabilities.identity_recheck_propagation import (
+                IdentityRecheckPropagation,
+            )
+            base = getattr(tracker, "base", tracker)  # never wrap twice (NOVA_IDENTITY_RECHECK=on)
+            res_app = IdentityRecheckPropagation(base, detector, every=K).propagate(
+                master_frame=first, target_frames=numbers[1:], reference_mask="app",
+                reference_mask_data=np.where(det_mask, 255, 0).astype(np.uint8),
+                frames=[VideoFrame(n, frames[n]()) for n in numbers])
+            masks = {first: det_mask} | {int(r.frame_number): np.asarray(r.mask) > 127 for r in res_app}
+            st = res_app[0].provenance.settings
+            events = [{"frame": e.split(":")[0], "overlap": e.split(":")[1], "restart": e.endswith("*")}
+                      for e in str(st["identity_recheck_log"]).split()]
         elif method == "memory":  # same tracker path as correct, never detects again (ablation)
             masks, events = track_with_corrections(frames, numbers, read, rgb0, det_mask, detect=False)
         else:

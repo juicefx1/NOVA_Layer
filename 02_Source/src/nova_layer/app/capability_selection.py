@@ -359,6 +359,39 @@ def _with_person_snap(
     )
 
 
+def _with_identity_recheck(
+    tracker: Sam2VideoPropagationCapability,
+) -> tuple[TemporalPropagationCapability, str, str]:
+    """Wrap SAM 2 tracking with periodic person re-detection (NOVA_IDENTITY_RECHECK: off | on)."""
+    from nova_layer.adapters.capabilities.comfyui_sam3_detect import ComfyUISam3PersonDetector
+    from nova_layer.adapters.capabilities.identity_recheck_propagation import (
+        ENV_IDENTITY_RECHECK,
+        IdentityRecheckPropagation,
+        recheck_every,
+    )
+
+    setting = os.environ.get(ENV_IDENTITY_RECHECK, "off").lower()
+    if setting not in {"on", "off"}:
+        raise RuntimeError(f"{ENV_IDENTITY_RECHECK} must be on or off (got {setting!r}).")
+    if setting == "off":
+        return tracker, "", ""
+    every = recheck_every()
+    detector = ComfyUISam3PersonDetector()
+    try:
+        detector.ensure_ready()
+    except ComfyUISam3UnavailableError as exc:
+        # Explicit opt-in: never silently track without the requested re-check.
+        raise RuntimeError(
+            f"Identity re-check was requested ({ENV_IDENTITY_RECHECK}=on) but SAM 3.1 detection "
+            f"in ComfyUI is not ready: {exc}"
+        ) from exc
+    return (
+        IdentityRecheckPropagation(tracker, detector, every=every),
+        "_identity_recheck",
+        f" Identity re-check on: person detection every {every} frames corrects the track.",
+    )
+
+
 def select_interactive_segmentation() -> SegmentationSelection:
     requested_mode = os.environ.get("NOVA_AI_MODE", "auto").lower()
     if requested_mode == "mock":
@@ -424,14 +457,17 @@ def select_temporal_propagation() -> PropagationSelection:
 
     runtime = _sam2_runtime()
     if runtime.ready and runtime.device is not None and runtime.model_config:
-        return PropagationSelection(
-            capability=Sam2VideoPropagationCapability(
+        tracker, recheck_mode, recheck_message = _with_identity_recheck(
+            Sam2VideoPropagationCapability(
                 runtime.checkpoint, model_config=runtime.model_config, device=runtime.device.name
-            ),
-            mode=f"sam2_video_{runtime.device.name}",
+            )
+        )
+        return PropagationSelection(
+            capability=tracker,
+            mode=f"sam2_video_{runtime.device.name}{recheck_mode}",
             message=(
                 f"{sam2_model_label(runtime.checkpoint)} video propagation ready on "
-                f"{runtime.device.label} ({runtime.checkpoint.name})."
+                f"{runtime.device.label} ({runtime.checkpoint.name}).{recheck_message}"
             ),
             checkpoint=runtime.checkpoint,
         )

@@ -264,8 +264,15 @@ QT_QPA_PLATFORM=offscreen python -m pytest -m "not real_model and not real_host"
   detected person, with SAM 2's own mask >= 80 % inside that person, selects the whole person.
   Hard GIFT shots (archive 2026-12-01_single_person_extraction): mask IoU 0.82 -> 0.97, 8 px edge
   MAE 0.186 -> 0.042 (truth-mask ceiling 0.040). Re-detecting every 24 frames with tracker restarts
-  was not better (memory loss, 6.5x slower); next: detections as SAM 2 correction keyframes when the
-  track/detection IoU drops. Tests run with NOVA_PERSON_SELECT=off (tests/conftest.py).
+  was not better (memory loss, 6.5x slower). Tests run with NOVA_PERSON_SELECT=off (tests/conftest.py).
+  New BIB screen truths (kbb_107_030 / kbb_108_025): click 0.223 / 0.375 vs detection 0.073 / 0.047.
+- Identity re-check (`adapters/capabilities/identity_recheck_propagation.py`, `NOVA_IDENTITY_RECHECK`
+  off (default) | on, `NOVA_IDENTITY_RECHECK_EVERY` 24): every N frames from the master, SAM 3.1
+  detection; the detection overlapping the track most (IoU >= 0.5) becomes a SAM 2 correction
+  keyframe when the track/detection IoU < 0.85, then one more tracking pass (artist corrections win).
+  Research runner on GIFT 0140: leak after f250 −80–92 % vs det (det repeat noise 20–36 %); 6–9x
+  slower on the M1 Pro → opt-in. Product path (one call, overlap-only matching) not yet measured:
+  `Claude outputs/run_identity_recheck_test.command`.
 - Roto export (`roto_shapes.py`, `nova-roto-shapes`; Nuke `host/nuke_plugin/nova_roto.py`, menu
   Import NOVA Roto Shapes...): mask sequence -> one animated Bezier shape with few points (corners >
   40 deg + where a segment misses by > 3 px, fitted handles, points slide along the outline per

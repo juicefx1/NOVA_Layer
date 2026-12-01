@@ -213,3 +213,15 @@ det ≥ click on both (prediction held). fg_a: det is at the truth-mask bound an
 0.055, not ≥ 0.06 (prediction failed, slightly). fg_b is hard even for the truth mask (0.109: the spline
 roto is drawn through a wide blur) and det's mask drifts (worst IoU 0.61; its first mask 80k px vs the
 click's 113k px — the detection there is a smaller instance), so mask quality, not the matte, limits it.
+
+## 10. Identity re-check in the product (opt-in) — set up, prediction first
+`adapters/capabilities/identity_recheck_propagation.py` (`identity_recheck_v1`, `NOVA_IDENTITY_RECHECK=on`,
+default off): wraps the SAM 2 tracker; tracks once, detects people every 24 frames from the master (both
+directions), takes the detection with the largest overlap with the track and uses it as a correction
+keyframe when 0.5 ≤ IoU < 0.85, then tracks once more (artist corrections win). Differences from the
+research `correct`: one SAM 2 call over the whole range (as the app does, no 90-frame chunks) and no DINOv2
+appearance check (overlap ≥ 0.5 guards against jumping to another person). Unit tests
+`tests/test_identity_recheck.py`. Measured with `METHODS=app` (`run_identity_recheck_test.command`).
+**Prediction:** 0140 leak f250–362 within 2× of research `correct` (68 / 133) and well below the det runs
+(≥ 677); 0211 no correction (as research), mask IoU and edge MAE within run-to-run noise of det; cost ≤ the
+research version (no DINOv2).
