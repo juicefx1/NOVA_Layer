@@ -64,6 +64,28 @@ tracking + BiRefNet HR-2K 8 px matte vs the key alpha on both benchmarks
 screen background → SAM click already gets the whole person); 8 px edge MAE on 108_025 below 107_030
 (short hair vs long wavy hair), both within the kbb range 0.05–0.08.
 
+## Results (Mac M1 Pro, 2026-12-01; `Claude outputs/bib_new_test.log`, `bib_new_48.log`)
+8 px matte = BiRefNet HR-2K through the ComfyUI fast runtime; edge MAE in a ±24 px band around the key
+mask, screen-backed pixels only, rows 45–1030. "truth" = the key mask itself (upper bound).
+
+| benchmark | truth mask 8 px | truth mask 48 px | click 8 px (mask IoU*) | det 8 px (mask IoU*) |
+|---|---|---|---|---|
+| kbb_107_030 long wavy hair | **0.0568** | 0.0753 | 0.223 (0.52) | 0.0729 (0.85) |
+| kbb_108_025 short hair | **0.0349** | 0.0403 | 0.375 (0.23) | 0.0466 (0.89) |
+
+\*IoU inside the screen-backed region only, which is mostly the edge zone; over the full frame det/truth
+IoU ≈ 0.97 on both (`figures/masks_*.jpg`).
+- **The click fails on a lone person on a plain screen**: SAM 2 takes the face only on 108_025 (half the
+  person) and leaves out the lower right of the hair on 107_030 — the jacket-only failure of 0211 again.
+  Person detection takes the whole person on both; its remaining gap to the truth mask (+0.012–0.016) is a
+  1–2 px boundary offset. Prediction "det = click" **failed** (click much worse); "108_025 below 107_030" held.
+- 8 vs 48 px on the ideal mask: 8 px better on both (+33 % / +15 % for 48 px); frame-to-frame error
+  (change of matte vs change of truth) 0.0127 vs 0.0146 and 0.0345 vs 0.0352 — 48 px not steadier here.
+  Consistent with rule v6 (always 8 px). Neither shot has the fast flying hair where 48 px wins.
+- Red specks in the mask figures are key-truth holes (hair interior, the ear's green spill), not det errors.
+- Shot DB: not added yet — the DB rows need SAM-mask 8 and 48 px renders; here 48 px exists only on the
+  ideal mask.
+
 ## Reproduce
 ```
 S=00_Project/09_Research_Archive/2026-12-01_bib_new_screen_truth/scripts/build_bib_benchmark_v2.py

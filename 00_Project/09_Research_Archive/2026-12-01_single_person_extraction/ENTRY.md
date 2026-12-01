@@ -111,6 +111,13 @@ correction). Prediction check: 0211 "equal to det" — yes (no correction fired)
 yes on these numbers (−84 % on f274–362) but needs a repeat of det to size the noise; cost ≤ 2.5× — **no**
 (6–9×: SAM 3.1 detection through ComfyUI takes 114–137 s per check on the M1 Pro).
 Next: `METHODS=memory` (the same path, never re-detects = a repeat of det) on 0140 with person snap off.
+**Noise check done** (`single_person_memory.log`, person snap off): `memory` repeats det's tracking
+(same seed, no re-detection). Leak px outside HERO f130–250 / 250–274 / 274–362: det 351 / 1127 / 858,
+memory **223 / 859 / 677**, correct **160 / 68 / 133**. Run-to-run variation is 20–36 %; the correction
+cuts the leak after f250 by **80–92 %** against either det run — far beyond the noise, so the correction
+keyframe works (the f291 correction also fixes f250–274: SAM 2 uses all conditioning frames of the chunk).
+Mean track IoU det–memory 0.975 (min 0.948), det–correct 0.929 (min 0.832). Before f250 (no correction yet)
+correct 160 vs 223–351 is within noise. Cost stays the issue (6–9×, ~2 min per SAM 3.1 check on the M1 Pro).
 
 ## 6. Mask → editable Nuke Roto shape (owner: data Nuke can import, few points)
 Goal: deliver the separation as an animated Bezier shape an artist can edit in Nuke's Roto node, not
@@ -195,3 +202,14 @@ scores worse against the hard spline than on the screen truths because the defoc
 (edge MAE ≥ 0.06), the same for both methods once the mask covers the whole man.
 **First run (2026-12-01) stopped:** both methods tracked fg_a (click 103 s, det 295 s, no restarts), then the
 matting step failed — ComfyUI was not reachable (http://127.0.0.1:8188 timed out). Re-run with ComfyUI up.
+**Re-run (person snap off, `single_person_fg.log`):**
+
+| window | truth mask | click (IoU) | det (IoU, worst) |
+|---|---|---|---|
+| fg_a 1140–1163 | 0.0536 | 0.207 (0.80) | **0.0550** (0.974, 0.965) |
+| fg_b 1080–1103 | 0.1092 | 0.294 (0.41) | **0.183** (0.827, 0.605) |
+
+det ≥ click on both (prediction held). fg_a: det is at the truth-mask bound and the defocus edge scores
+0.055, not ≥ 0.06 (prediction failed, slightly). fg_b is hard even for the truth mask (0.109: the spline
+roto is drawn through a wide blur) and det's mask drifts (worst IoU 0.61; its first mask 80k px vs the
+click's 113k px — the detection there is a smaller instance), so mask quality, not the matte, limits it.
