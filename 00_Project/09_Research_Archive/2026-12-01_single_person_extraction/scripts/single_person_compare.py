@@ -234,7 +234,8 @@ def run_bench(name, numbers, read, click):
                 IdentityRecheckPropagation,
             )
             base = getattr(tracker, "base", tracker)  # never wrap twice (NOVA_IDENTITY_RECHECK=on)
-            res_app = IdentityRecheckPropagation(base, detector, every=K).propagate(
+            fast = ComfyUISam3PersonDetector(refine_iterations=0)  # as the product (§12)
+            res_app = IdentityRecheckPropagation(base, fast, every=K).propagate(
                 master_frame=first, target_frames=numbers[1:], reference_mask="app",
                 reference_mask_data=np.where(det_mask, 255, 0).astype(np.uint8),
                 frames=[VideoFrame(n, frames[n]()) for n in numbers])
@@ -304,6 +305,8 @@ def bench_0211(name="kg_101_045_0211"):
     r["click"] = click
     r.setdefault("tracking", {}).update(run_bench(name, numbers, read, click))
     save()
+    if os.environ.get("SKIP_MATTE"):  # tracking only; masks are scored offline against the cutout
+        return
     # matting at the truth frames
     apply_matting_runtime("comfyui_fast")
     service = VideoExtractionService(create_matting_engine("birefnet_onnx"))
