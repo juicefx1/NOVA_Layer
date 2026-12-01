@@ -60,3 +60,17 @@ A uniform feather change buys at most 0.9 % even with the truth: the error is lo
 inside hair, mis-selected regions), not a global softness bias — consistent with 11-29 ("the AI
 matte misses opacity, not position") and with per-shot learning's 30–40 %. Feather must be learned
 per pixel (features + a few truth/keyframe pixels), not set per shot.
+
+## Truth harvester (`02_Source/tools/harvest_truth.py`)
+The DB needs more shots with truth; past jobs hold them (artist cutouts, precomp alpha, vendor roto,
+matte movies). The tool turns plate + matte (PNG folders or movies) into a benchmark folder with the
+checks done by hand for GIFT 0211: timeline fitted by measurement (retimes such as k → 2.5 k, whole-
+frame offsets; RGBA cutouts by grade-fitted luma residual, alpha-only mattes by alpha-edge/gradient
+overlap), only exact plate frames kept, burn-in boxes excluded from scoring (and ignored by the
+straight-cut check, since cutouts often contain them), frames cut by a straight line dropped, loose
+garbage mattes (≥ 25 % soft) flagged identity-only; every check recorded in benchmark.json.
+Tests (`tests/test_harvest_truth.py`): a 2.5× retimed RGBA cutout (only the even k kept), a grey
+matte with a 7-frame offset, straight-cut detection. Simulated GIFT 0211 run (plate frames 0–100,
+cutouts rebuilt on the 2.5× timeline): timeline 2.5 k + 0, both burn-in boxes, 20 / 20 exact frames.
+Next: run it on past jobs (needs the SSD), then SAM track + 8/48 px renders for each new window
+(Mac) and `build_shot_db.py`.
