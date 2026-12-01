@@ -165,6 +165,9 @@ def test_selection_off_by_default_and_on_needs_comfyui(monkeypatch):
     assert cs._with_identity_recheck(sentinel)[0] is sentinel  # type: ignore[arg-type]
 
     class NotReady:
+        def __init__(self, **kwargs):
+            assert kwargs == {"refine_iterations": 0}  # the re-check skips per-instance refinement
+
         def ensure_ready(self):
             raise cs.ComfyUISam3UnavailableError("not running")
 

@@ -157,8 +157,13 @@ def sam3_detect_graph(
     prompt: str = "person",
     max_detections: int = 40,
     threshold: float = 0.4,
+    refine_iterations: int = 2,
 ) -> dict[str, Any]:
     """Text-prompted instance masks on one image: one output image per detected instance.
+
+    ``refine_iterations`` runs per instance: on an M1 Pro (MPS) a crowd frame with 14-22 people took
+    80-126 s with 2 and 9.5-10.4 s with 0, the matched person's mask IoU 0.988-0.994 between the two
+    (archive 2026-12-01_single_person_extraction §12).
 
     The SAM 3 text encoder reads ``"<prompt>:<N>"`` as "up to N detections"; a bare prompt
     returns only the best one (measured 2026-11-30).
@@ -174,7 +179,8 @@ def sam3_detect_graph(
             "class_type": "SAM3_Detect",
             "inputs": {
                 "model": ["ckpt", 0], "image": ["image", 0], "threshold": float(threshold),
-                "refine_iterations": 2, "individual_masks": True, "conditioning": ["text", 0],
+                "refine_iterations": int(refine_iterations), "individual_masks": True,
+                "conditioning": ["text", 0],
             },
         },
         "to_image": {"class_type": "MaskToImage", "inputs": {"mask": ["detect", 0]}},

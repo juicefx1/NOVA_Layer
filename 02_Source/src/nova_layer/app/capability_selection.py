@@ -376,7 +376,9 @@ def _with_identity_recheck(
     if setting == "off":
         return tracker, "", ""
     every = recheck_every()
-    detector = ComfyUISam3PersonDetector()
+    # no per-instance refinement: ~10x faster on crowd frames, same person (IoU 0.99), and the
+    # re-check only needs the person's extent, not a finished edge
+    detector = ComfyUISam3PersonDetector(refine_iterations=0)
     try:
         detector.ensure_ready()
     except ComfyUISam3UnavailableError as exc:

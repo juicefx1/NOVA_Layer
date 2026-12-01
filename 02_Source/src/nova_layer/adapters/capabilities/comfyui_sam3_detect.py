@@ -35,11 +35,13 @@ class ComfyUISam3PersonDetector:
         prompt: str = "person",
         max_detections: int = 40,
         threshold: float = 0.4,
+        refine_iterations: int = 2,
     ) -> None:
         self._sam3 = ComfyUISam3PropagationCapability(client=client, environ=environ)
         self.prompt = prompt
         self.max_detections = max_detections
         self.threshold = threshold
+        self.refine_iterations = refine_iterations
 
     def ensure_ready(self) -> str:
         checkpoint = self._sam3.ensure_ready()
@@ -61,7 +63,7 @@ class ComfyUISam3PersonDetector:
             "adapter": ADAPTER_ID, "graph": GRAPH_ID, "model": tracker.model_identifier,
             "device": tracker.device, "comfyui": tracker.adapter_version,
             "prompt": self.prompt, "max_detections": self.max_detections,
-            "threshold": self.threshold,
+            "threshold": self.threshold, "refine_iterations": self.refine_iterations,
         }
 
     def detect_people(self, rgb: NDArray[np.uint8]) -> list[NDArray[np.bool_]]:
@@ -73,7 +75,7 @@ class ComfyUISam3PersonDetector:
             ref = client.upload_image(buffer.getvalue(), f"sam3det_{client.client_id}.png")
             outputs = client.run(sam3_detect_graph(
                 ref, checkpoint, prompt=self.prompt, max_detections=self.max_detections,
-                threshold=self.threshold,
+                threshold=self.threshold, refine_iterations=self.refine_iterations,
             ))
         except ComfyUIError as exc:  # includes "no detection" (an empty batch has no preview)
             raise ComfyUISam3UnavailableError(f"{exc.code}: {exc.message}") from exc

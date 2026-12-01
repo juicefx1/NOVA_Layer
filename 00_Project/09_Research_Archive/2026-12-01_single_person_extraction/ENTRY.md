@@ -257,3 +257,18 @@ truth-side leak (0140: px outside HERO +6).
 → `identity_recheck_v2`: correct when 0.5 ≤ IoU and (IoU < 0.85 or blob share ≥ 0.012). On the saved app
 track it would fire at 0140 f202–346 (share 0.014–0.022), where v1 never fired. Caveat: the threshold is
 fitted on these two shots (in-sample); the product run must confirm the leak drops.
+
+## 12. Faster SAM 3.1 detection for the re-check (`detect_speed_probe.py`, `Claude outputs/detect_speed_probe.log`)
+One frame each, matched person's mask IoU vs the current setting (full frame, refine_iterations 2, max 40):
+
+| variant | 0140 f274 (22 people) | 0211 f240 (14 people) |
+|---|---|---|
+| full, refine 2 (current) | 125.7 s | 80.0 s (repeat 79.1 s) |
+| **full, refine 0** | **10.4 s, IoU 0.994** | **9.5 s, IoU 0.988** |
+| crop (track box + 50 %), refine 2 | 45.8 s, 0.963 | 20.3 s, 0.994 |
+| crop, refine 0, max 5 | 6.9 s, 0.950 | 6.1 s, 0.987 |
+
+(The 0140 repeat took 3.1 s: ComfyUI returned the cached result of the identical prompt — not a real timing.)
+The per-instance refinement is the cost. Decision: the identity re-check uses full frame + refine 0
+(8–12× faster, same person at IoU ≥ 0.988; cropping adds little and changes the mask more). Person snap and
+per-person matting keep refine 2 (their masks are the selection itself; unmeasured at refine 0).
