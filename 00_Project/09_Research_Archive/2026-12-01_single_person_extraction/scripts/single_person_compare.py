@@ -6,6 +6,7 @@ Benchmarks (built by build_gift_0211_benchmark.py / build_gift_0140_hero.py):
 Methods (same click for all: the centroid of the truth / HERO core on the first frame):
   click    SAM 2.1 image mask from the click, tracked with SAM 2.1 Small (the app today)
   det      SAM 3.1 person detection on the first frame, the instance under the click, tracked the same
+  memory   ablation of correct: the same propagate_with_corrections path, no re-detection
   correct  det, tracked once per chunk with SAM 2 memory kept; every K frames detect again and, where
            the track no longer matches its detection (IoU < REDO), add the detection as a SAM 2
            correction keyframe and track the chunk again (METHODS=correct)
@@ -152,7 +153,7 @@ def match(rgb, tracked, dets, ref_e):
                   "cos": round(best_cos, 3) if best is not None else None, "lost": True}
 
 
-def track_with_corrections(frames, numbers, read, rgb0, seed):
+def track_with_corrections(frames, numbers, read, rgb0, seed, detect=True):
     """SAM 2 keeps its memory: each CHUNK is tracked once; at every K-th frame in it the person is
     detected again and, where the track no longer matches its detection (IoU < REDO), that detection
     is added as a correction keyframe and the chunk is tracked once more with all its corrections."""
@@ -173,7 +174,7 @@ def track_with_corrections(frames, numbers, read, rgb0, seed):
 
         first = run({})
         corr = {}
-        for n in chunk[K::K]:
+        for n in (chunk[K::K] if detect else []):  # detect=False: "memory" ablation
             t0 = time.time()
             rgb = vframes[chunk.index(n)].image
             try:
@@ -226,6 +227,8 @@ def run_bench(name, numbers, read, click):
             masks = propagate(frames, first, det_mask, numbers[-1])
         elif method == "correct":
             masks, events = track_with_corrections(frames, numbers, read, rgb0, det_mask)
+        elif method == "memory":  # same tracker path as correct, never detects again (ablation)
+            masks, events = track_with_corrections(frames, numbers, read, rgb0, det_mask, detect=False)
         else:
             ref_e, ref_h = embed(rgb0, det_mask), hist(rgb0, det_mask)
             masks, start, seed = {}, first, det_mask

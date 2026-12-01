@@ -89,10 +89,28 @@ track's IoU with its detection is < 0.85, the detection becomes a correction key
 (`propagate_with_corrections`) and the chunk is tracked once more. Detection/match time is logged.
 **Prediction:** 0211 equal to det (≥ 0.96 IoU, no memory loss); 0140 leak outside HERO in f274–362
 ≤ 50 % of det's (686 px/frame); cost ≤ 2.5× det's tracking time.
-**Result (0211, `Claude outputs/single_person_correct.log`):** correct mask IoU 0.9725 vs det 0.9598 (worst frame
-0.442 vs 0.345), 8 px edge MAE 0.0439 vs det 0.0448 (truth-mask bound 0.0415); tracking 3640 s for 361 frames
-(det tracking time to compare from `single_person.log`). Prediction "equal to det" held, slightly better.
-0140 (HERO leak) was still running when the log was last copied — score when it finishes.
+**Result** (`Claude outputs/single_person_correct.log`, `single_person_compare.json`):
+
+| | det (earlier run) | correct |
+|---|---|---|
+| 0211 mask IoU / worst / 8 px edge MAE | 0.960 / 0.345 / 0.0448 | 0.973 / 0.442 / 0.0439 (truth mask 0.0415) |
+| 0211 corrections / tracking time | — / 411 s | **0** / 3640 s (8.9×) |
+| 0140 px outside HERO (+6 px), f130–250 / 250–274 / 274–362 | 351 / 1127 / 858 | 160 / 68 / 133 |
+| 0140 corrections / tracking time | — / 426 s | 1 (f291, track-vs-detection IoU 0.843) / 2672 s (6.3×) |
+
+(Leak recomputed for all three methods with one script, 13 px ellipse dilation; verify 226 / 965 / 162. The
+table above in §3 used a slightly different dilation: 289 / 965 / 686 for det.)
+
+**Caveat — the comparison is confounded.** `propagate` *is* `propagate_with_corrections` with no
+corrections (same code path), yet on 0211 correct made **no** correction and still differs from det
+(mean per-frame IoU between the two tracks 0.977, 0.37 at f360). The click mask also changed between the
+runs (292,778 → 332,720 px): the correct run had person snap on (`NOVA_PERSON_SELECT` unset), and SAM 2 on
+MPS is not bit-reproducible; small seed differences grow at the end of 0211 (f355–360). So the 0211 gain
+is run-to-run variation, and part of the 0140 gain may be too (f130–250 dropped 351 → 160 before any
+correction). Prediction check: 0211 "equal to det" — yes (no correction fired); 0140 leak ≤ 50 % of det —
+yes on these numbers (−84 % on f274–362) but needs a repeat of det to size the noise; cost ≤ 2.5× — **no**
+(6–9×: SAM 3.1 detection through ComfyUI takes 114–137 s per check on the M1 Pro).
+Next: `METHODS=memory` (the same path, never re-detects = a repeat of det) on 0140 with person snap off.
 
 ## 6. Mask → editable Nuke Roto shape (owner: data Nuke can import, few points)
 Goal: deliver the separation as an animated Bezier shape an artist can edit in Nuke's Roto node, not
