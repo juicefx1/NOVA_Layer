@@ -229,20 +229,24 @@ def run_bench(name, numbers, read, click):
             masks = propagate(frames, first, det_mask, numbers[-1])
         elif method == "correct":
             masks, events = track_with_corrections(frames, numbers, read, rgb0, det_mask)
-        elif method == "app":  # the product wrapper (identity_recheck_v1), one call over the range
+        elif method.startswith("app"):  # product wrapper, one call over the range; appN = at most N corrections
             from nova_layer.adapters.capabilities.identity_recheck_propagation import (
                 IdentityRecheckPropagation,
             )
             base = getattr(tracker, "base", tracker)  # never wrap twice (NOVA_IDENTITY_RECHECK=on)
             fast = ComfyUISam3PersonDetector(refine_iterations=0)  # as the product (§12)
-            res_app = IdentityRecheckPropagation(base, fast, every=K).propagate(
+            cap = int(method[3:] or 0)
+            res_app = IdentityRecheckPropagation(base, fast, every=K, max_corrections=cap).propagate(
                 master_frame=first, target_frames=numbers[1:], reference_mask="app",
                 reference_mask_data=np.where(det_mask, 255, 0).astype(np.uint8),
                 frames=[VideoFrame(n, frames[n]()) for n in numbers])
             masks = {first: det_mask} | {int(r.frame_number): np.asarray(r.mask) > 127 for r in res_app}
             st = res_app[0].provenance.settings
             events = [{"frame": e.split(":")[0], "overlap": e.split(":")[1], "restart": e.endswith("*")}
-                      for e in str(st["identity_recheck_log"]).split()]
+                      for e in str(st["identity_recheck_log"]).split() if not e.startswith("kept:")]
+            if cap:
+                events.append({"frame": "kept", "overlap": str(st["identity_recheck_log"]).split("kept:")[-1]
+                               if "kept:" in str(st["identity_recheck_log"]) else "all", "restart": False})
         elif method == "memory":  # same tracker path as correct, never detects again (ablation)
             masks, events = track_with_corrections(frames, numbers, read, rgb0, det_mask, detect=False)
         else:

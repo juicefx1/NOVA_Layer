@@ -368,6 +368,7 @@ def _with_identity_recheck(
         ENV_IDENTITY_RECHECK,
         IdentityRecheckPropagation,
         recheck_every,
+        recheck_max,
     )
 
     setting = os.environ.get(ENV_IDENTITY_RECHECK, "off").lower()
@@ -388,7 +389,9 @@ def _with_identity_recheck(
             f"in ComfyUI is not ready: {exc}"
         ) from exc
     return (
-        IdentityRecheckPropagation(tracker, detector, every=every),
+        IdentityRecheckPropagation(
+            tracker, detector, every=every, max_corrections=recheck_max()
+        ),
         "_identity_recheck",
         f" Identity re-check on: person detection every {every} frames corrects the track.",
     )

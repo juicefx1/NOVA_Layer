@@ -43,6 +43,7 @@ from nova_layer.ports.capabilities import (
 IDENTITY_RECHECK_VERSION = "identity_recheck_v2"  # v2: leak-blob trigger added to the IoU trigger
 ENV_IDENTITY_RECHECK = "NOVA_IDENTITY_RECHECK"  # off (default) | on
 ENV_IDENTITY_RECHECK_EVERY = "NOVA_IDENTITY_RECHECK_EVERY"  # frames between checks, default 24
+ENV_IDENTITY_RECHECK_MAX = "NOVA_IDENTITY_RECHECK_MAX"  # most corrections kept, 0 = all (default)
 DEFAULT_EVERY = 24
 REDO = 0.85
 MIN_MATCH = 0.5
@@ -65,6 +66,13 @@ def recheck_every() -> int:
     if every < 2:
         raise RuntimeError(f"{ENV_IDENTITY_RECHECK_EVERY} must be 2 or more (got {every}).")
     return every
+
+
+def recheck_max() -> int:
+    raw = os.environ.get(ENV_IDENTITY_RECHECK_MAX, "0")
+    if not raw.isdigit():
+        raise RuntimeError(f"{ENV_IDENTITY_RECHECK_MAX} must be 0 or a whole number (got {raw!r}).")
+    return int(raw)
 
 
 def check_frames(master_frame: int, frame_numbers: Sequence[int], every: int) -> list[int]:
@@ -128,10 +136,15 @@ class IdentityRecheckPropagation:
         detector: PersonDetector,
         *,
         every: int = DEFAULT_EVERY,
+        max_corrections: int = 0,
     ) -> None:
         self.base = base
         self.detector = detector
         self.every = every
+        # 0 = no limit. Each conditioning frame slows SAM 2's second pass (0140: 6 corrections
+        # made it 3.7x slower per frame); a limit keeps the most severe ones (largest leak, then
+        # lowest IoU).
+        self.max_corrections = max_corrections
 
     def propagate(
         self,
@@ -169,6 +182,7 @@ class IdentityRecheckPropagation:
         by_frame = {result.frame_number: result for result in first}
         images = {frame.frame_number: frame.image for frame in frames}
         added: dict[int, NDArray[np.uint8]] = {}
+        severity: dict[int, tuple[float, float]] = {}
         log: list[str] = []
         for number in check_frames(master_frame, list(images), self.every):
             if number in correction_masks or number not in by_frame:
@@ -190,10 +204,16 @@ class IdentityRecheckPropagation:
             log.append(f"{number}:{overlap:.3f}/{share:.4f}{'*' if chosen is not None else ''}")
             if chosen is not None:
                 added[number] = np.where(chosen, 255, 0).astype(np.uint8)
+                severity[number] = (share, -overlap)
+        if self.max_corrections and len(added) > self.max_corrections:
+            keep = sorted(added, key=lambda n: severity[n], reverse=True)[: self.max_corrections]
+            log.append("kept:" + ",".join(str(n) for n in sorted(keep)))
+            added = {n: added[n] for n in keep}
         results = run({**added, **correction_masks}) if added else first
         settings_extra: dict[str, str | int | float | bool] = {
             "identity_recheck": IDENTITY_RECHECK_VERSION,
             "identity_recheck_every": self.every,
+            "identity_recheck_max_corrections": self.max_corrections,
             "identity_recheck_corrections": len(added),
             "identity_recheck_log": " ".join(log),
         }

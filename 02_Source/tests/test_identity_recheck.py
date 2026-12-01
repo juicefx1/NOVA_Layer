@@ -120,6 +120,16 @@ def test_leak_is_corrected_and_tracked_again():
     assert "24:" in settings["identity_recheck_log"]
 
 
+def test_max_corrections_keeps_the_most_severe():
+    tracker, detector = Tracker(), Detector([PERSON, NEIGHBOUR])
+    results = run(IdentityRecheckPropagation(tracker, detector, every=12, max_corrections=1),
+                  frames=range(0, 50))
+    assert len(tracker.calls[1]) == 1  # 12, 24, 36, 48 all leaked; one kept
+    settings = results[0].provenance.settings
+    assert settings["identity_recheck_corrections"] == 1
+    assert "kept:" in settings["identity_recheck_log"]
+
+
 def test_no_leak_tracks_once():
     tracker = Tracker()
     tracker.propagate_with_corrections = (  # type: ignore[method-assign]
@@ -155,6 +165,14 @@ def test_every_from_environment(monkeypatch):
     monkeypatch.setenv(ENV_IDENTITY_RECHECK_EVERY, "x")
     with pytest.raises(RuntimeError):
         recheck_every()
+    from nova_layer.adapters.capabilities.identity_recheck_propagation import (
+        ENV_IDENTITY_RECHECK_MAX,
+        recheck_max,
+    )
+    monkeypatch.delenv(ENV_IDENTITY_RECHECK_MAX, raising=False)
+    assert recheck_max() == 0
+    monkeypatch.setenv(ENV_IDENTITY_RECHECK_MAX, "3")
+    assert recheck_max() == 3
 
 
 def test_selection_off_by_default_and_on_needs_comfyui(monkeypatch):

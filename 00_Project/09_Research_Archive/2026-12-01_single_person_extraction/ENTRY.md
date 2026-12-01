@@ -290,3 +290,14 @@ Where the time goes now: detection ≈ 10 s × checks; the **second SAM 2 pass w
 conditioning frame. Note the leak before the first correction also dropped (f130–250: 334 → 23), because
 SAM 2 uses future conditioning frames too — re-tracking only from the first correction onward would be
 faster but would lose that.
+
+## 14. Held-out shot search (none yet) and a correction cap (set up; prediction first)
+Held-out search on the SSD (2026-12-02): LIE_101_004 vendor roto layers hold several people each and their
+connected components switch people from frame to frame (two benchmarks built and discarded,
+`06_Test/benchmarks/_to_delete/kh_*`); GIFT_105_032 alpha movies are whole marching columns; GIFT 0140
+OTHERS/PEOPLE mattes are the same shot; GIFT 0131 `sc` is a stand element. No one-person-in-a-crowd matte
+besides 0211 → owner: validation postponed, v2 stays opt-in.
+Cap: `max_corrections` (`NOVA_IDENTITY_RECHECK_MAX`, 0 = all, default) keeps the most severe corrections
+(largest leak share, then lowest IoU). Runner `METHODS=app2,app1` on 0140.
+**Prediction:** cap 2 keeps the leak f250–362 below 100 px/frame (v2 0/6, det ≥ 677) with the second pass
+≤ 2× the first; cap 1 lets the leak return late in the shot (f322–362) above 200 px.
