@@ -1,0 +1,44 @@
+{
+ "windows": 25,
+ "shots": 11,
+ "features": [
+  "area",
+  "complexity",
+  "shape_chg",
+  "speed",
+  "soft_w",
+  "bg_busy",
+  "contrast",
+  "noise",
+  "disagree",
+  "ext48"
+ ],
+ "expected_error": {
+  "knn": {
+   "spearman": 0.058,
+   "mae": 0.0301
+  },
+  "ridge": {
+   "spearman": 0.486,
+   "mae": 0.0265
+  },
+  "mean": {
+   "spearman": -0.755,
+   "mae": 0.033
+  }
+ },
+ "setting": {
+  "knn": 0.0848,
+  "always8": 0.0844,
+  "rule_v5": 0.1038,
+  "oracle": 0.0829,
+  "knn_chose_48": [
+   "kb_101_012_w042"
+  ],
+  "48_better": [
+   "kbb_051_0410",
+   "kbb_051_0480b",
+   "long_hair"
+  ]
+ }
+}
