@@ -271,24 +271,26 @@ def run_bench(name, numbers, read, click):
     return res
 
 
-def bench_0211():
-    name = "kg_101_045_0211"
+def bench_0211(name="kg_101_045_0211"):
+    """Any benchmark with frames/ (every frame) and keyer/ (truth frames): track from the first
+    frame (click = truth centroid there, or on the first truth frame), matte the truth frames."""
     B = BENCH / name
     truth = {int(p.stem[-6:]): p for p in (B / "keyer").glob("*.png")}
-    t0 = png(truth[0]) > 127
+    frames_all = sorted(int(p.stem[-4:]) for p in (B / "frames").glob("*.png"))
+    t0 = png(truth[min(truth)]) > 127
     ys, xs = np.nonzero(t0)
-    click = (int(xs.mean()), int(ys.mean()))
+    click = (int(np.median(xs)), int(np.percentile(ys, 40)))
+    numbers = [n for n in frames_all if n >= min(truth)]
     read = lambda n: np.asarray(Image.open(B / "frames" / f"frame_{n:04d}.png").convert("RGB"))  # noqa: E731
     r = report.setdefault(name, {})
     r["click"] = click
-    r.setdefault("tracking", {}).update(run_bench(name, list(range(0, 361)), read, click))
+    r.setdefault("tracking", {}).update(run_bench(name, numbers, read, click))
     save()
     # matting at the truth frames
     apply_matting_runtime("comfyui_fast")
     service = VideoExtractionService(create_matting_engine("birefnet_onnx"))
     opts = recipe_options(AlphaExtractionRecipe(mode="birefnet_onnx", matting_unknown_radius=8))
-    valid = np.zeros((1080, 1920), bool)
-    valid[45:1030] = True
+    vdir = {int(p.stem[-4:]): p for p in (B / "valid").glob("*.png")}
     scores = r.setdefault("scores", {})
     for method in ["truth"] + METHODS:
         md = B / f"{method}_m8"
@@ -296,6 +298,11 @@ def bench_0211():
         acc = {"mask_iou": [], "edge": [], "full": [], "missed": [], "extra": []}
         t1 = time.time()
         for n in sorted(truth):
+            valid = (png(vdir[n]) > 127) if n in vdir else np.ones((1080, 1920), bool)
+            valid[:45] = False
+            valid[1030:] = False
+            if not valid.any():
+                continue
             t = png(truth[n]).astype(np.float32) / 255
             tm = t > 0.5
             mask = tm if method == "truth" else png(B / f"{method}_masks" / f"frame_{n:04d}.png") > 127
@@ -357,8 +364,9 @@ def bench_0140():
     save()
 
 
-if "kg_101_045_0211" in ONLY:
-    bench_0211()
+for extra in ONLY:
+    if extra.startswith("kr_") or (extra.startswith("kg_") and extra != "kg_101_045_0140_hero"):
+        bench_0211(extra)
 if "kg_101_045_0140_hero" in ONLY:
     bench_0140()
 log("ALL DONE")

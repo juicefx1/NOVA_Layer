@@ -161,3 +161,13 @@ than the matte — grain, tracking markers and a cyan screen need an artist-tune
 the 11-29 screen test. Product consequence: the Nuke package should be **roto core (with hole shapes)
 + NOVA matte, merged by max, no band clip**; a keyer node can be offered for the artist to tune, not
 as an automatic source. Open: hole shapes in the roto export.
+
+## 9. Defocused foreground passer-by (LIE_101_004, vendor roto `fg_char`) — set up, prediction first
+The vendor roto's layers hold groups; `fg_char` holds a single man for long runs (one component on
+1074–1110, 1131–1169, 1178–1198): a defocused head and shoulders walking past the lens, train and
+crowd behind — the first defocus-edge test. Windows (`build_roto_benchmark.py`): `kr_101_004_fg_a`
+1140–1163, `kr_101_004_fg_b` 1080–1103 (frames = LogC3 plate as flat 8-bit; truth = the roto, near-hard
+spline drawn through the blur). Methods click vs det (`run_single_person_fg.command`), 8 px matte.
+**Prediction:** det ≥ click on mask IoU on both (the click on the coat gets the coat); the 8 px matte
+scores worse against the hard spline than on the screen truths because the defocus blur is wide
+(edge MAE ≥ 0.06), the same for both methods once the mask covers the whole man.
