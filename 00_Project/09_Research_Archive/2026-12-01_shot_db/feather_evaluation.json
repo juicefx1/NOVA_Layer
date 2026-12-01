@@ -1,0 +1,33 @@
+{
+ "windows": 23,
+ "matte": 0.0788,
+ "oracle": 0.07808,
+ "true_ratio_rule": 0.07882,
+ "predicted": 0.079,
+ "corr_pred_true_ratio": -0.48,
+ "chosen": {
+  "kb_101_012_w000": "matte",
+  "kb_101_012_w042": "matte",
+  "kb_101_012_w078": "blur0.5",
+  "kb_101_012_w096": "blur0.5",
+  "kb_101_012_w162": "blur0.5",
+  "kb_101_012_w216": "blur0.5",
+  "kb_101_012_w240": "blur1.0",
+  "kb_101_012_windhair": "matte",
+  "kb_101_056_flyaway": "blur0.5",
+  "kb_102_008_messy": "blur1.5",
+  "kb_102_013_man": "matte",
+  "kb_102_014_green": "blur1.5",
+  "kb_107_012_field": "blur0.5",
+  "kb_116_028_longback": "matte",
+  "kbb_051_0410": "matte",
+  "kbb_051_0410b": "matte",
+  "kbb_051_0480": "blur1.5",
+  "kbb_051_0480b": "blur1.0",
+  "kp_107_012_a": "blur0.5",
+  "kp_107_012_b": "blur0.5",
+  "kp_107_012_c": "blur0.5",
+  "long_hair": "blur1.0",
+  "short_hair": "matte"
+ }
+}

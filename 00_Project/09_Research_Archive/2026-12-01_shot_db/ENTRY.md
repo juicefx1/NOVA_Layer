@@ -41,3 +41,22 @@ The bottleneck is the number of distinct shots with truth: the planned truth har
 cutouts, comp mattes, vendor roto from past jobs, as with GIFT 0211) is the next step for the DB;
 each new window is one `build_shot_db.py` call. Records keep the method description so new methods
 (person snap, roto core, per-shot learning) become new outcome columns.
+
+## Feather: a global softness correction does not help (`scripts/feather_study.py`, `feather_study.json`)
+Owner's goal includes "the right feather" on plates without a matte. Is the 8 px matte's edge
+systematically too hard or too soft? 23 windows (the crowd plate's hard spline roto left out).
+Edge transition width (0.1 < α < 0.9 per edge length): the matte is narrower than the truth on BIB,
+107_012 (comp matte), field and longback (too hard), wider on flyaway, messy, green (too soft).
+Feather variants applied within 24 px of the matte edge (Gaussian blur σ 0.5–3 px, or gain 1.25–2):
+
+| choice | mean edge MAE |
+|---|---|
+| matte as rendered | 0.0788 |
+| best variant per window (oracle, needs truth) | 0.0781 (−0.9 %) |
+| variant from the true width ratio (needs truth) | 0.0788 |
+| variant predicted from the fingerprint, leave-one-shot-out (`evaluate_feather.py`) | 0.0790 (r = −0.48) |
+
+A uniform feather change buys at most 0.9 % even with the truth: the error is local (alpha wrong
+inside hair, mis-selected regions), not a global softness bias — consistent with 11-29 ("the AI
+matte misses opacity, not position") and with per-shot learning's 30–40 %. Feather must be learned
+per pixel (features + a few truth/keyframe pixels), not set per shot.
