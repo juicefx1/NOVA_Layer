@@ -48,6 +48,15 @@ at the part boundary (1012/1013): `figures/zoom_*.jpg`.
   garbage matte for the foreground head, or the vendor remove pass of 108_015 as a silhouette difference),
   not now.
 
+## Rescue attempt: foreground-signal key (`KBB_FGSIG=1`)
+The keyer's `foreground_signal` solve (alpha against the local opaque foreground's own screen signal) on
+107_024 f1001/1016 and 108_013 f1060: background key noise 0.074/0.060/0.024 (was 0.098/0.064/0.025) and
+**more** soft pixels (186k/266k/85k vs 130k/211k/67k) — the white hoodie under blue light is still read as
+partly screen. Not a rescue; the shots stay out.
+
+A VM run of BiRefNet HR-2K is not possible (3 GB RAM, the model needs ~6 GB), so the 48 px ideal-mask
+matte runs on the Mac (`scripts/ideal_mask_matte.py`, test 4 of the command below).
+
 ## Next (Mac, owner)
 `Claude outputs/run_bib_new_test.command` (start ComfyUI first): click vs person detection, SAM 2.1 Small
 tracking + BiRefNet HR-2K 8 px matte vs the key alpha on both benchmarks

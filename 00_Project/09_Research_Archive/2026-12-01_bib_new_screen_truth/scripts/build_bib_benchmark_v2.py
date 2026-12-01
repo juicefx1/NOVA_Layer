@@ -79,7 +79,7 @@ for i in range(count):
     il = np.where(wgt > 1e-3, illum[..., 0], np.nan)
     il = np.where(np.isfinite(il), il, np.nanmedian(il))
     gain = (np.nanmedian(il[scr > 0]) / np.maximum(il, 1e-4)).astype(np.float32)[..., None]
-    r = kb.key_frame(lin * gain, SCREEN, box, (0, 1080), previous)
+    r = kb.key_frame(lin * gain, SCREEN, box, (0, 1080), previous, foreground_signal=bool(os.environ.get("KBB_FGSIG")))
     previous = r["mask"]
     a3 = r["key"][..., None]
     clean = r["clean"] / gain
