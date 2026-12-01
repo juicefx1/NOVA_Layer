@@ -15,7 +15,9 @@ from nova_layer.app.video_extraction_service import FrameExtractionInput, VideoE
 from nova_layer.domain.models import AlphaExtractionRecipe  # noqa: E402
 
 bench, radius, first, last = Path(sys.argv[1]), int(sys.argv[2]), int(sys.argv[3]), int(sys.argv[4])
-out = bench / f"ideal_m{radius}"
+import os  # noqa: E402
+MASKS = os.environ.get("MASKS")  # e.g. det_masks: matte a tracked mask instead of the ideal one
+out = bench / (f"{MASKS.replace('_masks', '')}_m{radius}" if MASKS else f"ideal_m{radius}")
 out.mkdir(exist_ok=True)
 apply_matting_runtime("comfyui_fast")
 service = VideoExtractionService(create_matting_engine("birefnet_onnx"))
@@ -26,7 +28,8 @@ for n in range(first, last + 1):
         continue
     t = time.time()
     rgb = np.asarray(Image.open(bench / "frames" / f"frame_{n:04d}.png").convert("RGB"))
-    key = np.asarray(Image.open(bench / "keyer" / f"frame_{n:06d}.png").convert("L"))
+    src = bench / MASKS / f"frame_{n:04d}.png" if MASKS else bench / "keyer" / f"frame_{n:06d}.png"
+    key = np.asarray(Image.open(src).convert("L"))
     o = service.extract_frame(FrameExtractionInput(n, rgb, np.where(key > 127, 255, 0).astype(np.uint8)),
                               should_cancel=lambda: False, provider_options=opts)
     Image.fromarray(o.rgba[..., 3]).save(dst)
