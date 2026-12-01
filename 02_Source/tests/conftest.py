@@ -8,6 +8,8 @@ import pytest
 # Qt's native macOS menu backend aborts in headless CI/Codex sessions. Preserve
 # an explicitly selected platform while making the default test command portable.
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+# Tests never reach a live ComfyUI for person snap (a running one would wrap SAM 2 selections).
+os.environ.setdefault("NOVA_PERSON_SELECT", "off")
 
 
 @pytest.fixture(autouse=True)

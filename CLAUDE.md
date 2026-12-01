@@ -259,6 +259,13 @@ QT_QPA_PLATFORM=offscreen python -m pytest -m "not real_model and not real_host"
   together: edge -32 % / -31 %, full-frame -32 % / -29 %, missed subject px -67 % / -46 %, extra px
   +23 % / +46 %; ~12x slower with 9 people (archive 2026-11-30_exr_linear_truth §15–17). Score
   full-frame MAE and missed subject pixels too, not only the edge band.
+- Person snap (`adapters/capabilities/person_snap_segmentation.py`, `NOVA_PERSON_SELECT` auto|on|off,
+  auto = on when SAM 3.1 detection in ComfyUI is ready at start-up): an all-positive click on a
+  detected person, with SAM 2's own mask >= 80 % inside that person, selects the whole person.
+  Hard GIFT shots (archive 2026-12-01_single_person_extraction): mask IoU 0.82 -> 0.97, 8 px edge
+  MAE 0.186 -> 0.042 (truth-mask ceiling 0.040). Re-detecting every 24 frames with tracker restarts
+  was not better (memory loss, 6.5x slower); next: detections as SAM 2 correction keyframes when the
+  track/detection IoU drops. Tests run with NOVA_PERSON_SELECT=off (tests/conftest.py).
 - Open items: HR-2K at native 2048 on the 3090 (export there:
   `prepare_birefnet_onnx.py --size 2048`); Mac CoreML timing for HR; SAM 3.1 as an optional Windows tracker.
 

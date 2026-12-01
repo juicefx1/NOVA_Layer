@@ -327,6 +327,38 @@ def sam2_model_config_for_checkpoint(checkpoint: Path) -> str:
     )
 
 
+def _with_person_snap(
+    sam2: InteractiveSegmentationCapability,
+) -> tuple[InteractiveSegmentationCapability, str, str]:
+    """Wrap SAM 2 clicks with person snap (NOVA_PERSON_SELECT: auto | on | off)."""
+    from nova_layer.adapters.capabilities.comfyui_sam3_detect import ComfyUISam3PersonDetector
+    from nova_layer.adapters.capabilities.person_snap_segmentation import (
+        ENV_PERSON_SELECT,
+        PersonSnapSegmentation,
+    )
+
+    setting = os.environ.get(ENV_PERSON_SELECT, "auto").lower()
+    if setting not in {"auto", "on", "off"}:
+        raise RuntimeError(f"{ENV_PERSON_SELECT} must be auto, on or off (got {setting!r}).")
+    if setting == "off":
+        return sam2, "", f"Person snap off ({ENV_PERSON_SELECT}=off)."
+    detector = ComfyUISam3PersonDetector()
+    try:
+        detector.ensure_ready()
+    except ComfyUISam3UnavailableError as exc:
+        if setting == "on":
+            raise RuntimeError(
+                f"Person snap was requested ({ENV_PERSON_SELECT}=on) but SAM 3.1 detection in "
+                f"ComfyUI is not ready: {exc}"
+            ) from exc
+        return sam2, "", f"Person snap off: SAM 3.1 detection in ComfyUI not ready ({exc})."
+    return (
+        PersonSnapSegmentation(sam2, detector),
+        "_person_snap",
+        "Person snap on: a click on a person selects the whole person (SAM 3.1).",
+    )
+
+
 def select_interactive_segmentation() -> SegmentationSelection:
     requested_mode = os.environ.get("NOVA_AI_MODE", "auto").lower()
     if requested_mode == "mock":
@@ -338,15 +370,18 @@ def select_interactive_segmentation() -> SegmentationSelection:
 
     runtime = _sam2_runtime()
     if runtime.ready and runtime.device is not None and runtime.model_config:
+        sam2 = Sam2ImageSegmentationCapability(
+            runtime.checkpoint, model_config=runtime.model_config, device=runtime.device.name
+        )
+        message = (
+            f"{sam2_model_label(runtime.checkpoint)} ready on {runtime.device.label} "
+            f"({runtime.checkpoint.name})."
+        )
+        capability, snap_mode, snap_message = _with_person_snap(sam2)
         return SegmentationSelection(
-            capability=Sam2ImageSegmentationCapability(
-                runtime.checkpoint, model_config=runtime.model_config, device=runtime.device.name
-            ),
-            mode=f"sam2_{runtime.device.name}",
-            message=(
-                f"{sam2_model_label(runtime.checkpoint)} ready on {runtime.device.label} "
-                f"({runtime.checkpoint.name})."
-            ),
+            capability=capability,
+            mode=f"sam2_{runtime.device.name}{snap_mode}",
+            message=f"{message} {snap_message}",
             checkpoint=runtime.checkpoint,
         )
     reason = ", ".join(runtime.problems) or "runtime compatibility"
