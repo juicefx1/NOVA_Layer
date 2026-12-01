@@ -132,3 +132,32 @@ Wired into the render (`alpha_clip_service`: mask cleaned before matting and the
 diagnostics `burnin`) and into `nova-roto-shapes --frames`. 0211 roto with it: IoU vs cutout 0.972
 (was 0.971), max fit error 34 → 14.5 px, boil 3.9 px; the shoulder line now runs through the
 timecode box to the frame edge (`Claude outputs/bezier_burnin.jpg`).
+
+## 8. Hair: Bezier core + edge matte / key in a band (owner's question)
+Comp practice for hair is a core roto plus a key for the edge. Tested on existing renders
+(`scripts/core_plus_edge.py`, `Claude outputs/core_plus_edge.json`): 14 windows with a real SAM 2.1
+Small track and its 8 px BiRefNet matte (BIB 0410/0410b/0480/0480b and 101_012 w000–w240 with
+linear/keyed truths, 107_012 a/b/c with the artist's comp matte). Core = Bezier (roto_shapes) of the
+solid matte (> 0.95); holes = background the outline encloses (arm–body gaps, ≥ 300 px), subtracted.
+Means over 14 windows (relative to the matte):
+
+| result | edge MAE | soft (hair) MAE | full MAE | missed | extra |
+|---|---|---|---|---|---|
+| NOVA matte | 0.0783 | 0.1352 | 0.0110 | 8 157 | 5 011 |
+| Bezier of the mask (hard roto) | +35 % | +41 % | +32 % | +22 % | +14 % |
+| core without holes + matte | +3.2 % | +6.2 % | +2.6 % | −2 % | +24 % |
+| **core with holes + matte (max)** | **−0.1 %** | **0.0 %** | **−0.1 %** | −0.2 % | +0.6 % |
+| core with holes + matte in a 16 px band | +4.6 % | +4.6 % | +4.8 % | +8 % | −4 % |
+| core with holes + matte in a 48 px band | +1.0 % | +1.0 % | +1.2 % | +2 % | 0 % |
+| core + automatic difference key, 16 px band (107_012, original blue screen) | 0.0719 vs matte 0.0285 (+152 %) | | | | |
+
+Findings: (1) a hard roto alone is a third worse at the edges: hair needs the soft matte. (2) Core +
+matte equals the matte (6 windows better, 3 worse, all within 1 %): the matte already carries the
+core; the core's value is editability, not accuracy. (3) The core must cut its holes, or it fills the
+gap between arm and body (+3 %, +24 % extra pixels). (4) Restricting the matte to a band around the
+core loses flying strands beyond it (16 px: +4.6 %); no band is best. (5) An automatic difference key
+on the original screen plate (median screen colour, clip-black at the screen grain) is 2.5× worse
+than the matte — grain, tracking markers and a cyan screen need an artist-tuned keyer; consistent with
+the 11-29 screen test. Product consequence: the Nuke package should be **roto core (with hole shapes)
++ NOVA matte, merged by max, no band clip**; a keyer node can be offered for the artist to tune, not
+as an automatic source. Open: hole shapes in the roto export.
