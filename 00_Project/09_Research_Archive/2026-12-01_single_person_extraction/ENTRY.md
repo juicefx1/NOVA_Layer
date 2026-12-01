@@ -225,3 +225,17 @@ appearance check (overlap ≥ 0.5 guards against jumping to another person). Uni
 **Prediction:** 0140 leak f250–362 within 2× of research `correct` (68 / 133) and well below the det runs
 (≥ 677); 0211 no correction (as research), mask IoU and edge MAE within run-to-run noise of det; cost ≤ the
 research version (no DINOv2).
+**Result (product path, `identity_recheck_0140.log` / `identity_recheck_0211.log`; 0211 matting stopped by
+the owner, masks scored against the cutout inside the valid area, f265 excluded as a truth artefact):**
+- 0140: **no correction fired** — track/detection IoU at the checks 0.853–0.939, just above REDO 0.85 (the
+  research run, chunked, saw 0.843 at f291). Leak f130–250 / 250–274 / 274–362: app 334 / 805 / 622 = det level
+  (det 351/1127/858, det repeat 223/859/677; research correct 160/68/133). Prediction failed. A leak of
+  600–800 px on a ~92k px person barely moves IoU: IoU is the wrong trigger for a small leak.
+- 0211: 3 corrections (f240/264/288, IoU 0.69–0.75; research made none); f336/f360 overlap 0.000 (no
+  detection on the track). Mask IoU vs cutout mean det 0.954 / correct 0.966 / **app 0.970**; f≥230 0.897 /
+  0.932 / **0.938**; f355 0.345 / 0.871 / **0.895** — the corrections help, no harm.
+- Cost: 0140 1285 s (SAM 2 ~160 s + 9 SAM 3.1 checks ≈ 1080 s); 0211 2484 s (two full passes 285 s + 573 s).
+  Matting through ComfyUI ran ≈ 24 s/frame vs 4.8–5.5 s measured with `--gpu-only` → suspect SAM 3.1 and
+  BiRefNet both on CPU (ComfyUI started without `--gpu-only` because SAM 3.1 breaks with it). Not verified.
+Next: a leak-direct trigger (share of track pixels outside the detection) checked offline on the saved
+masks; device check of ComfyUI; re-track only around a correction instead of the whole range.
