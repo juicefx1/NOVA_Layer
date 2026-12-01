@@ -74,3 +74,29 @@ matte with a 7-frame offset, straight-cut detection. Simulated GIFT 0211 run (pl
 cutouts rebuilt on the 2.5× timeline): timeline 2.5 k + 0, both burn-in boxes, 20 / 20 exact frames.
 Next: run it on past jobs (needs the SSD), then SAM track + 8/48 px renders for each new window
 (Mac) and `build_shot_db.py`.
+
+## Per-pixel alpha (feather) correction: across shots vs within a shot
+Toward the owner's goal (learn from mattes, then separate with the right feather on plates without a
+matte). `scripts/pixel_feather_features.py`: 66 000 edge-band pixels per window (within 24 px of the
+8 px matte's edge, chosen without the truth), 20 truth-free features (8/48 px alpha, signed distance,
+local alpha mean/std, Lab, texture, gradient, colour-unmix alpha from nearby fg/bg colours and their
+separation, shot soft-edge width and speed); target truth − matte. `scripts/pixel_feather_loso.py`:
+gradient boosting; leave-one-shot-out, and an in-shot reference (train on the window's first frame,
+test on its other frames). MAE on the sampled band pixels:
+
+| training data | matte | corrected (full) | corrected (half step) | windows better |
+|---|---|---|---|---|
+| all other shots (23 windows, mixed truth types) | 0.0847 | 0.1049 (+24 %) | 0.0919 (+8 %) | 3 / 23 |
+| other keyed-truth shots only (14 windows) | 0.0962 | 0.1015 (+5 %) | **0.0951 (−1.2 %)** | 6 / 14 |
+| other BIB linear-key windows only (2 shots, 4 windows) | 0.0845 | 0.0822 (−3 %) | **0.0792 (−6 %)** | 3 / 4 |
+| **same window, one truth frame** | 0.0849 | **0.0630 (−26 %)** | | 22 / 23 |
+
+(`pixel_feather_all.json`, `pixel_feather_keyed_only.json`, `pixel_feather_bib_only.json`.)
+
+Findings: (1) learning across shots fails when truth types are mixed — keys, linear keys and artist
+comp mattes draw the edge differently (the artist's comp matte is softer and wider), so the model
+learns conflicting edges; within one truth type it starts to transfer (−1 % to −6 %). (2) One truth
+frame of the shot itself cuts the band error by a quarter on 22 of 23 windows (as on 11-29). So:
+(a) the DB must store the truth type and train per type (or normalise conventions), and needs many
+more shots per type; (b) the strongest lever today is in-shot learning from one corrected frame —
+in practice the artist's one fixed frame (person snap + roto edit + matte) can teach the whole shot.
