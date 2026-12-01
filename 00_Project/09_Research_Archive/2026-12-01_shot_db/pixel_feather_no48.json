@@ -1,0 +1,192 @@
+{
+ "summary": {
+  "matte": 0.08473,
+  "loso_1.0": 0.09879,
+  "loso_0.5": 0.08945,
+  "inshot_matte": 0.0849,
+  "inshot": 0.0652,
+  "loso_better_windows": 7,
+  "windows": 23
+ },
+ "windows": {
+  "kb_101_012_w000": {
+   "matte": 0.10955,
+   "loso_1.0": 0.09834,
+   "loso_0.5": 0.10174,
+   "inshot_matte": 0.1105,
+   "inshot": 0.1006
+  },
+  "kb_101_012_w042": {
+   "matte": 0.08662,
+   "loso_1.0": 0.09428,
+   "loso_0.5": 0.08826,
+   "inshot_matte": 0.08865,
+   "inshot": 0.09197
+  },
+  "kb_101_012_w078": {
+   "matte": 0.11282,
+   "loso_1.0": 0.11232,
+   "loso_0.5": 0.11026,
+   "inshot_matte": 0.11477,
+   "inshot": 0.10246
+  },
+  "kb_101_012_w096": {
+   "matte": 0.09866,
+   "loso_1.0": 0.10559,
+   "loso_0.5": 0.10042,
+   "inshot_matte": 0.09442,
+   "inshot": 0.09375
+  },
+  "kb_101_012_w162": {
+   "matte": 0.11601,
+   "loso_1.0": 0.10951,
+   "loso_0.5": 0.11052,
+   "inshot_matte": 0.11735,
+   "inshot": 0.08291
+  },
+  "kb_101_012_w216": {
+   "matte": 0.10996,
+   "loso_1.0": 0.11176,
+   "loso_0.5": 0.10919,
+   "inshot_matte": 0.11067,
+   "inshot": 0.10542
+  },
+  "kb_101_012_w240": {
+   "matte": 0.09828,
+   "loso_1.0": 0.09986,
+   "loso_0.5": 0.09708,
+   "inshot_matte": 0.09688,
+   "inshot": 0.0879
+  },
+  "kb_101_012_windhair": {
+   "matte": 0.11695,
+   "loso_1.0": 0.10794,
+   "loso_0.5": 0.11014,
+   "inshot_matte": 0.11694,
+   "inshot": 0.09625
+  },
+  "kb_101_056_flyaway": {
+   "matte": 0.04319,
+   "loso_1.0": 0.07076,
+   "loso_0.5": 0.05503,
+   "inshot_matte": 0.04313,
+   "inshot": 0.03889
+  },
+  "kb_102_008_messy": {
+   "matte": 0.08173,
+   "loso_1.0": 0.07459,
+   "loso_0.5": 0.0756,
+   "inshot_matte": 0.07969,
+   "inshot": 0.05807
+  },
+  "kb_102_013_man": {
+   "matte": 0.07473,
+   "loso_1.0": 0.09485,
+   "loso_0.5": 0.08356,
+   "inshot_matte": 0.07417,
+   "inshot": 0.04815
+  },
+  "kb_102_014_green": {
+   "matte": 0.07531,
+   "loso_1.0": 0.09304,
+   "loso_0.5": 0.08215,
+   "inshot_matte": 0.07512,
+   "inshot": 0.04744
+  },
+  "kb_107_012_field": {
+   "matte": 0.11979,
+   "loso_1.0": 0.12099,
+   "loso_0.5": 0.11874,
+   "inshot_matte": 0.1223,
+   "inshot": 0.07026
+  },
+  "kb_116_028_longback": {
+   "matte": 0.10345,
+   "loso_1.0": 0.10033,
+   "loso_0.5": 0.09659,
+   "inshot_matte": 0.1041,
+   "inshot": 0.05335
+  },
+  "kbb_051_0410": {
+   "matte": 0.09621,
+   "loso_1.0": 0.10257,
+   "loso_0.5": 0.09696,
+   "inshot_matte": 0.09626,
+   "inshot": 0.07292
+  },
+  "kbb_051_0410b": {
+   "matte": 0.09434,
+   "loso_1.0": 0.10302,
+   "loso_0.5": 0.09639,
+   "inshot_matte": 0.09332,
+   "inshot": 0.07825
+  },
+  "kbb_051_0480": {
+   "matte": 0.06184,
+   "loso_1.0": 0.0937,
+   "loso_0.5": 0.07557,
+   "inshot_matte": 0.06287,
+   "inshot": 0.0551
+  },
+  "kbb_051_0480b": {
+   "matte": 0.08542,
+   "loso_1.0": 0.11342,
+   "loso_0.5": 0.09762,
+   "inshot_matte": 0.08811,
+   "inshot": 0.06711
+  },
+  "kp_107_012_a": {
+   "matte": 0.03162,
+   "loso_1.0": 0.07728,
+   "loso_0.5": 0.05293,
+   "inshot_matte": 0.03166,
+   "inshot": 0.01982
+  },
+  "kp_107_012_b": {
+   "matte": 0.03331,
+   "loso_1.0": 0.093,
+   "loso_0.5": 0.0615,
+   "inshot_matte": 0.03359,
+   "inshot": 0.02175
+  },
+  "kp_107_012_c": {
+   "matte": 0.0341,
+   "loso_1.0": 0.08877,
+   "loso_0.5": 0.0601,
+   "inshot_matte": 0.03404,
+   "inshot": 0.02241
+  },
+  "long_hair": {
+   "matte": 0.11758,
+   "loso_1.0": 0.10643,
+   "loso_0.5": 0.10948,
+   "inshot_matte": 0.11768,
+   "inshot": 0.04993
+  },
+  "short_hair": {
+   "matte": 0.04721,
+   "loso_1.0": 0.09978,
+   "loso_0.5": 0.0676,
+   "inshot_matte": 0.0464,
+   "inshot": 0.03479
+  }
+ },
+ "features": [
+  "m8",
+  "sdist",
+  "mean9",
+  "std9",
+  "mean25",
+  "std25",
+  "lum",
+  "L",
+  "a",
+  "b",
+  "tex",
+  "grad",
+  "alpha_c",
+  "fb_sep",
+  "dist_f",
+  "dist_b"
+ ]
+}

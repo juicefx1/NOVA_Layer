@@ -275,6 +275,11 @@ QT_QPA_PLATFORM=offscreen python -m pytest -m "not real_model and not real_host"
   >= 2 of 24 frames are not the subject; on frames that show them the render cleans the mask before
   matting and the matte after (subject continued through the box; diagnostics `burnin`), and
   `nova-roto-shapes --frames` does the same. Owner's rule: ignore burn-ins, mask only the object.
+- Learning (archive 2026-12-01_shot_db): shot DB v0 (fingerprints + outcomes, truth type per
+  window; recommendation does not beat always-8 px yet; soft-edge width ranks difficulty 0.77);
+  learning across shots only works within one truth type; `nova-shot-learn` (extra [learn],
+  scikit-learn) learns one shot's edge from one corrected frame: 23 windows edge MAE -16 %
+  (18 better / 5 worse). `tools/harvest_truth.py` turns past jobs' mattes into benchmark windows.
 - Open items: HR-2K at native 2048 on the 3090 (export there:
   `prepare_birefnet_onnx.py --size 2048`); Mac CoreML timing for HR; SAM 3.1 as an optional Windows tracker.
 

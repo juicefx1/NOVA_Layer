@@ -41,6 +41,7 @@ SMOKE_MODULES = (
     "nova_layer.export_render",
     "nova_layer.host.nuke_plugin.nova_nuke",
     "nova_layer.roto_shapes",
+    "nova_layer.shot_learning",
     "nova_layer.host_session",
 )
 

@@ -100,3 +100,25 @@ frame of the shot itself cuts the band error by a quarter on 22 of 23 windows (a
 (a) the DB must store the truth type and train per type (or normalise conventions), and needs many
 more shots per type; (b) the strongest lever today is in-shot learning from one corrected frame —
 in practice the artist's one fixed frame (person snap + roto edit + matte) can teach the whole shot.
+
+## Product: `nova-shot-learn` — one corrected frame teaches the shot (same day)
+`02_Source/src/nova_layer/shot_learning.py` (extra `[learn]`: scikit-learn): the artist fixes one or a
+few frames precisely (Nuke or anywhere) and saves the alpha; NOVA learns this shot's edge correction
+(gradient boosting, the in-shot recipe above without the 48 px features since the product renders one
+matte) and corrects the edge band (24 px) of every other frame; pixels away from the edge and the
+reference frames themselves are kept. Scored like every benchmark (full truth band ±24 px, valid,
+rows 45:1030), first truth frame as the reference, 23 windows (`/tmp/evsl.py` run, product module):
+
+| | edge MAE | better / worse |
+|---|---|---|
+| 8 px matte | 0.0792 | |
+| learned from one frame | **0.0662 (−16 %)** | 18 / 5 (worst +3 %) |
+
+Largest gains where the truth has a house style the matte lacks: 107_012 artist comp matte
+0.028 → 0.010 (−64 %), short_hair −47 %, long_hair −36 %, BIB −21 to −39 %. Small losses on fast
+flying-hair windows of 101_012 and flyaway (the reference frame's hair shape differs). Frame-to-frame
+change in the band stays between the matte's and the truth's (no added flicker: kp_a 0.0208 vs
+matte 0.0197 / truth 0.0205; long_hair 0.102 vs 0.090 / 0.113). Visual (`Claude outputs/
+shot_learning_check.jpg`): strands appear in long hair; the leg gap takes the artist's half-opaque
+fill — the model adopts the reference's convention. Limits: strands beyond 24 px are not added; give
+a reference every ~15–20 frames on long shots.

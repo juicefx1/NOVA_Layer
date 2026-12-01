@@ -41,6 +41,7 @@ EXPECTED_COMMANDS = {
     "nova-export-render",
     "nova-nuke-script",
     "nova-roto-shapes",
+    "nova-shot-learn",
     "nova-host-session",
 }
 

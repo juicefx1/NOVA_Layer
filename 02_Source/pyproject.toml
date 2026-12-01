@@ -43,10 +43,13 @@ nova-depth-pose-smoke = "nova_layer.depth_pose_smoke:main"
 nova-export-render = "nova_layer.export_render:main"
 nova-nuke-script = "nova_layer.host.nuke_plugin.nova_nuke:main"
 nova-roto-shapes = "nova_layer.roto_shapes:main"
+nova-shot-learn = "nova_layer.shot_learning:main"
 nova-host-session = "nova_layer.host_session:main"
 
 [project.optional-dependencies]
 matting = ["onnxruntime>=1.18,<2"]
+# nova-shot-learn: learn a shot's edge from one corrected frame (BSD-3-Clause).
+learn = ["scikit-learn>=1.4,<2", "opencv-contrib-python>=4.8,<5"]
 # Windows/Linux with an NVIDIA GPU: install instead of [matting] (do not install both).
 matting-cuda = ["onnxruntime-gpu>=1.18,<2"]
 model-tools = ["transformers==4.57.6", "onnx>=1.16,<2", "onnxruntime>=1.18,<2"]
@@ -171,6 +174,11 @@ exclude = ["src/nova_layer/adapters/capabilities/_vendor/"]
 # Standard-library-only Nuke plug-in; Nuke's API has no type stubs.
 module = ["nova_layer.host.nuke_plugin.*", "nuke"]
 ignore_errors = true
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+# Optional [learn] dependency without type information.
+module = ["sklearn", "sklearn.*"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]

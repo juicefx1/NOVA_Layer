@@ -96,6 +96,7 @@ Implemented:
 - Headless host-session foundation (`nova-host-session`) for future DCC adapters
 - Nuke import plug-in and `nova-nuke-script`: Read → Premult → Merge-over-plate node trees from verified Smart Layer exports, with provenance knobs
 - `nova-roto-shapes` + Nuke menu **Import NOVA Roto Shapes...**: mask sequence → animated, editable Bezier Roto shape with few points (corners + where the curve needs one, fitted handles)
+- `nova-shot-learn` (extra `[learn]`): correct a matte sequence's edges from one or a few artist-corrected frames (per-shot learning)
 - Production-ready maturity promotion after validated frames and Smart Layer renders
 
 Not yet implemented:
@@ -152,6 +153,7 @@ Editable installation provides these official commands:
 - `nova-export-render`
 - `nova-nuke-script`
 - `nova-roto-shapes`
+- `nova-shot-learn`
 - `nova-host-session`
 
 The Hatch metadata explicitly permits the pinned SAM-2 Git reference in the optional AI group,
