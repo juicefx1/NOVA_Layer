@@ -239,3 +239,21 @@ the owner, masks scored against the cutout inside the valid area, f265 excluded 
   BiRefNet both on CPU (ComfyUI started without `--gpu-only` because SAM 3.1 breaks with it). Not verified.
 Next: a leak-direct trigger (share of track pixels outside the detection) checked offline on the saved
 masks; device check of ComfyUI; re-track only around a correction instead of the whole range.
+
+## 11. Leak-blob trigger (identity_recheck_v2), offline on saved tracks + saved detections
+`scripts/save_check_detections.py` saved SAM 3.1 detections at the 24-frame checks of 0140 (9) and 0211 (15)
+(`<bench>/check_people/`, `Claude outputs/check_detections.json`). ComfyUI runs on **MPS** (not CPU, my
+guess was wrong); one detection takes **83–126 s**, rising with the number of people found (14–23 per frame,
+≈ 5 s per person) — so the cost is per instance, not a CPU fallback.
+`scripts/trigger_offline.py` (`Claude outputs/trigger_offline.txt`): for each saved track (det, memory,
+correct, app) at each check, the best-overlap detection, its IoU, and the leak blob = largest connected
+piece of the track outside the detection dilated 5 px (opened 2 px), as a share of the track; next to the
+truth-side leak (0140: px outside HERO +6).
+- 0140, all 36 track/check pairs: leak < 200 px ↔ blob share ≤ 0.0115; leak > 400 px ↔ share ≥ 0.014
+  (one pair 0.0143 at 390 px). IoU at the same pairs spans 0.80–0.94 with no clean cut (0.851–0.872 at
+  1000+ px leaks, 0.885–0.913 at 430–675 px).
+- 0211: share ≤ 0.006 everywhere the track is good, 0.0133 at f312 of the det track (where it degrades
+  late), ~1.0 at f336/360 where no detection overlaps (lost track; MIN_MATCH keeps it uncorrected).
+→ `identity_recheck_v2`: correct when 0.5 ≤ IoU and (IoU < 0.85 or blob share ≥ 0.012). On the saved app
+track it would fire at 0140 f202–346 (share 0.014–0.022), where v1 never fired. Caveat: the threshold is
+fitted on these two shots (in-sample); the product run must confirm the leak drops.

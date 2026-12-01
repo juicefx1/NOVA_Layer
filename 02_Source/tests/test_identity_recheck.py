@@ -86,13 +86,24 @@ def test_check_frames_both_directions_from_master():
 
 def test_choose_correction_rules():
     # the person's detection still overlaps the leaked track clearly -> correct
-    chosen, overlap = choose_correction(LEAKED, [NEIGHBOUR, PERSON])
+    chosen, overlap, _ = choose_correction(LEAKED, [NEIGHBOUR, PERSON])
     assert chosen is PERSON and 0.5 <= overlap < 0.85
     # track matches its detection -> nothing to do
     assert choose_correction(PERSON, [PERSON])[0] is None
     # track lost (no detection overlaps it enough) -> never jump to someone else
     assert choose_correction(box(0, 5, 90, 99), [PERSON, NEIGHBOUR])[0] is None
     assert choose_correction(PERSON, [])[0] is None
+
+
+def test_small_leak_blob_triggers_although_iou_is_high():
+    big = box(0, 60, 0, 90)  # a large person: a small blob barely moves IoU
+    track = big | box(10, 40, 90, 100)  # 300 px beside the person, ~150 px beyond the tolerance
+    chosen, overlap, share = choose_correction(track, [big])
+    assert overlap >= 0.85 and share > 0.012 and chosen is big
+    thin = big.copy()
+    thin[:, 89] = False  # a 1 px boundary difference is no leak (tolerance + opening)
+    chosen, overlap, share = choose_correction(big, [thin])
+    assert chosen is None and share == 0.0
 
 
 def test_leak_is_corrected_and_tracked_again():

@@ -4,15 +4,19 @@ SAM 2 tracks the first mask through the shot. In a crowd the track can slowly ta
 standing behind or beside the subject. This wrapper tracks once, then every ``every`` frames
 (counted from the master, both directions) detects people with SAM 3.1 and takes the detection
 that overlaps the track most. Where that detection still clearly is the tracked person
-(IoU >= MIN_MATCH) but the track no longer matches it (IoU < REDO), the detection becomes a
-correction keyframe and the shot is tracked once more with all corrections (the artist's own
-corrections win on the same frame).
+(IoU >= MIN_MATCH) but the track no longer matches it (IoU < REDO, or since v2 a connected piece
+of the track lies outside it: LEAK_SHARE), the detection becomes a correction keyframe and the
+shot is tracked once more with all corrections (the artist's own corrections win on the same
+frame).
 
 Measured (archive 2026-12-01_single_person_extraction §5, research runner with 90-frame chunks and a
 DINOv2 appearance check): GIFT_101_045_0140 HERO, pixels outside the HERO matte f250-274 / 274-362
 1127 / 858 (det) and 859 / 677 (det repeated: run-to-run noise 20-36 %) -> 68 / 133 with one
 correction; GIFT_101_045_0211 no correction fired. Cost 6-9x the tracking time on an M1 Pro (each
 SAM 3.1 check ~2 min through ComfyUI), so it is off by default.
+Product path v1 (IoU trigger only): 0140 no correction fired (IoU 0.853-0.94, leak 622-805 px
+stayed); 0211 three corrections, mask IoU vs the cutout 0.954 (det) -> 0.970. v2 adds the
+leak-blob trigger.
 This product version matches by overlap only (no appearance model): a detection is used only when it
 overlaps the track by MIN_MATCH or more, so a lost track is never "corrected" onto someone else.
 """
@@ -36,12 +40,19 @@ from nova_layer.ports.capabilities import (
     VideoFrame,
 )
 
-IDENTITY_RECHECK_VERSION = "identity_recheck_v1"
+IDENTITY_RECHECK_VERSION = "identity_recheck_v2"  # v2: leak-blob trigger added to the IoU trigger
 ENV_IDENTITY_RECHECK = "NOVA_IDENTITY_RECHECK"  # off (default) | on
 ENV_IDENTITY_RECHECK_EVERY = "NOVA_IDENTITY_RECHECK_EVERY"  # frames between checks, default 24
 DEFAULT_EVERY = 24
 REDO = 0.85
 MIN_MATCH = 0.5
+# v2: a leak onto a neighbour is < 1 % of the person and barely moves IoU (GIFT 0140: IoU stayed
+# 0.85-0.94 while 600-900 px leaked). The leak blob = largest connected piece of the track outside
+# the detection (dilated LEAK_TOLERANCE px, opened 2 px), as a share of the track. Offline on saved
+# tracks + detections: share >= 0.012 where > 400 px leaked outside the HERO matte, <= 0.0115 where
+# < 200 px leaked; on 0211 it fires only where the track degrades (f312).
+LEAK_SHARE = 0.012
+LEAK_TOLERANCE = 5
 
 
 def recheck_every() -> int:
@@ -69,21 +80,43 @@ def _iou(a: NDArray[np.bool_], b: NDArray[np.bool_]) -> float:
     return float((a & b).sum()) / union if union else 0.0
 
 
+def leak_share(track: NDArray[np.bool_], person: NDArray[np.bool_]) -> float:
+    """Largest connected piece of the track outside the (dilated) detection, as a track share."""
+    try:
+        import cv2
+    except ImportError as exc:  # pragma: no cover - opencv ships with the matting extras
+        raise RuntimeError("Identity re-check needs OpenCV (pip install opencv-python).") from exc
+    area = int(track.sum())
+    if not area:
+        return 0.0
+    r = LEAK_TOLERANCE
+    grown = cv2.dilate(person.astype(np.uint8), cv2.getStructuringElement(
+        cv2.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1))) > 0
+    outside = cv2.morphologyEx((track & ~grown).astype(np.uint8), cv2.MORPH_OPEN,
+                               cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5)))
+    count, _labels, stats, _ = cv2.connectedComponentsWithStats(outside, connectivity=8)
+    return float(stats[1:, cv2.CC_STAT_AREA].max()) / area if count > 1 else 0.0
+
+
 def choose_correction(
     track: NDArray[np.bool_],
     people: Sequence[NDArray[np.bool_]],
     *,
     redo: float = REDO,
     min_match: float = MIN_MATCH,
-) -> tuple[NDArray[np.bool_] | None, float]:
-    """The detection to use as a correction (or None) and its IoU with the track."""
+    leak: float = LEAK_SHARE,
+) -> tuple[NDArray[np.bool_] | None, float, float]:
+    """The detection to use as a correction (or None), its IoU with the track and the leak share."""
     if not people or not track.any():
-        return None, 0.0
+        return None, 0.0, 0.0
     scored = [(_iou(track, person), index) for index, person in enumerate(people)]
     best_iou, best = max(scored)
-    if best_iou < min_match or best_iou >= redo:
-        return None, best_iou
-    return people[best], best_iou
+    if best_iou < min_match:
+        return None, best_iou, 0.0  # lost track: never jump to someone else
+    share = leak_share(track, people[best])
+    if best_iou >= redo and share < leak:
+        return None, best_iou, share
+    return people[best], best_iou, share
 
 
 class IdentityRecheckPropagation:
@@ -153,8 +186,8 @@ class IdentityRecheckPropagation:
                 ) from exc
             height, width = track.shape
             people = [_resize_nearest(np.asarray(p, bool), height, width) for p in people]
-            chosen, overlap = choose_correction(track, people)
-            log.append(f"{number}:{overlap:.3f}{'*' if chosen is not None else ''}")
+            chosen, overlap, share = choose_correction(track, people)
+            log.append(f"{number}:{overlap:.3f}/{share:.4f}{'*' if chosen is not None else ''}")
             if chosen is not None:
                 added[number] = np.where(chosen, 255, 0).astype(np.uint8)
         results = run({**added, **correction_masks}) if added else first
