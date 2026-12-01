@@ -77,22 +77,43 @@ def small(a: np.ndarray, f: int = 4) -> np.ndarray:
     return a[: h - h % f, : w - w % f].reshape(h // f, f, w // f, f, *a.shape[2:]).mean((1, 3))
 
 
-def match_cost(alpha: np.ndarray, rgb: np.ndarray | None, plate: np.ndarray) -> float:
+def match_cost(alpha: np.ndarray, rgb: np.ndarray | None, plate_small: np.ndarray) -> float:
+    """plate_small: small(luma(plate)), computed once per plate frame."""
     if rgb is not None:  # grade-fitted luma residual over the opaque pixels
         sel = small(alpha) > 0.98
         if sel.sum() < 50:
             return np.inf
-        g, x = small(luma(rgb))[sel], small(luma(plate))[sel]
+        g, x = small(luma(rgb))[sel], plate_small[sel]
         A = np.stack([x, np.ones_like(x)], 1)
         coef, *_ = np.linalg.lstsq(A, g, rcond=None)
         return float(np.abs(A @ coef - g).mean())
     # alpha-only: alpha edges should sit on picture gradients
-    a, lp = small(alpha), small(luma(plate))
+    a, lp = small(alpha), plate_small
     ea = np.hypot(*np.gradient(a))
     ep = np.hypot(*np.gradient(lp))
     if ea.sum() == 0:
         return np.inf
     return float(-np.sum(ea * ep) / (np.linalg.norm(ea) * np.linalg.norm(ep) + 1e-6))
+
+
+def fit_timeline(anchors: list[tuple[int, int]]) -> tuple[float, float, int]:
+    """plate = scale * k + offset from (matte k, best plate) matches, robust to wrong matches
+    (e.g. matte frames beyond the plate range): every pair proposes a line (scale rounded to a
+    simple retime ratio, whole-frame offset); the line with the most matches within a frame wins."""
+    best = (1.0, 0.0, 0)
+    for i in range(len(anchors)):
+        for j in range(i + 1, len(anchors)):
+            (k1, p1), (k2, p2) = anchors[i], anchors[j]
+            if k1 == k2:
+                continue
+            scale = round((p2 - p1) / (k2 - k1) * 4) / 4
+            if scale <= 0:
+                continue
+            offset = float(round(p1 - scale * k1))
+            count = sum(abs(scale * k + offset - p) <= 1 for k, p in anchors)
+            if count > best[2]:
+                best = (scale, offset, count)
+    return best
 
 
 def straight_cut(alpha: np.ndarray, run: int = 200, ignore=()) -> bool:
@@ -128,7 +149,15 @@ def main(argv=None) -> int:
     ap.add_argument("--plate-frames", help="a:b plate frame range to read from a movie")
     ap.add_argument("--name", default="")
     ap.add_argument("--samples", type=int, default=8)
+    ap.add_argument("--overwrite", action="store_true",
+                    help="replace the truth files of an existing benchmark folder")
     a = ap.parse_args(argv)
+    old = [p for sub in ("keyer", "masks", "valid") for p in (a.out / sub).glob("*.png")]
+    if old and not a.overwrite:
+        ap.error(f"{a.out} already holds a truth ({len(old)} files); "
+                 "use --overwrite or a new folder")
+    for path in old:  # stale frames from an earlier run must not mix with this one
+        path.unlink()
     with tempfile.TemporaryDirectory(prefix="nova_harvest_") as tmp:
         work = Path(tmp)
         plates = as_frames(a.plate, work, "plate", a.plate_frames)
@@ -136,12 +165,15 @@ def main(argv=None) -> int:
         if not plates or not mattes:
             ap.error("no frames found")
         pnums, mnums = sorted(plates), sorted(mattes)
-        plate_img = {}
+        plate_small_cache = {}
 
         def plate(n):
-            if n not in plate_img:
-                plate_img[n] = np.asarray(Image.open(plates[n]).convert("RGB"))
-            return plate_img[n]
+            return np.asarray(Image.open(plates[n]).convert("RGB"))
+
+        def plate_small(n):
+            if n not in plate_small_cache:
+                plate_small_cache[n] = small(luma(plate(n)))
+            return plate_small_cache[n]
 
         boxes = detect_burnin_boxes([plate(p) for p in sample_frames(pnums)])
         usable = [k for k in mnums if (read_matte(mattes[k])[0] > 0.98).sum() > 2000]
@@ -149,17 +181,16 @@ def main(argv=None) -> int:
         anchors = []
         for k in picks:
             alpha, rgb = read_matte(mattes[k])
-            costs = [(match_cost(alpha, rgb, plate(p)), p) for p in pnums]
+            costs = [(match_cost(alpha, rgb, plate_small(p)), p) for p in pnums]
             costs.sort()
             if np.isfinite(costs[0][0]):
                 anchors.append((k, costs[0][1]))
         if len(anchors) < 2:
             ap.error("could not match the matte to the plate")
-        ks, ps = np.array(anchors, float).T
-        scale, offset = np.polyfit(ks, ps, 1)
-        scale = round(scale * 4) / 4 or 1.0  # retimes are simple ratios (1, 1.25, 2, 2.5 ...)
-        offset = float(round(float(np.median(ps - scale * ks))))  # frame offsets are whole frames
-        on_line = np.mean([abs(scale * k + offset - p) <= 1 for k, p in anchors]) >= 0.75
+        scale, offset, inliers = fit_timeline(anchors)
+        if inliers < 2:
+            ap.error(f"no consistent timeline in the matches {anchors}")
+        on_line = inliers >= 0.75 * len(anchors)
         kept, report = [], []
         for k in mnums:
             p = scale * k + offset
@@ -169,8 +200,8 @@ def main(argv=None) -> int:
             alpha, rgb = read_matte(mattes[k])
             if (alpha > 0.5).sum() < 2000:
                 continue
-            here = match_cost(alpha, rgb, plate(p))
-            near = [match_cost(alpha, rgb, plate(q)) for q in (p - 1, p + 1) if q in plates]
+            here = match_cost(alpha, rgb, plate_small(p))
+            near = [match_cost(alpha, rgb, plate_small(q)) for q in (p - 1, p + 1) if q in plates]
             clear = bool(near) and here < min(near) - 1e-6
             if rgb is None and on_line:
                 # an alpha-only matte cannot tell neighbouring frames apart when the subject
@@ -205,6 +236,7 @@ def main(argv=None) -> int:
         info = {
             "name": a.name or a.out.name, "plate": str(a.plate), "truth": str(a.matte),
             "timeline": {"plate_from_matte": f"{scale:g} * k + {offset:g}",
+                         "inlier_anchors": inliers,
                          "anchors": [[int(k), int(p)] for k, p in anchors]},
             "frames_kept": len(kept), "frames_checked": len(report),
             "dropped_unclear": sum(not r["clear"] for r in report),

@@ -79,3 +79,13 @@ def test_alpha_only_matte_with_a_frame_offset(tmp_path):
     info = json.loads((out / "benchmark.json").read_text())
     assert info["timeline"]["plate_from_matte"] == "1 * k + 7"
     assert info["frames_kept"] >= 15
+
+
+def test_refuses_to_mix_with_an_earlier_truth(tmp_path):
+    import pytest
+
+    out = tmp_path / "bench"
+    (out / "keyer").mkdir(parents=True)
+    (out / "keyer" / "frame_000099.png").write_bytes(b"old")
+    with pytest.raises(SystemExit):
+        ht.main(["--plate", str(tmp_path), "--matte", str(tmp_path), "--out", str(out)])

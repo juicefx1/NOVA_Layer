@@ -122,3 +122,11 @@ matte 0.0197 / truth 0.0205; long_hair 0.102 vs 0.090 / 0.113). Visual (`Claude 
 shot_learning_check.jpg`): strands appear in long hair; the leg gap takes the artist's half-opaque
 fill — the model adopts the reference's convention. Limits: strands beyond 24 px are not added; give
 a reference every ~15–20 frames on long shots.
+Real run (same day) on GIFT_101_045_0211 (original log MOV, plate frames 0–180; the artist's
+`0211_minyong` cutouts): first run fitted a wrong line (1·k + 58) because cutouts beyond the plate
+range matched the last plate frames → timeline now fitted RANSAC-style (every pair of matches
+proposes a simple-ratio line, the one most matches agree with wins). Second run: 2.5·k + 0 from
+4 of 8 matches (the rest lie beyond frame 180), 37 / 37 exact frames, both burn-in boxes, the cut
+cutout (k 106 = plate 265) caught on the first run — the 37 truth frames are pixel-identical to the
+hand-built `kg_101_045_0211`. The first run's stale files were moved to `_to_delete/`; the tool now
+refuses to write into a folder that already holds a truth unless `--overwrite` (which clears it).
