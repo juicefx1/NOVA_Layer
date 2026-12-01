@@ -270,9 +270,12 @@ QT_QPA_PLATFORM=offscreen python -m pytest -m "not real_model and not real_host"
   off (default) | on, `NOVA_IDENTITY_RECHECK_EVERY` 24): every N frames from the master, SAM 3.1
   detection; the detection overlapping the track most (IoU >= 0.5) becomes a SAM 2 correction
   keyframe when the track/detection IoU < 0.85, then one more tracking pass (artist corrections win).
-  Research runner on GIFT 0140: leak after f250 −80–92 % vs det (det repeat noise 20–36 %); 6–9x
-  slower on the M1 Pro → opt-in. Product path (one call, overlap-only matching) not yet measured:
-  `Claude outputs/run_identity_recheck_test.command`.
+  v2 also corrects when the largest piece of the track outside the detection (5 px tolerance) is
+  >= 1.2 % of the track (a neighbour leak barely moves IoU); detection without per-instance refinement
+  (refine_iterations 0: ~10 s instead of 80–126 s per crowd frame, same person IoU 0.99). Product v2 on
+  GIFT 0140: leak px 351/1127/858 (det) -> 23/0/6; 0211 mask IoU vs cutout 0.954 -> 0.983. Cost: tracking
+  2.1–2.6x det (the second SAM 2 pass with corrections is 3.7x slower per frame). Threshold fitted on
+  these two shots → still opt-in until a held-out shot confirms it.
 - Roto export (`roto_shapes.py`, `nova-roto-shapes`; Nuke `host/nuke_plugin/nova_roto.py`, menu
   Import NOVA Roto Shapes...): mask sequence -> one animated Bezier shape with few points (corners >
   40 deg + where a segment misses by > 3 px, fitted handles, points slide along the outline per

@@ -272,3 +272,21 @@ One frame each, matched person's mask IoU vs the current setting (full frame, re
 The per-instance refinement is the cost. Decision: the identity re-check uses full frame + refine 0
 (8–12× faster, same person at IoU ≥ 0.988; cropping adds little and changes the mask more). Person snap and
 per-person matting keep refine 2 (their masks are the selection itself; unmeasured at refine 0).
+
+## 13. Product path v2 measured (`identity_recheck_v2_0140.log` / `_0211.log`, tracking only)
+| | det | research correct | product v1 | **product v2** |
+|---|---|---|---|---|
+| 0140 leak px f130–250 / 250–274 / 274–362 | 351 / 1127 / 858 | 160 / 68 / 133 | 334 / 805 / 622 | **23 / 0 / 6** |
+| 0140 corrections | — | 1 | 0 | 6 (f226–346, leak share 0.015–0.020; IoU 0.85–0.89) |
+| 0211 mask IoU vs cutout mean / f≥230 / f355 | 0.954 / 0.897 / 0.345 | 0.966 / 0.932 / 0.871 | 0.970 / 0.938 / 0.895 | **0.983 / 0.973 / 0.886** |
+| 0211 corrections | — | 0 | 3 | 3 (f240/264/288, IoU 0.69–0.75) |
+| tracking time 0140 / 0211 | 426 / 411 s | 2672 / 3640 s | 1285 / 2484 s | **908 / 1072 s** |
+
+Leak on 0140 is essentially gone (HERO still covered: inside 1.000, cover 0.993); 0211 improves further.
+Prediction from §11 (v2 fires on 0140 f202+) held (it fired from f226). Caveat: the leak threshold was fitted on
+these two shots; it needs a held-out shot before calling it general.
+Where the time goes now: detection ≈ 10 s × checks; the **second SAM 2 pass with the corrections** is
+3.7× slower per frame than the first (0140 9:50 vs 2:39; 0211 10:08 vs 4:13): SAM 2 attends to every
+conditioning frame. Note the leak before the first correction also dropped (f130–250: 334 → 23), because
+SAM 2 uses future conditioning frames too — re-tracking only from the first correction onward would be
+faster but would lose that.
