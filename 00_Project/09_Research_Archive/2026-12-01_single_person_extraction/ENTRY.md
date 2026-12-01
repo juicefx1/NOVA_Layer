@@ -89,6 +89,10 @@ track's IoU with its detection is < 0.85, the detection becomes a correction key
 (`propagate_with_corrections`) and the chunk is tracked once more. Detection/match time is logged.
 **Prediction:** 0211 equal to det (≥ 0.96 IoU, no memory loss); 0140 leak outside HERO in f274–362
 ≤ 50 % of det's (686 px/frame); cost ≤ 2.5× det's tracking time.
+**Result (0211, `Claude outputs/single_person_correct.log`):** correct mask IoU 0.9725 vs det 0.9598 (worst frame
+0.442 vs 0.345), 8 px edge MAE 0.0439 vs det 0.0448 (truth-mask bound 0.0415); tracking 3640 s for 361 frames
+(det tracking time to compare from `single_person.log`). Prediction "equal to det" held, slightly better.
+0140 (HERO leak) was still running when the log was last copied — score when it finishes.
 
 ## 6. Mask → editable Nuke Roto shape (owner: data Nuke can import, few points)
 Goal: deliver the separation as an animated Bezier shape an artist can edit in Nuke's Roto node, not
@@ -171,3 +175,5 @@ spline drawn through the blur). Methods click vs det (`run_single_person_fg.comm
 **Prediction:** det ≥ click on mask IoU on both (the click on the coat gets the coat); the 8 px matte
 scores worse against the hard spline than on the screen truths because the defocus blur is wide
 (edge MAE ≥ 0.06), the same for both methods once the mask covers the whole man.
+**First run (2026-12-01) stopped:** both methods tracked fg_a (click 103 s, det 295 s, no restarts), then the
+matting step failed — ComfyUI was not reachable (http://127.0.0.1:8188 timed out). Re-run with ComfyUI up.

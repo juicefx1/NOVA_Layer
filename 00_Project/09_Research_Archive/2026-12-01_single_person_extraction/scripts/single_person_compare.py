@@ -365,7 +365,7 @@ def bench_0140():
 
 
 for extra in ONLY:
-    if extra.startswith("kr_") or (extra.startswith("kg_") and extra != "kg_101_045_0140_hero"):
+    if extra.startswith(("kr_", "kbb_")) or (extra.startswith("kg_") and extra != "kg_101_045_0140_hero"):
         bench_0211(extra)
 if "kg_101_045_0140_hero" in ONLY:
     bench_0140()
