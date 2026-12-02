@@ -700,6 +700,62 @@
     "48": "same, radius 48"
    },
    "truth_type": "movie_key"
+  },
+  "kbb_107_030": {
+   "window": "kbb_107_030",
+   "shot": "BIB_107_030_0030",
+   "truth_type": "linear_key",
+   "frames": 24,
+   "fingerprint": {
+    "area": 0.45211,
+    "complexity": 4.53265,
+    "shape_chg": 0.00152,
+    "speed": 0.00042,
+    "soft_w": 9.47271,
+    "bg_busy": 37.17161,
+    "contrast": 5.73942,
+    "noise": 4.30078,
+    "disagree": 0.02394,
+    "ext48": 1.41063
+   },
+   "outcome": {
+    "edge8": 0.0729,
+    "edge48": 0.07678,
+    "soft8": 0.11539,
+    "soft48": 0.11034
+   },
+   "methods": {
+    "8": "birefnet_hr2k_comfyui radius 8 on SAM 2.1 Small track (det_masks)",
+    "48": "same, radius 48"
+   }
+  },
+  "kbb_108_025": {
+   "window": "kbb_108_025",
+   "shot": "BIB_108_025_0140",
+   "truth_type": "linear_key",
+   "frames": 24,
+   "fingerprint": {
+    "area": 0.2814,
+    "complexity": 5.33487,
+    "shape_chg": 0.01066,
+    "speed": 0.00472,
+    "soft_w": 7.04681,
+    "bg_busy": 28.15333,
+    "contrast": 4.96966,
+    "noise": 3.65776,
+    "disagree": 0.02043,
+    "ext48": 0.63263
+   },
+   "outcome": {
+    "edge8": 0.04661,
+    "edge48": 0.03961,
+    "soft8": 0.09582,
+    "soft48": 0.08374
+   },
+   "methods": {
+    "8": "birefnet_hr2k_comfyui radius 8 on SAM 2.1 Small track (det_masks)",
+    "48": "same, radius 48"
+   }
   }
  }
 }

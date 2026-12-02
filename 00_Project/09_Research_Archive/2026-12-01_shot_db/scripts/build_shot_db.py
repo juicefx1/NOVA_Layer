@@ -33,7 +33,8 @@ OUT = Path(__file__).resolve().parents[1] / "shot_db_v0.json"
 def shot_of(name):
     for key, shot in (("101_012", "LIE_101_012"), ("long_hair", "LIE_101_012"),
                       ("107_012", "LIE_107_012"), ("051_0410", "BIB_101_051_0410"),
-                      ("051_0480", "BIB_101_051_0480"), ("101_004", "LIE_101_004"),
+                      ("051_0480", "BIB_101_051_0480"),
+                      ("107_030", "BIB_107_030_0030"), ("108_025", "BIB_108_025_0140"), ("101_004", "LIE_101_004"),
                       ("101_056", "LIE_101_056"), ("102_008", "LIE_102_008"),
                       ("102_013", "LIE_102_013"), ("102_014", "LIE_102_014"),
                       ("116_028", "LIE_116_028"), ("short_hair", "short_hair")):
@@ -78,7 +79,10 @@ def ring(mask, a, b):
 
 def window(name):
     G = B / name
-    T, M8, M48, S = (idx(G / d) for d in ("keyer", "model_s8", "model_s48", "sam2s_shape_masks"))
+    # windows tracked by the single-person runner keep their person-detection track in det_*
+    dirs = (("keyer", "model_s8", "model_s48", "sam2s_shape_masks") if (G / "model_s8").is_dir()
+            else ("keyer", "det_m8", "det_m48", "det_masks"))
+    T, M8, M48, S = (idx(G / d) for d in dirs)
     V, F = idx(G / "valid"), idx(G / "frames")
     frames = sorted(set(T) & set(M8) & set(M48) & set(S) & set(F))
     feats = {k: [] for k in ("area", "complexity", "shape_chg", "speed", "soft_w", "bg_busy",
@@ -135,7 +139,7 @@ def window(name):
             "frames": len(frames),
             "fingerprint": {k: round(float(np.nanmean(v)), 5) if v else None for k, v in feats.items()},
             "outcome": {k: round(float(np.nanmean(v)), 5) for k, v in out.items()},
-            "methods": {"8": "birefnet_hr2k_comfyui radius 8 on SAM 2.1 Small track",
+            "methods": {"8": f"birefnet_hr2k_comfyui radius 8 on SAM 2.1 Small track ({dirs[3]})",
                         "48": "same, radius 48"}}
 
 

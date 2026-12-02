@@ -130,3 +130,13 @@ proposes a simple-ratio line, the one most matches agree with wins). Second run:
 cutout (k 106 = plate 265) caught on the first run — the 37 truth frames are pixel-identical to the
 hand-built `kg_101_045_0211`. The first run's stale files were moved to `_to_delete/`; the tool now
 refuses to write into a folder that already holds a truth unless `--overwrite` (which clears it).
+
+## Update 2026-12-02: two new BIB windows (27 windows, 13 shots)
+`kbb_107_030` (blue, long wavy hair, static) and `kbb_108_025` (green, short hair) added with their
+person-detection SAM 2.1 Small track (`det_masks`, `det_m8`, `det_m48`; `build_shot_db.py` now falls back
+to these when `model_s8` is absent). Outcomes: 107_030 edge 8/48 = 0.0729/0.0768, 108_025 0.0466/**0.0396**
+(48 px better: the tracked mask is 1–2 px off; on the ideal mask 8 px wins 0.0349/0.0403).
+LOSO re-run (`evaluate_shot_db.py`): always 8 px 0.0825, k-NN choice 0.0832, rule v5 0.1005, oracle 0.0809
+(headroom 2 %); 48 px better on 4 of 27 (0410, 0480b, long_hair, 108_025) and k-NN picked none of the
+new one. Error prediction: ridge ρ 0.57 (0.49 before), k-NN 0.19. Conclusion unchanged: no setting
+recommendation beats always-8 yet; more windows help the error-rank model a little.
