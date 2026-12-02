@@ -32,9 +32,9 @@ OUT = Path(__file__).resolve().parents[1] / "shot_db_v0.json"
 
 def shot_of(name):
     for key, shot in (("101_012", "LIE_101_012"), ("long_hair", "LIE_101_012"),
-                      ("107_012", "LIE_107_012"), ("051_0410", "BIB_101_051_0410"),
+                      ("107_012_0010", "LIE_107_012_0010_ai"), ("107_012", "LIE_107_012"), ("051_0410", "BIB_101_051_0410"),
                       ("051_0480", "BIB_101_051_0480"),
-                      ("107_030", "BIB_107_030_0030"), ("108_025", "BIB_108_025_0140"), ("101_004", "LIE_101_004"),
+                      ("107_030", "BIB_107_030_0030"), ("107_012_0010", "LIE_107_012_0010_ai"), ("108_025", "BIB_108_025_0140"), ("101_004", "LIE_101_004"),
                       ("101_056", "LIE_101_056"), ("102_008", "LIE_102_008"),
                       ("102_013", "LIE_102_013"), ("102_014", "LIE_102_014"),
                       ("116_028", "LIE_116_028"), ("short_hair", "short_hair")):
@@ -47,6 +47,8 @@ def truth_type(name):
     """How the truth was made: edges are drawn differently, so learning must not mix types."""
     if name.startswith("kp_"):
         return "artist_comp_matte"
+    if name.startswith("ka_"):
+        return "ai_video_key"  # keyed AI-generated green screen video: not a camera plate
     if name.startswith("kbb_") or name.startswith("kbl_"):
         return "linear_key"
     if name.startswith("kr_"):
