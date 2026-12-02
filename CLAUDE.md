@@ -331,6 +331,11 @@ Last Mac commit before the PC move: see `git log`; the PC copy came on an SSD
 5. If Hugging Face is reachable: VideoMaMa and GVM via
    `tools/research_external_benchmark.py` (`05_Documents/User/RESEARCH_MODELS_RUNBOOK.md`).
 6. Later: SAM 3.1 as an optional Windows tracker.
+7. Company shot server (TAM, `/Volumes/shot`, names-only scan, 2026-12-02): the
+   `comp/comp/mask/<character>` elements are **CG/FX element mattes, not actor roto**
+   (TAM_102_231_2100 tested and rejected). Actor roto lives in `comp/roto/images/png/<actor part>`
+   (DEX roto PNGs); plates are ARRI ALEXA 35 ACES AP0 EXR — builder
+   `2026-12-02_tam_artist_mask_truth/scripts/build_tam_benchmark.py` converts them to the 1080 LogC3 look.
 
 History of decisions and measurements: `00_Project/01_Implementation/` (newest:
 `20261126_RESEARCH_PRIOR_FUSION.md`, `20261126_GREENSCREEN_TEST_AND_HAIR_RESEARCH.md`,
