@@ -254,7 +254,16 @@ class ComfyUIClient:
             if should_cancel is not None and should_cancel():
                 self.interrupt()
                 raise ComfyUICancelled()
-            history = self._json("GET", f"/history/{parse.quote(prompt_id)}")
+            try:
+                history = self._json("GET", f"/history/{parse.quote(prompt_id)}")
+            except ComfyUIError as exc:
+                # The prompt is already queued: a busy server (a model loading, memory swapping)
+                # can miss one poll. Keep polling until the deadline instead of failing the job
+                # (2026-12-02: a SAM 3.1 detection run died on one 30 s history timeout).
+                if exc.code != "UNREACHABLE" or self._clock() > deadline:
+                    raise
+                self._sleep(POLL_INTERVAL_SECONDS)
+                continue
             entry = history.get(prompt_id) if isinstance(history, dict) else None
             if isinstance(entry, dict):
                 status = entry.get("status") or {}

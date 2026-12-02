@@ -240,6 +240,31 @@ def test_client_timeout_and_cancel_interrupt_the_server():
     assert fake.interrupted == 2
 
 
+def test_history_poll_survives_a_busy_server_until_the_deadline():
+    fake = FakeComfyUI(polls_before_done=1)
+    misses = {"left": 2}
+
+    def flaky(method, url, **kwargs):
+        if "/history/" in url and misses["left"]:
+            misses["left"] -= 1
+            raise ComfyUIError("UNREACHABLE", "timed out")
+        return fake(method, url, **kwargs)
+
+    client = ComfyUIClient("http://comfy.test:8188", transport=flaky, sleep=lambda _s: None)
+    assert client.wait_for_outputs(client.queue_prompt({}))
+    assert misses["left"] == 0
+
+    def down(method, url, **kwargs):
+        raise ComfyUIError("UNREACHABLE", "x")
+
+    ticks = iter(range(10**6))
+    client = ComfyUIClient("http://comfy.test", transport=down, timeout=3.0,
+                           sleep=lambda _s: None, clock=lambda: float(next(ticks)))
+    with pytest.raises(ComfyUIError) as exc:
+        client.wait_for_history_outputs("p1")
+    assert exc.value.code == "UNREACHABLE"
+
+
 def test_unreachable_server_is_a_clear_error():
     client = ComfyUIClient("http://127.0.0.1:9", timeout=1.0)
     with pytest.raises(ComfyUIError) as exc:

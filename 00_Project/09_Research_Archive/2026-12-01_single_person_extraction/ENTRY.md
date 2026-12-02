@@ -301,3 +301,13 @@ Cap: `max_corrections` (`NOVA_IDENTITY_RECHECK_MAX`, 0 = all, default) keeps the
 (largest leak share, then lowest IoU). Runner `METHODS=app2,app1` on 0140.
 **Prediction:** cap 2 keeps the leak f250–362 below 100 px/frame (v2 0/6, det ≥ 677) with the second pass
 ≤ 2× the first; cap 1 lets the leak return late in the shot (f322–362) above 200 px.
+
+## 15. Overnight run 2026-12-02 (`run_overnight_1202.command`)
+1. **0140 cap test (app2/app1/app0) did not run**: the first SAM 3.1 detection's history poll timed out
+   (ComfyUI busy for > 30 s, `UNREACHABLE`), which ended the whole job. Fix: `ComfyUIClient` keeps polling
+   a queued prompt through `UNREACHABLE` until its own deadline (test
+   `test_history_poll_survives_a_busy_server_until_the_deadline`). Cap test still to do.
+2. **0211 v2 with the 8 px matte** (`identity_recheck_v2_0211_matte.log`): 2 corrections this run (3 before:
+   run-to-run variation), mask IoU 0.983 (worst 0.890), **edge MAE 0.0411** vs truth-mask bound 0.0403; det
+   0.0448 (worst IoU 0.345), research correct 0.0439. Tracking 1098 s. The matte is now within 2 % of what
+   the exact cutout mask gives.

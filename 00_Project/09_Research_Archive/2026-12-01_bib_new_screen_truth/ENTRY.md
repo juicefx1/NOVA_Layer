@@ -99,3 +99,15 @@ KBB_PART=2 KBB_X0=1622 KBB_SCALE=<part1> python $S BIB_108_025_0140 06_Test/benc
 ## Related
 `2026-11-30_exr_linear_truth` §12 (BIB_101_051, v1 builder), `2026-12-01_shot_db` (where these go next),
 `2026-12-01_single_person_extraction` (test runner).
+
+## Tracked-mask 48 px (`bib_new_det48.log`, 2026-12-02)
+Same metric, person-detection track as the mask:
+
+| | det 8 px | det 48 px | (ideal mask 8 / 48) |
+|---|---|---|---|
+| kbb_107_030 long wavy hair, static | **0.0729** | 0.0768 | 0.0568 / 0.0753 |
+| kbb_108_025 short hair | 0.0466 | **0.0396 (−15 %)** | 0.0349 / 0.0403 |
+
+On 108_025 the ranking flips between ideal and tracked masks: the tracked mask is 1–2 px off, and the
+48 px band absorbs that offset. Same pattern as 2026-11-29 (mask source decides 8 vs 48). Rule v6 (always
+8 px) loses here; this is a shot-DB row for "short hair, plain screen, tracked mask 1–2 px off".
