@@ -140,3 +140,11 @@ LOSO re-run (`evaluate_shot_db.py`): always 8 px 0.0825, k-NN choice 0.0832, rul
 (headroom 2 %); 48 px better on 4 of 27 (0410, 0480b, long_hair, 108_025) and k-NN picked none of the
 new one. Error prediction: ridge ρ 0.57 (0.49 before), k-NN 0.19. Conclusion unchanged: no setting
 recommendation beats always-8 yet; more windows help the error-rank model a little.
+
+## Update 2026-12-02 (evening): two TAM windows per shot (31 windows, 15 shots)
+`kr_tam_231_1900_a/b` (real ALEXA 35 plate, actress medium close-up, long dark hair, DEX hard roto) and
+`kr_tam_231_2100_hair_a/b` (defocused foreground head, hair edge only; see `2026-12-02_tam_artist_mask_truth`).
+Outcomes edge 8/48: 1900 0.0335/0.0337, 0.0356/0.0350; 2100 hair 0.077/**0.434**, 0.120/0.423 (48 px carves
+an alpha-0 ring inside a heavily defocused dark head). LOSO: always 8 px 0.0805, k-NN 0.0815, rule v5 0.0962,
+oracle 0.0790 (headroom 1.9 %); ridge error-rank ρ 0.666 (0.57 with 27 windows). Conclusion unchanged:
+no recommendation beats always-8; the error-rank model keeps improving with windows.

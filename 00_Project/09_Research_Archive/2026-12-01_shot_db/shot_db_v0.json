@@ -756,6 +756,118 @@
     "8": "birefnet_hr2k_comfyui radius 8 on SAM 2.1 Small track (det_masks)",
     "48": "same, radius 48"
    }
+  },
+  "kr_tam_231_1900_a": {
+   "window": "kr_tam_231_1900_a",
+   "shot": "TAM_102_231_1900",
+   "truth_type": "vendor_roto",
+   "frames": 24,
+   "fingerprint": {
+    "area": 0.18034,
+    "complexity": 4.77477,
+    "shape_chg": 0.00149,
+    "speed": 0.00048,
+    "soft_w": 5.47849,
+    "bg_busy": 2.46188,
+    "contrast": 36.16925,
+    "noise": 0.40717,
+    "disagree": 0.00274,
+    "ext48": 0.04718
+   },
+   "outcome": {
+    "edge8": 0.03347,
+    "edge48": 0.03373,
+    "soft8": 0.14797,
+    "soft48": 0.14743
+   },
+   "methods": {
+    "8": "birefnet_hr2k_comfyui radius 8 on SAM 2.1 Small track (det_masks)",
+    "48": "same, radius 48"
+   }
+  },
+  "kr_tam_231_1900_b": {
+   "window": "kr_tam_231_1900_b",
+   "shot": "TAM_102_231_1900",
+   "truth_type": "vendor_roto",
+   "frames": 24,
+   "fingerprint": {
+    "area": 0.18046,
+    "complexity": 4.8022,
+    "shape_chg": 0.00179,
+    "speed": 0.0013,
+    "soft_w": 5.55704,
+    "bg_busy": 2.45106,
+    "contrast": 36.08472,
+    "noise": 0.40929,
+    "disagree": 0.00283,
+    "ext48": 0.07315
+   },
+   "outcome": {
+    "edge8": 0.03559,
+    "edge48": 0.03503,
+    "soft8": 0.15529,
+    "soft48": 0.15339
+   },
+   "methods": {
+    "8": "birefnet_hr2k_comfyui radius 8 on SAM 2.1 Small track (det_masks)",
+    "48": "same, radius 48"
+   }
+  },
+  "kr_tam_231_2100_hair_a": {
+   "window": "kr_tam_231_2100_hair_a",
+   "shot": "TAM_102_231_2100",
+   "truth_type": "vendor_roto",
+   "frames": 24,
+   "fingerprint": {
+    "area": 0.12722,
+    "complexity": 4.71746,
+    "shape_chg": 0.01215,
+    "speed": 0.00532,
+    "soft_w": 6.82514,
+    "bg_busy": 8.94999,
+    "contrast": 30.34615,
+    "noise": 0.77349,
+    "disagree": 0.49971,
+    "ext48": 5.61924
+   },
+   "outcome": {
+    "edge8": 0.07744,
+    "edge48": 0.4337,
+    "soft8": 0.12541,
+    "soft48": 0.38737
+   },
+   "methods": {
+    "8": "birefnet_hr2k_comfyui radius 8 on SAM 2.1 Small track (det_masks)",
+    "48": "same, radius 48"
+   }
+  },
+  "kr_tam_231_2100_hair_b": {
+   "window": "kr_tam_231_2100_hair_b",
+   "shot": "TAM_102_231_2100",
+   "truth_type": "vendor_roto",
+   "frames": 24,
+   "fingerprint": {
+    "area": 0.14625,
+    "complexity": 4.53749,
+    "shape_chg": 0.00866,
+    "speed": 0.00325,
+    "soft_w": 1.55134,
+    "bg_busy": 7.61944,
+    "contrast": 26.19674,
+    "noise": 0.66343,
+    "disagree": 0.40674,
+    "ext48": 1.61354
+   },
+   "outcome": {
+    "edge8": 0.12017,
+    "edge48": 0.42343,
+    "soft8": 0.18355,
+    "soft48": 0.35514
+   },
+   "methods": {
+    "8": "birefnet_hr2k_comfyui radius 8 on SAM 2.1 Small track (det_masks)",
+    "48": "same, radius 48"
+   }
   }
  }
 }
