@@ -170,6 +170,8 @@ def test_every_from_environment(monkeypatch):
         recheck_max,
     )
     monkeypatch.delenv(ENV_IDENTITY_RECHECK_MAX, raising=False)
+    assert recheck_max() == 2
+    monkeypatch.setenv(ENV_IDENTITY_RECHECK_MAX, "0")
     assert recheck_max() == 0
     monkeypatch.setenv(ENV_IDENTITY_RECHECK_MAX, "3")
     assert recheck_max() == 3

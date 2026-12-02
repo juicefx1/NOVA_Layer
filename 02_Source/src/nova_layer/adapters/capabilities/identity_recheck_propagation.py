@@ -43,7 +43,11 @@ from nova_layer.ports.capabilities import (
 IDENTITY_RECHECK_VERSION = "identity_recheck_v2"  # v2: leak-blob trigger added to the IoU trigger
 ENV_IDENTITY_RECHECK = "NOVA_IDENTITY_RECHECK"  # off (default) | on
 ENV_IDENTITY_RECHECK_EVERY = "NOVA_IDENTITY_RECHECK_EVERY"  # frames between checks, default 24
-ENV_IDENTITY_RECHECK_MAX = "NOVA_IDENTITY_RECHECK_MAX"  # most corrections kept, 0 = all (default)
+ENV_IDENTITY_RECHECK_MAX = "NOVA_IDENTITY_RECHECK_MAX"  # most corrections kept, 0 = all
+# GIFT 0140 (6 corrections found): all -> leak 23/0/6 px, 908 s; 2 kept -> 24/2/27 px, 589 s;
+# 1 kept -> 25/3/162 px, 482 s (det alone 351/1127/858 px, 426 s). 2 keeps the gain at 0.65x
+# the time.
+DEFAULT_MAX_CORRECTIONS = 2
 DEFAULT_EVERY = 24
 REDO = 0.85
 MIN_MATCH = 0.5
@@ -69,7 +73,7 @@ def recheck_every() -> int:
 
 
 def recheck_max() -> int:
-    raw = os.environ.get(ENV_IDENTITY_RECHECK_MAX, "0")
+    raw = os.environ.get(ENV_IDENTITY_RECHECK_MAX, str(DEFAULT_MAX_CORRECTIONS))
     if not raw.isdigit():
         raise RuntimeError(f"{ENV_IDENTITY_RECHECK_MAX} must be 0 or a whole number (got {raw!r}).")
     return int(raw)

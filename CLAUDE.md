@@ -274,8 +274,9 @@ QT_QPA_PLATFORM=offscreen python -m pytest -m "not real_model and not real_host"
   >= 1.2 % of the track (a neighbour leak barely moves IoU); detection without per-instance refinement
   (refine_iterations 0: ~10 s instead of 80–126 s per crowd frame, same person IoU 0.99). Product v2 on
   GIFT 0140: leak px 351/1127/858 (det) -> 23/0/6; 0211 mask IoU vs cutout 0.954 -> 0.983. Cost: tracking
-  2.1–2.6x det (the second SAM 2 pass with corrections is 3.7x slower per frame). Threshold fitted on
-  these two shots → still opt-in until a held-out shot confirms it.
+  2.1–2.6x det with all corrections; `NOVA_IDENTITY_RECHECK_MAX` (default 2) keeps the 2 most severe
+  corrections: 0140 leak 24/2/27 px in 589 s (1.4x det). Thresholds fitted on these two shots → still
+  opt-in until a held-out shot confirms them.
 - Roto export (`roto_shapes.py`, `nova-roto-shapes`; Nuke `host/nuke_plugin/nova_roto.py`, menu
   Import NOVA Roto Shapes...): mask sequence -> one animated Bezier shape with few points (corners >
   40 deg + where a segment misses by > 3 px, fitted handles, points slide along the outline per

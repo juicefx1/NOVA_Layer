@@ -311,3 +311,18 @@ Cap: `max_corrections` (`NOVA_IDENTITY_RECHECK_MAX`, 0 = all, default) keeps the
    run-to-run variation), mask IoU 0.983 (worst 0.890), **edge MAE 0.0411** vs truth-mask bound 0.0403; det
    0.0448 (worst IoU 0.345), research correct 0.0439. Tracking 1098 s. The matte is now within 2 % of what
    the exact cutout mask gives.
+
+## 16. Correction cap measured (`identity_recheck_cap_0140.log`, 2026-12-02 rerun after ComfyUI restart)
+| 0140 | leak px f130–250 / 250–274 / 274–362 | HERO cover | tracking | 2nd SAM 2 pass |
+|---|---|---|---|---|
+| det | 351 / 1127 / 858 | 0.998 | 426 s | — |
+| v2, all 6 corrections | 23 / 0 / 6 | 0.993 | 908 s | 9:50 |
+| **v2, cap 2** (kept f250, f346) | **24 / 2 / 27** | 0.995 | **589 s** | 5:22 |
+| v2, cap 1 (kept f250) | 25 / 3 / 162 | 0.997 | 482 s | 3:30 |
+
+Predictions: cap 2 leak < 100 px and 2nd pass ≤ 2× the first (2:42) — held (27 px; 1.99×). Cap 1 lets the leak
+come back late — held in direction (162 px on f274–362), but below the 200 px I predicted.
+Decision: `DEFAULT_MAX_CORRECTIONS = 2` (`NOVA_IDENTITY_RECHECK_MAX`, 0 = all): same leak removal at 0.65×
+the time, 1.4× det. The feature stays opt-in (thresholds fitted on two shots).
+The first attempt of this run (morning) crawled at 60–150 s/frame and the ComfyUI server stopped answering;
+after quitting the test and restarting ComfyUI, the same run took the normal 0.7 s/frame.
