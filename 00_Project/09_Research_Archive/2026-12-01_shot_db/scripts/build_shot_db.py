@@ -13,10 +13,12 @@ Fingerprint (no truth used; per frame, then the window mean):
   noise       std of the high-pass (3x3) picture in the background ring
   disagree    mean |matte48 - matte8| within 48 px of the mask edge
   ext48       matte48 alpha mass beyond mask + 8 px, per perimeter px
+  blur_soft   plate edge width (luma contrast / gradient at the mask boundary, px) / soft_w: > 5 means the
+              8 px matte came out hard on a blurred edge (added 2026-12-04, tam entry section 6)
 Outcomes (truth; rows 45:1030, valid): edge MAE (+/-24 px of truth > 0.5) and soft MAE (truth
 0.02..0.98, dilated 4 px) for the 8 and 48 px mattes.
 Writes shot_db_v0.json next to this folder (one record per window; incremental).
-Usage: build_shot_db.py [WINDOW ...]"""
+Usage: build_shot_db.py [--rebuild] [WINDOW ...]   (--rebuild recomputes windows already in the DB)"""
 import json
 import sys
 from pathlib import Path
@@ -88,7 +90,7 @@ def window(name):
     V, F = idx(G / "valid"), idx(G / "frames")
     frames = sorted(set(T) & set(M8) & set(M48) & set(S) & set(F))
     feats = {k: [] for k in ("area", "complexity", "shape_chg", "speed", "soft_w", "bg_busy",
-                             "contrast", "noise", "disagree", "ext48")}
+                             "contrast", "noise", "disagree", "ext48", "blur_soft")}
     out = {k: [] for k in ("edge8", "edge48", "soft8", "soft48")}
     prev = None
     for n in frames:
@@ -126,6 +128,17 @@ def window(name):
         near = ring(mask, 0, 48) | (mask & ~(cv2.erode(mask.astype(np.uint8), np.ones((97, 97), np.uint8)) > 0))
         feats["disagree"].append(float(np.abs(m48 - m8)[near].mean()))
         feats["ext48"].append(float(m48[ring(mask, 8, 200)].sum() / max(perim, 1)))
+        # blur width along the boundary: local |inner ring mean - outer ring mean| over |grad| (luma 0-1)
+        mu = mask.astype(np.uint8)
+        edge = (cv2.dilate(mu, np.ones((3, 3), np.uint8)) > 0) & ~(cv2.erode(mu, np.ones((3, 3), np.uint8)) > 0)
+        lum1 = lum / 255.0
+        g1 = np.hypot(cv2.Sobel(lum1, cv2.CV_32F, 1, 0), cv2.Sobel(lum1, cv2.CV_32F, 0, 1)) / 8.0
+        inner_r = (cv2.erode(mu, np.ones((5, 5), np.uint8)) > 0) & ~(cv2.erode(mu, np.ones((21, 21), np.uint8)) > 0)
+        outer_r = ring(mask, 2, 10)
+        rm = lambda sel: cv2.blur((lum1 * sel).astype(np.float32), (41, 41)) / np.maximum(cv2.blur(sel.astype(np.float32), (41, 41)), 1e-3)  # noqa: E731
+        width = np.abs(rm(inner_r) - rm(outer_r))[edge] / np.maximum(g1[edge], 1e-4)
+        soft_px = ((m8 > 0.05) & (m8 < 0.95)).sum() / max(float(edge.sum()), 1)
+        feats["blur_soft"].append(float(np.median(width)) / max(soft_px, 0.1) if edge.any() else np.nan)
         v = gray(V[n]) > 0.5 if n in V else np.ones_like(mask)
         v[:45] = False
         v[1030:] = False
@@ -147,11 +160,13 @@ def window(name):
 
 if __name__ == "__main__":
     db = json.loads(OUT.read_text()) if OUT.exists() else {"version": "shot_db_v0", "records": {}}
-    names = sys.argv[1:] or sorted(
+    rebuild = "--rebuild" in sys.argv
+    args = [a for a in sys.argv[1:] if a != "--rebuild"]
+    names = args or sorted(
         p.name for p in B.iterdir()
         if all((p / d).is_dir() for d in ("keyer", "model_s8", "model_s48", "sam2s_shape_masks", "frames")))
     for name in names:
-        if name in db["records"]:
+        if name in db["records"] and not rebuild:
             continue
         db["records"][name] = window(name)
         OUT.write_text(json.dumps(db, indent=1))

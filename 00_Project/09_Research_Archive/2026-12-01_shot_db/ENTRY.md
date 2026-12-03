@@ -153,3 +153,9 @@ no recommendation beats always-8; the error-rank model keeps improving with wind
 Added `kr_tam_224_0900` (motion-blur torso roto; edge 8/48 0.214/0.196, truth ceiling 0.096, low-trust truth) and the
 two keyed AI green-screen windows `ka_107_012_0010_a/b` (ai_video_key; det 8 px 0.016/0.019, 48 px 0.059/0.056).
 LOSO: always 8 px 0.0807, k-NN 0.0825, rule v5 0.0945, oracle 0.0789; ridge error-rank ρ 0.693. Unchanged conclusion.
+
+## Update 2026-12-04: fingerprint `blur_soft` (plate edge blur width / matte soft width)
+Added to `build_shot_db.py` (`--rebuild` recomputes); 0.8–3.7 on 32 windows, 17.8 on kr_tam_231_2100_hair_b and
+9.4 on kr_101_004_sc_b — the two windows where the 8 px matte came out hard on a blurred edge, and the only two
+where an alpha-side soft extension helps (−45 % / −27 %, see the TAM entry §6–7). LOSO ridge error-rank ρ
+0.693 → **0.736** (MAE 0.0221 → 0.0207); setting choice unchanged (always-8 0.0807).

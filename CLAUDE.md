@@ -296,6 +296,10 @@ QT_QPA_PLATFORM=offscreen python -m pytest -m "not real_model and not real_host"
   px 2.5–5×, edge MAE worse on 3 of 4 windows and 2.3× worse on a sharp control. BiRefNet trusts the
   mask interior, so never shift the track; a wider band (48 px) also collapses on a heavily
   defocused dark head (0.43 vs 0.077). Soft halos need better alpha estimation, not mask/band tricks.
+  What does work (2 of 34 windows, cross-validated): when the truth-free fingerprint `blur_soft`
+  (plate edge blur width / matte soft width, in the shot DB) is > 5, the matte came out hard on a
+  blurred edge and an alpha-side soft extension a' = max(a, clip(2·blur(a, 10))) recovers 27–45 %.
+  Candidate option, not shipped (wait for ~5 cases).
 - Open items: HR-2K at native 2048 on the 3090 (export there:
   `prepare_birefnet_onnx.py --size 2048`); Mac CoreML timing for HR; SAM 3.1 as an optional Windows tracker.
 

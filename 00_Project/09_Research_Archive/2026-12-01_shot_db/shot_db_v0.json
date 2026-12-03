@@ -4,6 +4,7 @@
   "kb_101_012_w000": {
    "window": "kb_101_012_w000",
    "shot": "LIE_101_012",
+   "truth_type": "movie_key",
    "frames": 11,
    "fingerprint": {
     "area": 0.30879,
@@ -15,7 +16,8 @@
     "contrast": 20.9185,
     "noise": 3.48858,
     "disagree": 0.05094,
-    "ext48": 2.30681
+    "ext48": 2.30681,
+    "blur_soft": 1.43857
    },
    "outcome": {
     "edge8": 0.09882,
@@ -24,14 +26,14 @@
     "soft48": 0.13852
    },
    "methods": {
-    "8": "birefnet_hr2k_comfyui radius 8 on SAM 2.1 Small track",
+    "8": "birefnet_hr2k_comfyui radius 8 on SAM 2.1 Small track (sam2s_shape_masks)",
     "48": "same, radius 48"
-   },
-   "truth_type": "movie_key"
+   }
   },
   "kb_101_012_w042": {
    "window": "kb_101_012_w042",
    "shot": "LIE_101_012",
+   "truth_type": "movie_key",
    "frames": 11,
    "fingerprint": {
     "area": 0.32351,
@@ -43,7 +45,8 @@
     "contrast": 22.21157,
     "noise": 3.65964,
     "disagree": 0.02882,
-    "ext48": 2.18185
+    "ext48": 2.18185,
+    "blur_soft": 1.13729
    },
    "outcome": {
     "edge8": 0.11827,
@@ -52,14 +55,14 @@
     "soft48": 0.15113
    },
    "methods": {
-    "8": "birefnet_hr2k_comfyui radius 8 on SAM 2.1 Small track",
+    "8": "birefnet_hr2k_comfyui radius 8 on SAM 2.1 Small track (sam2s_shape_masks)",
     "48": "same, radius 48"
-   },
-   "truth_type": "movie_key"
+   }
   },
   "kb_101_012_w078": {
    "window": "kb_101_012_w078",
    "shot": "LIE_101_012",
+   "truth_type": "movie_key",
    "frames": 11,
    "fingerprint": {
     "area": 0.32729,
@@ -71,7 +74,8 @@
     "contrast": 22.80721,
     "noise": 3.48049,
     "disagree": 0.04649,
-    "ext48": 3.2365
+    "ext48": 3.2365,
+    "blur_soft": 1.16266
    },
    "outcome": {
     "edge8": 0.10596,
@@ -80,14 +84,14 @@
     "soft48": 0.13135
    },
    "methods": {
-    "8": "birefnet_hr2k_comfyui radius 8 on SAM 2.1 Small track",
+    "8": "birefnet_hr2k_comfyui radius 8 on SAM 2.1 Small track (sam2s_shape_masks)",
     "48": "same, radius 48"
-   },
-   "truth_type": "movie_key"
+   }
   },
   "kb_101_012_w096": {
    "window": "kb_101_012_w096",
    "shot": "LIE_101_012",
+   "truth_type": "movie_key",
    "frames": 11,
    "fingerprint": {
     "area": 0.30887,
@@ -99,7 +103,8 @@
     "contrast": 24.76592,
     "noise": 3.39123,
     "disagree": 0.04068,
-    "ext48": 2.49456
+    "ext48": 2.49456,
+    "blur_soft": 1.07886
    },
    "outcome": {
     "edge8": 0.0966,
@@ -108,14 +113,14 @@
     "soft48": 0.10863
    },
    "methods": {
-    "8": "birefnet_hr2k_comfyui radius 8 on SAM 2.1 Small track",
+    "8": "birefnet_hr2k_comfyui radius 8 on SAM 2.1 Small track (sam2s_shape_masks)",
     "48": "same, radius 48"
-   },
-   "truth_type": "movie_key"
+   }
   },
   "kb_101_012_w162": {
    "window": "kb_101_012_w162",
    "shot": "LIE_101_012",
+   "truth_type": "movie_key",
    "frames": 11,
    "fingerprint": {
     "area": 0.32745,
@@ -127,7 +132,8 @@
     "contrast": 22.94677,
     "noise": 3.25586,
     "disagree": 0.07378,
-    "ext48": 2.94548
+    "ext48": 2.94548,
+    "blur_soft": 1.28861
    },
    "outcome": {
     "edge8": 0.10439,
@@ -136,14 +142,14 @@
     "soft48": 0.14543
    },
    "methods": {
-    "8": "birefnet_hr2k_comfyui radius 8 on SAM 2.1 Small track",
+    "8": "birefnet_hr2k_comfyui radius 8 on SAM 2.1 Small track (sam2s_shape_masks)",
     "48": "same, radius 48"
-   },
-   "truth_type": "movie_key"
+   }
   },
   "kb_101_012_w216": {
    "window": "kb_101_012_w216",
    "shot": "LIE_101_012",
+   "truth_type": "movie_key",
    "frames": 11,
    "fingerprint": {
     "area": 0.28229,
@@ -155,7 +161,8 @@
     "contrast": 13.21037,
     "noise": 3.28362,
     "disagree": 0.10832,
-    "ext48": 11.77624
+    "ext48": 11.77624,
+    "blur_soft": 1.08351
    },
    "outcome": {
     "edge8": 0.11068,
@@ -164,14 +171,14 @@
     "soft48": 0.17812
    },
    "methods": {
-    "8": "birefnet_hr2k_comfyui radius 8 on SAM 2.1 Small track",
+    "8": "birefnet_hr2k_comfyui radius 8 on SAM 2.1 Small track (sam2s_shape_masks)",
     "48": "same, radius 48"
-   },
-   "truth_type": "movie_key"
+   }
   },
   "kb_101_012_w240": {
    "window": "kb_101_012_w240",
    "shot": "LIE_101_012",
+   "truth_type": "movie_key",
    "frames": 11,
    "fingerprint": {
     "area": 0.31426,
@@ -183,7 +190,8 @@
     "contrast": 20.97897,
     "noise": 3.24475,
     "disagree": 0.06439,
-    "ext48": 4.24937
+    "ext48": 4.24937,
+    "blur_soft": 1.1475
    },
    "outcome": {
     "edge8": 0.08838,
@@ -192,14 +200,14 @@
     "soft48": 0.12926
    },
    "methods": {
-    "8": "birefnet_hr2k_comfyui radius 8 on SAM 2.1 Small track",
+    "8": "birefnet_hr2k_comfyui radius 8 on SAM 2.1 Small track (sam2s_shape_masks)",
     "48": "same, radius 48"
-   },
-   "truth_type": "movie_key"
+   }
   },
   "kb_101_012_windhair": {
    "window": "kb_101_012_windhair",
    "shot": "LIE_101_012",
+   "truth_type": "movie_key",
    "frames": 11,
    "fingerprint": {
     "area": 0.31785,
@@ -211,7 +219,8 @@
     "contrast": 22.62037,
     "noise": 3.48805,
     "disagree": 0.04918,
-    "ext48": 3.79565
+    "ext48": 3.79565,
+    "blur_soft": 1.23883
    },
    "outcome": {
     "edge8": 0.11277,
@@ -220,14 +229,14 @@
     "soft48": 0.12556
    },
    "methods": {
-    "8": "birefnet_hr2k_comfyui radius 8 on SAM 2.1 Small track",
+    "8": "birefnet_hr2k_comfyui radius 8 on SAM 2.1 Small track (sam2s_shape_masks)",
     "48": "same, radius 48"
-   },
-   "truth_type": "movie_key"
+   }
   },
   "kb_101_056_flyaway": {
    "window": "kb_101_056_flyaway",
    "shot": "LIE_101_056",
+   "truth_type": "movie_key",
    "frames": 11,
    "fingerprint": {
     "area": 0.28325,
@@ -239,7 +248,8 @@
     "contrast": 24.24766,
     "noise": 2.17752,
     "disagree": 0.01112,
-    "ext48": 0.36936
+    "ext48": 0.36936,
+    "blur_soft": 1.22099
    },
    "outcome": {
     "edge8": 0.05764,
@@ -248,14 +258,14 @@
     "soft48": 0.06219
    },
    "methods": {
-    "8": "birefnet_hr2k_comfyui radius 8 on SAM 2.1 Small track",
+    "8": "birefnet_hr2k_comfyui radius 8 on SAM 2.1 Small track (sam2s_shape_masks)",
     "48": "same, radius 48"
-   },
-   "truth_type": "movie_key"
+   }
   },
   "kb_102_008_messy": {
    "window": "kb_102_008_messy",
    "shot": "LIE_102_008",
+   "truth_type": "movie_key",
    "frames": 11,
    "fingerprint": {
     "area": 0.33824,
@@ -267,7 +277,8 @@
     "contrast": 3.17316,
     "noise": 4.18497,
     "disagree": 0.11432,
-    "ext48": 12.71292
+    "ext48": 12.71292,
+    "blur_soft": 1.65549
    },
    "outcome": {
     "edge8": 0.07986,
@@ -276,14 +287,14 @@
     "soft48": 0.14465
    },
    "methods": {
-    "8": "birefnet_hr2k_comfyui radius 8 on SAM 2.1 Small track",
+    "8": "birefnet_hr2k_comfyui radius 8 on SAM 2.1 Small track (sam2s_shape_masks)",
     "48": "same, radius 48"
-   },
-   "truth_type": "movie_key"
+   }
   },
   "kb_102_013_man": {
    "window": "kb_102_013_man",
    "shot": "LIE_102_013",
+   "truth_type": "movie_key",
    "frames": 11,
    "fingerprint": {
     "area": 0.21336,
@@ -295,7 +306,8 @@
     "contrast": 21.17554,
     "noise": 4.15512,
     "disagree": 0.05762,
-    "ext48": 8.36382
+    "ext48": 8.36382,
+    "blur_soft": 1.88862
    },
    "outcome": {
     "edge8": 0.06044,
@@ -304,14 +316,14 @@
     "soft48": 0.14732
    },
    "methods": {
-    "8": "birefnet_hr2k_comfyui radius 8 on SAM 2.1 Small track",
+    "8": "birefnet_hr2k_comfyui radius 8 on SAM 2.1 Small track (sam2s_shape_masks)",
     "48": "same, radius 48"
-   },
-   "truth_type": "movie_key"
+   }
   },
   "kb_102_014_green": {
    "window": "kb_102_014_green",
    "shot": "LIE_102_014",
+   "truth_type": "movie_key",
    "frames": 11,
    "fingerprint": {
     "area": 0.29952,
@@ -323,7 +335,8 @@
     "contrast": 21.64691,
     "noise": 3.62228,
     "disagree": 0.19249,
-    "ext48": 3.73968
+    "ext48": 3.73968,
+    "blur_soft": 2.88382
    },
    "outcome": {
     "edge8": 0.06126,
@@ -332,14 +345,14 @@
     "soft48": 0.14324
    },
    "methods": {
-    "8": "birefnet_hr2k_comfyui radius 8 on SAM 2.1 Small track",
+    "8": "birefnet_hr2k_comfyui radius 8 on SAM 2.1 Small track (sam2s_shape_masks)",
     "48": "same, radius 48"
-   },
-   "truth_type": "movie_key"
+   }
   },
   "kb_107_012_field": {
    "window": "kb_107_012_field",
    "shot": "LIE_107_012",
+   "truth_type": "movie_key",
    "frames": 11,
    "fingerprint": {
     "area": 0.08455,
@@ -351,7 +364,8 @@
     "contrast": 8.65075,
     "noise": 1.09518,
     "disagree": 0.1194,
-    "ext48": 8.42871
+    "ext48": 8.42871,
+    "blur_soft": 2.07494
    },
    "outcome": {
     "edge8": 0.10184,
@@ -360,14 +374,14 @@
     "soft48": 0.19317
    },
    "methods": {
-    "8": "birefnet_hr2k_comfyui radius 8 on SAM 2.1 Small track",
+    "8": "birefnet_hr2k_comfyui radius 8 on SAM 2.1 Small track (sam2s_shape_masks)",
     "48": "same, radius 48"
-   },
-   "truth_type": "movie_key"
+   }
   },
   "kb_116_028_longback": {
    "window": "kb_116_028_longback",
    "shot": "LIE_116_028",
+   "truth_type": "movie_key",
    "frames": 11,
    "fingerprint": {
     "area": 0.32827,
@@ -379,7 +393,8 @@
     "contrast": 8.31324,
     "noise": 3.95504,
     "disagree": 0.23955,
-    "ext48": 9.78808
+    "ext48": 9.78808,
+    "blur_soft": 1.90472
    },
    "outcome": {
     "edge8": 0.08871,
@@ -388,14 +403,14 @@
     "soft48": 0.25274
    },
    "methods": {
-    "8": "birefnet_hr2k_comfyui radius 8 on SAM 2.1 Small track",
+    "8": "birefnet_hr2k_comfyui radius 8 on SAM 2.1 Small track (sam2s_shape_masks)",
     "48": "same, radius 48"
-   },
-   "truth_type": "movie_key"
+   }
   },
   "kbb_051_0410": {
    "window": "kbb_051_0410",
    "shot": "BIB_101_051_0410",
+   "truth_type": "linear_key",
    "frames": 11,
    "fingerprint": {
     "area": 0.33229,
@@ -407,7 +422,8 @@
     "contrast": 11.446,
     "noise": 4.73876,
     "disagree": 0.05491,
-    "ext48": 0.40291
+    "ext48": 0.40291,
+    "blur_soft": 0.90588
    },
    "outcome": {
     "edge8": 0.07732,
@@ -416,14 +432,14 @@
     "soft48": 0.12587
    },
    "methods": {
-    "8": "birefnet_hr2k_comfyui radius 8 on SAM 2.1 Small track",
+    "8": "birefnet_hr2k_comfyui radius 8 on SAM 2.1 Small track (sam2s_shape_masks)",
     "48": "same, radius 48"
-   },
-   "truth_type": "linear_key"
+   }
   },
   "kbb_051_0410b": {
    "window": "kbb_051_0410b",
    "shot": "BIB_101_051_0410",
+   "truth_type": "linear_key",
    "frames": 11,
    "fingerprint": {
     "area": 0.3276,
@@ -435,7 +451,8 @@
     "contrast": 6.86815,
     "noise": 4.28175,
     "disagree": 0.07839,
-    "ext48": 1.1485
+    "ext48": 1.1485,
+    "blur_soft": 0.79827
    },
    "outcome": {
     "edge8": 0.08195,
@@ -444,14 +461,14 @@
     "soft48": 0.14664
    },
    "methods": {
-    "8": "birefnet_hr2k_comfyui radius 8 on SAM 2.1 Small track",
+    "8": "birefnet_hr2k_comfyui radius 8 on SAM 2.1 Small track (sam2s_shape_masks)",
     "48": "same, radius 48"
-   },
-   "truth_type": "linear_key"
+   }
   },
   "kbb_051_0480": {
    "window": "kbb_051_0480",
    "shot": "BIB_101_051_0480",
+   "truth_type": "linear_key",
    "frames": 11,
    "fingerprint": {
     "area": 0.26421,
@@ -463,7 +480,8 @@
     "contrast": 3.90784,
     "noise": 5.28403,
     "disagree": 0.02025,
-    "ext48": 0.57646
+    "ext48": 0.57646,
+    "blur_soft": 0.9625
    },
    "outcome": {
     "edge8": 0.05355,
@@ -472,14 +490,14 @@
     "soft48": 0.09606
    },
    "methods": {
-    "8": "birefnet_hr2k_comfyui radius 8 on SAM 2.1 Small track",
+    "8": "birefnet_hr2k_comfyui radius 8 on SAM 2.1 Small track (sam2s_shape_masks)",
     "48": "same, radius 48"
-   },
-   "truth_type": "linear_key"
+   }
   },
   "kbb_051_0480b": {
    "window": "kbb_051_0480b",
    "shot": "BIB_101_051_0480",
+   "truth_type": "linear_key",
    "frames": 11,
    "fingerprint": {
     "area": 0.27022,
@@ -491,7 +509,8 @@
     "contrast": 8.85673,
     "noise": 2.38684,
     "disagree": 0.02884,
-    "ext48": 0.37411
+    "ext48": 0.37411,
+    "blur_soft": 1.42139
    },
    "outcome": {
     "edge8": 0.07497,
@@ -500,14 +519,14 @@
     "soft48": 0.14331
    },
    "methods": {
-    "8": "birefnet_hr2k_comfyui radius 8 on SAM 2.1 Small track",
+    "8": "birefnet_hr2k_comfyui radius 8 on SAM 2.1 Small track (sam2s_shape_masks)",
     "48": "same, radius 48"
-   },
-   "truth_type": "linear_key"
+   }
   },
   "kp_107_012_a": {
    "window": "kp_107_012_a",
    "shot": "LIE_107_012",
+   "truth_type": "artist_comp_matte",
    "frames": 11,
    "fingerprint": {
     "area": 0.13796,
@@ -515,11 +534,12 @@
     "shape_chg": 0.01193,
     "speed": 0.0015,
     "soft_w": 4.11582,
-    "bg_busy": 28.81627,
+    "bg_busy": 28.81628,
     "contrast": 5.37793,
     "noise": 3.44206,
     "disagree": 0.00234,
-    "ext48": 0.00888
+    "ext48": 0.00888,
+    "blur_soft": 2.09479
    },
    "outcome": {
     "edge8": 0.02782,
@@ -528,14 +548,14 @@
     "soft48": 0.09995
    },
    "methods": {
-    "8": "birefnet_hr2k_comfyui radius 8 on SAM 2.1 Small track",
+    "8": "birefnet_hr2k_comfyui radius 8 on SAM 2.1 Small track (sam2s_shape_masks)",
     "48": "same, radius 48"
-   },
-   "truth_type": "artist_comp_matte"
+   }
   },
   "kp_107_012_b": {
    "window": "kp_107_012_b",
    "shot": "LIE_107_012",
+   "truth_type": "artist_comp_matte",
    "frames": 11,
    "fingerprint": {
     "area": 0.13255,
@@ -543,11 +563,12 @@
     "shape_chg": 0.00779,
     "speed": 0.00093,
     "soft_w": 3.91129,
-    "bg_busy": 30.92322,
+    "bg_busy": 30.92321,
     "contrast": 6.38593,
     "noise": 3.66175,
     "disagree": 0.00334,
-    "ext48": 0.03211
+    "ext48": 0.03211,
+    "blur_soft": 2.12156
    },
    "outcome": {
     "edge8": 0.02866,
@@ -556,14 +577,14 @@
     "soft48": 0.10588
    },
    "methods": {
-    "8": "birefnet_hr2k_comfyui radius 8 on SAM 2.1 Small track",
+    "8": "birefnet_hr2k_comfyui radius 8 on SAM 2.1 Small track (sam2s_shape_masks)",
     "48": "same, radius 48"
-   },
-   "truth_type": "artist_comp_matte"
+   }
   },
   "kp_107_012_c": {
    "window": "kp_107_012_c",
    "shot": "LIE_107_012",
+   "truth_type": "artist_comp_matte",
    "frames": 11,
    "fingerprint": {
     "area": 0.12662,
@@ -575,7 +596,8 @@
     "contrast": 5.9223,
     "noise": 3.74206,
     "disagree": 0.00224,
-    "ext48": 5e-05
+    "ext48": 5e-05,
+    "blur_soft": 2.38982
    },
    "outcome": {
     "edge8": 0.02889,
@@ -584,14 +606,14 @@
     "soft48": 0.10601
    },
    "methods": {
-    "8": "birefnet_hr2k_comfyui radius 8 on SAM 2.1 Small track",
+    "8": "birefnet_hr2k_comfyui radius 8 on SAM 2.1 Small track (sam2s_shape_masks)",
     "48": "same, radius 48"
-   },
-   "truth_type": "artist_comp_matte"
+   }
   },
   "kr_101_004_sc_a": {
    "window": "kr_101_004_sc_a",
    "shot": "LIE_101_004",
+   "truth_type": "vendor_roto",
    "frames": 11,
    "fingerprint": {
     "area": 0.27275,
@@ -603,7 +625,8 @@
     "contrast": 12.99178,
     "noise": 1.2854,
     "disagree": 0.12663,
-    "ext48": 1.66928
+    "ext48": 1.66928,
+    "blur_soft": 1.72123
    },
    "outcome": {
     "edge8": 0.08926,
@@ -612,14 +635,14 @@
     "soft48": 0.29343
    },
    "methods": {
-    "8": "birefnet_hr2k_comfyui radius 8 on SAM 2.1 Small track",
+    "8": "birefnet_hr2k_comfyui radius 8 on SAM 2.1 Small track (sam2s_shape_masks)",
     "48": "same, radius 48"
-   },
-   "truth_type": "vendor_roto"
+   }
   },
   "kr_101_004_sc_b": {
    "window": "kr_101_004_sc_b",
    "shot": "LIE_101_004",
+   "truth_type": "vendor_roto",
    "frames": 11,
    "fingerprint": {
     "area": 0.26472,
@@ -631,7 +654,8 @@
     "contrast": 10.91266,
     "noise": 1.21468,
     "disagree": 0.38433,
-    "ext48": 7e-05
+    "ext48": 7e-05,
+    "blur_soft": 9.40493
    },
    "outcome": {
     "edge8": 0.20726,
@@ -640,14 +664,14 @@
     "soft48": 0.51187
    },
    "methods": {
-    "8": "birefnet_hr2k_comfyui radius 8 on SAM 2.1 Small track",
+    "8": "birefnet_hr2k_comfyui radius 8 on SAM 2.1 Small track (sam2s_shape_masks)",
     "48": "same, radius 48"
-   },
-   "truth_type": "vendor_roto"
+   }
   },
   "long_hair": {
    "window": "long_hair",
    "shot": "LIE_101_012",
+   "truth_type": "movie_key",
    "frames": 11,
    "fingerprint": {
     "area": 0.33948,
@@ -659,7 +683,8 @@
     "contrast": 8.81637,
     "noise": 2.36511,
     "disagree": 0.09339,
-    "ext48": 7.9701
+    "ext48": 7.9701,
+    "blur_soft": 0.78342
    },
    "outcome": {
     "edge8": 0.11456,
@@ -668,14 +693,14 @@
     "soft48": 0.09646
    },
    "methods": {
-    "8": "birefnet_hr2k_comfyui radius 8 on SAM 2.1 Small track",
+    "8": "birefnet_hr2k_comfyui radius 8 on SAM 2.1 Small track (sam2s_shape_masks)",
     "48": "same, radius 48"
-   },
-   "truth_type": "movie_key"
+   }
   },
   "short_hair": {
    "window": "short_hair",
    "shot": "short_hair",
+   "truth_type": "movie_key",
    "frames": 11,
    "fingerprint": {
     "area": 0.23969,
@@ -687,7 +712,8 @@
     "contrast": 8.52329,
     "noise": 1.22315,
     "disagree": 0.01187,
-    "ext48": 1.12778
+    "ext48": 1.12778,
+    "blur_soft": 1.68558
    },
    "outcome": {
     "edge8": 0.0391,
@@ -696,10 +722,9 @@
     "soft48": 0.09097
    },
    "methods": {
-    "8": "birefnet_hr2k_comfyui radius 8 on SAM 2.1 Small track",
+    "8": "birefnet_hr2k_comfyui radius 8 on SAM 2.1 Small track (sam2s_shape_masks)",
     "48": "same, radius 48"
-   },
-   "truth_type": "movie_key"
+   }
   },
   "kbb_107_030": {
    "window": "kbb_107_030",
@@ -712,11 +737,12 @@
     "shape_chg": 0.00152,
     "speed": 0.00042,
     "soft_w": 9.47271,
-    "bg_busy": 37.17161,
+    "bg_busy": 37.17162,
     "contrast": 5.73942,
     "noise": 4.30078,
     "disagree": 0.02394,
-    "ext48": 1.41063
+    "ext48": 1.41063,
+    "blur_soft": 1.10293
    },
    "outcome": {
     "edge8": 0.0729,
@@ -744,7 +770,8 @@
     "contrast": 4.96966,
     "noise": 3.65776,
     "disagree": 0.02043,
-    "ext48": 0.63263
+    "ext48": 0.63263,
+    "blur_soft": 1.47695
    },
    "outcome": {
     "edge8": 0.04661,
@@ -772,7 +799,8 @@
     "contrast": 36.16925,
     "noise": 0.40717,
     "disagree": 0.00274,
-    "ext48": 0.04718
+    "ext48": 0.04718,
+    "blur_soft": 1.784
    },
    "outcome": {
     "edge8": 0.03347,
@@ -800,7 +828,8 @@
     "contrast": 36.08472,
     "noise": 0.40929,
     "disagree": 0.00283,
-    "ext48": 0.07315
+    "ext48": 0.07315,
+    "blur_soft": 1.7582
    },
    "outcome": {
     "edge8": 0.03559,
@@ -828,7 +857,8 @@
     "contrast": 30.34615,
     "noise": 0.77349,
     "disagree": 0.49971,
-    "ext48": 5.61924
+    "ext48": 5.61924,
+    "blur_soft": 2.4823
    },
    "outcome": {
     "edge8": 0.07744,
@@ -856,7 +886,8 @@
     "contrast": 26.19674,
     "noise": 0.66343,
     "disagree": 0.40674,
-    "ext48": 1.61354
+    "ext48": 1.61354,
+    "blur_soft": 17.79824
    },
    "outcome": {
     "edge8": 0.12017,
@@ -884,7 +915,8 @@
     "contrast": 12.5896,
     "noise": 0.44581,
     "disagree": 0.05876,
-    "ext48": 2.64503
+    "ext48": 2.64503,
+    "blur_soft": 3.66574
    },
    "outcome": {
     "edge8": 0.21373,
@@ -912,7 +944,8 @@
     "contrast": 44.47136,
     "noise": 2.24564,
     "disagree": 0.054,
-    "ext48": 7.45144
+    "ext48": 7.45144,
+    "blur_soft": 1.41489
    },
    "outcome": {
     "edge8": 0.01597,
@@ -940,7 +973,8 @@
     "contrast": 49.64782,
     "noise": 1.63058,
     "disagree": 0.04577,
-    "ext48": 6.04033
+    "ext48": 6.04033,
+    "blur_soft": 1.62745
    },
    "outcome": {
     "edge8": 0.01935,

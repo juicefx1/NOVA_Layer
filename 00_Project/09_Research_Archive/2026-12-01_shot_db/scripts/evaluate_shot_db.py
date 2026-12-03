@@ -14,7 +14,7 @@ import numpy as np
 
 DB = Path(__file__).resolve().parents[1] / "shot_db_v0.json"
 ALL = ["area", "complexity", "shape_chg", "speed", "soft_w", "bg_busy", "contrast", "noise",
-       "disagree", "ext48"]
+       "disagree", "ext48", "blur_soft"]
 
 
 def spearman(a, b):

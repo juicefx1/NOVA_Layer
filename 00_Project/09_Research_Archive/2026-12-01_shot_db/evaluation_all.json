@@ -11,16 +11,17 @@
   "contrast",
   "noise",
   "disagree",
-  "ext48"
+  "ext48",
+  "blur_soft"
  ],
  "expected_error": {
   "knn": {
-   "spearman": 0.159,
-   "mae": 0.0355
+   "spearman": 0.273,
+   "mae": 0.0323
   },
   "ridge": {
-   "spearman": 0.693,
-   "mae": 0.0221
+   "spearman": 0.736,
+   "mae": 0.0207
   },
   "mean": {
    "spearman": -0.812,
