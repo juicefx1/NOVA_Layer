@@ -1,6 +1,6 @@
 {
- "windows": 31,
- "shots": 15,
+ "windows": 34,
+ "shots": 17,
  "features": [
   "area",
   "complexity",
@@ -15,36 +15,38 @@
  ],
  "expected_error": {
   "knn": {
-   "spearman": 0.096,
-   "mae": 0.0311
+   "spearman": 0.159,
+   "mae": 0.0355
   },
   "ridge": {
-   "spearman": 0.666,
-   "mae": 0.0226
+   "spearman": 0.693,
+   "mae": 0.0221
   },
   "mean": {
-   "spearman": -0.797,
-   "mae": 0.0319
+   "spearman": -0.812,
+   "mae": 0.0367
   }
  },
  "setting": {
-  "knn": 0.0815,
-  "always8": 0.0805,
-  "rule_v5": 0.0962,
-  "oracle": 0.079,
+  "knn": 0.0825,
+  "always8": 0.0807,
+  "rule_v5": 0.0945,
+  "oracle": 0.0789,
   "knn_chose_48": [
-   "kb_101_012_w042",
+   "kb_101_012_w000",
+   "kb_101_012_w078",
    "kb_101_012_windhair",
    "kbb_051_0410",
    "kbb_051_0410b",
-   "kbb_051_0480"
+   "short_hair"
   ],
   "48_better": [
    "kbb_051_0410",
    "kbb_051_0480b",
    "long_hair",
    "kbb_108_025",
-   "kr_tam_231_1900_b"
+   "kr_tam_231_1900_b",
+   "kr_tam_224_0900"
   ]
  }
 }

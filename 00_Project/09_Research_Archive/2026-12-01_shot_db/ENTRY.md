@@ -148,3 +148,8 @@ Outcomes edge 8/48: 1900 0.0335/0.0337, 0.0356/0.0350; 2100 hair 0.077/**0.434**
 an alpha-0 ring inside a heavily defocused dark head). LOSO: always 8 px 0.0805, k-NN 0.0815, rule v5 0.0962,
 oracle 0.0790 (headroom 1.9 %); ridge error-rank ρ 0.666 (0.57 with 27 windows). Conclusion unchanged:
 no recommendation beats always-8; the error-rank model keeps improving with windows.
+
+## Update 2026-12-03: 34 windows, 17 shots
+Added `kr_tam_224_0900` (motion-blur torso roto; edge 8/48 0.214/0.196, truth ceiling 0.096, low-trust truth) and the
+two keyed AI green-screen windows `ka_107_012_0010_a/b` (ai_video_key; det 8 px 0.016/0.019, 48 px 0.059/0.056).
+LOSO: always 8 px 0.0807, k-NN 0.0825, rule v5 0.0945, oracle 0.0789; ridge error-rank ρ 0.693. Unchanged conclusion.

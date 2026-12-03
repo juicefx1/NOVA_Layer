@@ -337,8 +337,9 @@ Last Mac commit before the PC move: see `git log`; the PC copy came on an SSD
    (DEX roto PNGs); plates are ARRI ALEXA 35 ACES AP0 EXR — builder
    `2026-12-02_tam_artist_mask_truth/scripts/build_tam_benchmark.py` converts them to the 1080 LogC3 look.
    Done so far: `kr_tam_231_1900_a/b` (actress close-up, hard roto) and `kr_tam_231_2100_hair_a/b`
-   (defocused head) in the shot DB (31 windows / 15 shots; `build_tam_roto_benchmark.py`). Next
-   candidates: 224_0900 (DEX body/arm EXR), 108_2600 (roto_man), 212A_0300 (cloth/hand).
+   (defocused head) and `kr_tam_224_0900` (motion-blur torso) in the shot DB (34 windows / 17 shots with
+   the ka_ AI-key windows; `build_tam_roto_benchmark.py`). 108_2600 and 212A_0300 rotos are UHD reformats:
+   placement on the plate unknown until the comp Nuke script (`_2d/works/`) is read.
 
 History of decisions and measurements: `00_Project/01_Implementation/` (newest:
 `20261126_RESEARCH_PRIOR_FUSION.md`, `20261126_GREENSCREEN_TEST_AND_HAIR_RESEARCH.md`,

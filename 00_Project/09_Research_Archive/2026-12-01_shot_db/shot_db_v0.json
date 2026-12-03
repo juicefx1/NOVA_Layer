@@ -868,6 +868,90 @@
     "8": "birefnet_hr2k_comfyui radius 8 on SAM 2.1 Small track (det_masks)",
     "48": "same, radius 48"
    }
+  },
+  "kr_tam_224_0900": {
+   "window": "kr_tam_224_0900",
+   "shot": "TAM_102_224_0900",
+   "truth_type": "vendor_roto",
+   "frames": 24,
+   "fingerprint": {
+    "area": 0.10104,
+    "complexity": 6.86129,
+    "shape_chg": 0.26138,
+    "speed": 0.0827,
+    "soft_w": 5.58111,
+    "bg_busy": 5.20827,
+    "contrast": 12.5896,
+    "noise": 0.44581,
+    "disagree": 0.05876,
+    "ext48": 2.64503
+   },
+   "outcome": {
+    "edge8": 0.21373,
+    "edge48": 0.19582,
+    "soft8": 0.31637,
+    "soft48": 0.30804
+   },
+   "methods": {
+    "8": "birefnet_hr2k_comfyui radius 8 on SAM 2.1 Small track (det_masks)",
+    "48": "same, radius 48"
+   }
+  },
+  "ka_107_012_0010_a": {
+   "window": "ka_107_012_0010_a",
+   "shot": "LIE_107_012_0010_ai",
+   "truth_type": "ai_video_key",
+   "frames": 24,
+   "fingerprint": {
+    "area": 0.05931,
+    "complexity": 5.40451,
+    "shape_chg": 0.01531,
+    "speed": 0.00464,
+    "soft_w": 4.78047,
+    "bg_busy": 15.44937,
+    "contrast": 44.47136,
+    "noise": 2.24564,
+    "disagree": 0.054,
+    "ext48": 7.45144
+   },
+   "outcome": {
+    "edge8": 0.01597,
+    "edge48": 0.05888,
+    "soft8": 0.05253,
+    "soft48": 0.09156
+   },
+   "methods": {
+    "8": "birefnet_hr2k_comfyui radius 8 on SAM 2.1 Small track (det_masks)",
+    "48": "same, radius 48"
+   }
+  },
+  "ka_107_012_0010_b": {
+   "window": "ka_107_012_0010_b",
+   "shot": "LIE_107_012_0010_ai",
+   "truth_type": "ai_video_key",
+   "frames": 24,
+   "fingerprint": {
+    "area": 0.05792,
+    "complexity": 5.32896,
+    "shape_chg": 0.01431,
+    "speed": 0.00434,
+    "soft_w": 4.47059,
+    "bg_busy": 14.09283,
+    "contrast": 49.64782,
+    "noise": 1.63058,
+    "disagree": 0.04577,
+    "ext48": 6.04033
+   },
+   "outcome": {
+    "edge8": 0.01935,
+    "edge48": 0.05556,
+    "soft8": 0.06153,
+    "soft48": 0.09435
+   },
+   "methods": {
+    "8": "birefnet_hr2k_comfyui radius 8 on SAM 2.1 Small track (det_masks)",
+    "48": "same, radius 48"
+   }
   }
  }
 }
