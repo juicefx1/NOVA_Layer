@@ -138,6 +138,22 @@ TAM 배우 로토 두 샷을 샷 DB에 편입(kr_, vendor_roto 종류). 다음 �
 - 샷 DB **34구간 / 17샷**. LOSO: always-8 0.0807, k-NN 0.0825, rule v5 0.0945, oracle 0.0789(여지 2.2%); 48 px가 이긴
   창 6개(224_0900 추가); 오차 예측 ridge ρ **0.693**(0.666 → 상승), k-NN 0.16. 결론 유지.
 
+## 4차 (12-03 저녁): UHD 리포맷 로토의 정합 — 로토 Nuke 스크립트로 해결, 그러나 두 샷 모두 정답 아님
+- 컴프 EXR 헤더의 `nuke/saveNK`가 스크립트 위치를 알려줌: `/show/tam/works/CMP/<seq>/<shot>/{comp,roto}/*.nk`
+  (서버에서는 `/opt/mach/tam/works/CMP/...`). 로토 스크립트의 Reformat/Transform 노드가 UHD 로토 → 플레이트 매핑이다.
+  `scripts/roto_map_check.py PLATE ROTO k cx cy OUT`: roto = (plate − (cx,cy))·k + (1920,1080).
+- **TAM_102_212A_0300** (DJI Ronin 4D, 플레이트 5632×3168): 로토 스크립트 = main1 → Reformat UHD `resize height`
+  (k = 2160/3168 = 0.6818, 크롭 없음). 확인 이미지로 소매 경계까지 정확히 맞음. 그러나 `cloth`는 재킷 소매·가슴의
+  부분 홀드아웃, `hand`는 CG로 교체될 손(트래킹 마커) → 인물 분리 정답이 아님. **제외.**
+- **TAM_101_108_2600** (ALEXA 35, 4608×3164): 로토 스크립트는 main1·rf1(1001–2030)·rf2를 읽고 Reformat UHD(폭 맞춤,
+  k 0.8333) + Transform scale 1.11 → k 0.9259, 중심 (2304,1582). 이 매핑으로도 `roto_man`이 main1의 무릎 꿇은 남자와
+  어긋남(자세·위치 다름) → 로토가 rf1(다른 테이크) 위에 그려진 교체용으로 보임. **제외**(main1 정답 아님).
+- 2100 `tamiya`(UHD)는 같은 방법으로 스크립트를 읽으면 풀 수 있으나(`works/CMP/TAM_102_231/TAM_102_231_2100/roto`),
+  하드 실루엣이라 우선순위 낮음.
+- 교훈: TAM의 `comp/roto/images/png` 요소는 **배우 전체 로토(1900 roto_02, 2100 Shinichi_*)와 FX 부분 홀드아웃이
+  섞여 있다.** 이름(cloth/hand/etc)과 커버리지, 그리고 로토 스크립트가 읽는 플레이트(main1인지 rf/cl인지)로 먼저
+  거른 뒤 복사해야 한다.
+
 ## 후보 목록 (서버, 이름만; 사용자가 복사하면 같은 빌더로 추가)
 1순위(마스크 프레임 = 플레이트 프레임): 102_229_0400 tamiya 374, 103_347_3400 tamiya 393,
 102_241_1000 tamiya 198, 102_231_1200 tamiya+miggi 123, 106_627_0100 tamiya 88, 106_628_0500 tamiya 49,
