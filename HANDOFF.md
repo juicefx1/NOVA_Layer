@@ -1,4 +1,4 @@
-# HANDOFF.md — NOVA Layer development history and state (as of 2026-11-27)
+# HANDOFF.md — NOVA Layer development history and state (as of 2026-12-04)
 
 > **한국어 안내 (소유자용):** 이 파일은 새 Claude가 지금까지의 개발 과정을 전부 이해하도록
 > 정리한 인계 문서입니다. 새 Claude에게 **"CLAUDE.md와 HANDOFF.md를 읽고 §9의 첫 작업부터
@@ -9,7 +9,11 @@ transfer; **the repository is the memory**. Read in this order:
 
 1. `CLAUDE.md` — rules, conventions, current pipeline (§6), git workflow, PC handoff list (§7b).
 2. This file — what was done, why, measured results, what failed, what is left.
-3. Trial records in `00_Project/01_Implementation/` when you need the detail behind a number.
+3. **§11 of this file** for the second phase (2026-11-28 → 12-04): ComfyUI runtime, SAM 3.1
+   person snap / per-person / identity re-check, shot DB, Nuke roto export, company-server truths.
+4. Trial records in `00_Project/01_Implementation/` (phase 1) and the **research archive**
+   `00_Project/09_Research_Archive/` (phase 2, one `ENTRY.md` per experiment, index in its
+   `README.md`) when you need the detail behind a number.
 
 ---
 
@@ -56,7 +60,8 @@ time.** Owner: Juwon Lee (Dexter VFX). Always reply in Korean. One codebase for 
   kept side by side with `NOVA_Layer` on the PC. Read its `CLAUDE.md` when a task
   touches both; keep the snapshot format backward compatible.
 - Project schema **1.7**; matting provider `1.6.0`; algorithm `birefnet_crop_matting_v3`;
-  trimap `round_band_v3`.
+  trimap `round_band_v3`. *(2026-12-04: schema is now **1.9** — see §11; provider/algorithm ids
+  unchanged.)*
 
 ## 4. Timeline of this phase (2026-11-23 → 11-27) and why
 
@@ -211,3 +216,84 @@ CPU RAM (export it on the 3090: `prepare_birefnet_onnx.py --size 2048`).
   the dots, not the summary line.
 - `src/nova_layer/object_workflow/adapters/statistical_edge.py` and its test come from
   Cursor and have mypy errors; not ours.
+
+
+---
+
+## 11. Phase 2 (2026-11-28 → 2026-12-04): what changed after §3 (as of commit `0383808`)
+
+Everything below is measured and recorded in `00_Project/09_Research_Archive/` (index:
+`README.md` there, 24 entries). CLAUDE.md §6 carries the current one-line state of each item.
+About 100 commits on `sync/2026-11-worktree-history`; **9 are not pushed** at writing
+(`git log origin/sync/2026-11-worktree-history..HEAD`) — push from the Mac before cloning.
+
+### 11.1 Inference now runs through ComfyUI (optional, both machines)
+- `NOVA_BIREFNET_RUNTIME=comfyui` runs BiRefNet inside a running ComfyUI over HTTP
+  (`adapters/comfyui/`, stdlib only; no fallback to ONNX if the server is down). The app's
+  "Inference (this computer)" setting (`app/inference_runtime.py`, `~/.nova_layer/settings.json`)
+  selects onnx | comfyui_fast per computer. Parity profile reproduces ONNX (hair 0.0407/0.0957).
+  Mac: 4.8–5.5 s/frame vs ONNX 19 s. **On the PC this is the natural path: ComfyUI on CUDA.**
+- SAM 3.1 lives only in ComfyUI (`SAM3_Detect`, `SAM3_VideoTrack`): person detection for person
+  snap, per-person matting, identity re-check. SAM 2.1 Small stays the default tracker.
+- `adapters/comfyui/client.py` keeps polling a queued prompt through UNREACHABLE until the
+  deadline (the server blocks while another job runs).
+
+### 11.2 Selection quality: the first mask decides most of the result
+- **Person snap** (`NOVA_PERSON_SELECT` auto|on|off): a click on a detected person selects the
+  whole person. Click-only selection failed on every hard real shot (jacket only, face markers
+  only, a wall): GIFT 0211 edge 0.186 → 0.042, BIB screens 0.22/0.38 → 0.073/0.047, TAM close-up
+  0.49 → 0.0335 (= the truth-mask ceiling).
+- **Per-person matting** (recipe `matting_subjects` together | per_person, schema 1.9;
+  `per_person_v2` merges with the group matte): crowd edge −32 %, 12× slower; owner judged
+  crowd splitting itself low value.
+- **Identity re-check v2** (`NOVA_IDENTITY_RECHECK=on`, every 24 frames, cap 2 corrections):
+  neighbour leaks 858 → 6 px/frame on GIFT 0140 at 1.4× cost. Opt-in until a held-out shot
+  confirms the thresholds (none exists yet).
+
+### 11.3 Truth data and the shot DB (`2026-12-01_shot_db`, `2026-12-02_tam_artist_mask_truth`)
+- `06_Test/benchmarks/` now has **34 windows / 17 shots** (git-ignored; copies on the SSD
+  `Matte_data/`): keyed movie plates (kb_), BIB camera-original linear keys (kbb_), vendor /
+  artist roto on real plates (kr_, incl. TAM_102_231_1900 close-up and 2100 defocused head),
+  artist comp mattes (kp_), cutouts (kg_), AI green-screen keys (ka_). Truth types must not be
+  mixed when learning. `tools/harvest_truth.py` builds windows from past jobs.
+- Company server (`/opt/mach/tam`, NFS): scan names only, never view or copy images to the
+  cloud. `comp/comp/mask/<character>` = CG element mattes (not actors);
+  `comp/roto/images/png/<actor part>` = DEX roto, mixed with FX holdouts — filter by name,
+  coverage and the plate the roto `.nk` reads (`works/CMP/<seq>/<shot>/roto/*.nk`; UHD rotos
+  map to the plate through its Reformat/Transform, `roto_map_check.py`). Builders:
+  `build_tam_benchmark.py`, `build_tam_roto_benchmark.py` (ACES AP0 EXR → 1080 LogC3 look).
+- Shot DB v0 (`build_shot_db.py`, `evaluate_shot_db.py`, LOSO): no truth-free recommendation
+  beats **always 8 px** (0.0807 vs oracle 0.0789); 48 px wins only on wide blur / flying hair and
+  collapses on a defocused dark head (0.43). Error-rank prediction ridge ρ 0.736 with the new
+  fingerprint `blur_soft` (plate edge blur width / matte soft width): > 5 flags "the matte came
+  out hard on a blurred edge" (2 of 34 windows); an alpha-side soft extension
+  a' = max(a, clip(2·blur(a,10))) recovers 27–45 % there and hurts everywhere else → candidate
+  option, not shipped.
+- `nova-shot-learn` (extra `[learn]`): one corrected frame per shot, edge MAE −16 % over 23
+  windows. Cross-shot pixel learning only works within one truth type.
+
+### 11.4 Nuke and workflow
+- `nova-roto-shapes` + `host/nuke_plugin/nova_roto.py`: mask sequence → one animated Bezier with
+  few points (corners + misses > 3 px). IoU 0.971 vs artist cutout. **Never run in a real Nuke:
+  first thing to test on the PC** (the Mac has no Nuke).
+- Burned-in shot info is ignored automatically (`burnin.py`); matte views, viewer zoom, frame
+  numbers from the media, bicubic input resample (schema 1.8), shot analysis "Analyze shot".
+
+### 11.5 Rejected in this phase (do not repeat without new evidence)
+Re-detect-and-restart every 24 frames; dilating the track before matting; 48 px as a default;
+alpha extension as a fixed setting; ComfyUI's general BiRefNet weights for hair; uniform feather
+correction; cross-truth-type pixel learning; kh_ held-out windows from `people/` crops;
+TAM `comp/comp/mask` and the UHD rotos of 108_2600 / 212A_0300 as truth.
+
+### 11.6 Next steps on the PC (replaces §9 items 5–6; items 1–4 of §9 still apply)
+1. Install ComfyUI with the SAM 3.1 and BiRefNet nodes on CUDA (`05_Documents/User/
+   COMFYUI_INTEGRATION.md`); set "Inference (this computer)" to comfyui_fast; verify parity with
+   the Mac on one window (`score_alpha_dir.py` in the TAM entry scripts).
+2. Real-Nuke test of `Import NOVA Roto Shapes...` with `GIFT_101_045_0211_nova_roto.json`
+   (`Claude outputs/`).
+3. Re-run `run_tam_231.command` / `run_ka_ai_test.command` on CUDA and compare with the Mac
+   numbers in the entries (MPS non-determinism was 20–36 % on leak px; edge MAE should match
+   within a few %).
+4. Identity re-check on a held-out crowd shot once one with truth exists; `blur_soft` option
+   once ~5 cases exist.
+5. HR-2K at native 2048 (§9 item 4) and SAM 3.1 as a tracker (§9 item 6) remain.
