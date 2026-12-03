@@ -291,6 +291,11 @@ QT_QPA_PLATFORM=offscreen python -m pytest -m "not real_model and not real_host"
   learning across shots only works within one truth type; `nova-shot-learn` (extra [learn],
   scikit-learn) learns one shot's edge from one corrected frame: 23 windows edge MAE -16 %
   (18 better / 5 worse). `tools/harvest_truth.py` turns past jobs' mattes into benchmark windows.
+- Measured and rejected (2026-12-03): dilating the tracked mask outward before the 8 px matte on
+  defocused / motion-blurred edges (`2026-12-02_tam_artist_mask_truth` §5): missed px → 0 but extra
+  px 2.5–5×, edge MAE worse on 3 of 4 windows and 2.3× worse on a sharp control. BiRefNet trusts the
+  mask interior, so never shift the track; a wider band (48 px) also collapses on a heavily
+  defocused dark head (0.43 vs 0.077). Soft halos need better alpha estimation, not mask/band tricks.
 - Open items: HR-2K at native 2048 on the 3090 (export there:
   `prepare_birefnet_onnx.py --size 2048`); Mac CoreML timing for HR; SAM 3.1 as an optional Windows tracker.
 
